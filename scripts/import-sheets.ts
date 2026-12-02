@@ -374,7 +374,7 @@ export async function importGeralNovaToDb(
         await tx.linhaPdt.createMany({ data: toCreate });
       }
     },
-    { timeout: 60000 }
+    { maxWait: 20000, timeout: 120000 }
   );
 
   return {

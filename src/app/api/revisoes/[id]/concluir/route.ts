@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { createSqliteBackup } from "@/lib/backup";
+import { createDatabaseBackup } from "@/lib/backup";
 import { roundCurrency } from "@/lib/format";
 import { canConcludeRevision } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -132,7 +132,7 @@ export async function POST(
   // Mandatory safety backup BEFORE mutating the database.
   let backupFilename: string;
   try {
-    const backup = await createSqliteBackup("pre-conclusao");
+    const backup = await createDatabaseBackup("pre-conclusao", user.id);
     backupFilename = backup.filename;
   } catch (err) {
     const message =

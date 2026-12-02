@@ -112,6 +112,9 @@ export function getSessionCookieOptions(maxAge = SESSION_MAX_AGE_SECONDS) {
     sameSite: "lax" as const,
     path: "/",
     maxAge,
-    secure: process.env.COOKIE_SECURE === "true",
+    secure:
+      process.env.COOKIE_SECURE !== undefined
+        ? process.env.COOKIE_SECURE === "true"
+        : process.env.NODE_ENV === "production",
   };
 }

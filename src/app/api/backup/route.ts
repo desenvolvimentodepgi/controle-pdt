@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createSqliteBackup, listBackups } from "@/lib/backup";
+import { createDatabaseBackup, listBackups } from "@/lib/backup";
 import { canManageBackups } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { requireActiveUser } from "../auth/_session";
@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const backup = await createSqliteBackup("manual");
+  const backup = await createDatabaseBackup("manual", auth.user.id);
 
   await prisma.auditLog.create({
     data: {

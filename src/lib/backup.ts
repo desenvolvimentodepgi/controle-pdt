@@ -1,27 +1,19 @@
-import fs from "node:fs";
-import path from "node:path";
+import { prisma } from "@/lib/prisma";
 
-const BACKUP_DIR = path.resolve(process.cwd(), "backups");
-const SAFE_BACKUP_FILENAME_RE = /^pdt-backup-[a-zA-Z0-9_-]+\.db$/;
+const SAFE_BACKUP_FILENAME_RE = /^pdt-backup-[a-zA-Z0-9_-]+\.json$/;
+const MAX_STORED_SNAPSHOTS = 30;
 
 export interface BackupFileInfo {
   filename: string;
-  path: string;
   sizeBytes: number;
   createdAt: Date;
   reason: string;
 }
 
-function resolveSqliteDbPath(): string {
-  const dbUrl = process.env.DATABASE_URL?.trim();
-  if (dbUrl && dbUrl.startsWith("file:")) {
-    const filePart = dbUrl.slice("file:".length).split("?")[0];
-    if (path.isAbsolute(filePart)) {
-      return filePart;
-    }
-    return path.resolve(process.cwd(), "prisma", filePart);
-  }
-  return path.resolve(process.cwd(), "prisma", "dev.db");
+export interface BackupSnapshotRecord {
+  filename: string;
+  sizeBytes: number;
+  payloadJson: string;
 }
 
 function sanitizeReason(reason: string): string {
@@ -44,93 +36,142 @@ function formatTimestamp(date: Date): string {
   );
 }
 
-function extractReasonFromFilename(filename: string): string {
-  const match = /^pdt-backup-\d{8}-\d{6}-(.+)\.db$/.exec(filename);
-  return match ? match[1] : "manual";
+export function isValidBackupFilename(filename: string): boolean {
+  return Boolean(filename) && SAFE_BACKUP_FILENAME_RE.test(filename);
 }
 
 /**
- * Validates and resolves a backup filename inside backups/, blocking any path traversal.
+ * Exports a full JSON snapshot of the database (excluding passwordHash) and persists it in BackupSnapshot.
+ * Keeps at most the latest 30 snapshots.
  */
-export function getSafeBackupPath(filename: string): string {
-  if (
-    !filename ||
-    filename.includes("..") ||
-    filename.includes("/") ||
-    filename.includes("\\") ||
-    path.basename(filename) !== filename ||
-    !SAFE_BACKUP_FILENAME_RE.test(filename)
-  ) {
-    throw new Error("Nome de arquivo de backup inválido.");
-  }
-
-  const resolved = path.resolve(BACKUP_DIR, filename);
-  if (!resolved.startsWith(BACKUP_DIR + path.sep)) {
-    throw new Error("Caminho de backup fora do diretório permitido.");
-  }
-  return resolved;
-}
-
-/**
- * Copies prisma/dev.db to backups/pdt-backup-YYYYMMDD-HHmmss-<reason>.db.
- */
-export async function createSqliteBackup(reason = "manual"): Promise<BackupFileInfo> {
-  const dbPath = resolveSqliteDbPath();
-  if (!fs.existsSync(dbPath)) {
-    throw new Error("Banco de dados SQLite não encontrado para backup.");
-  }
-
-  await fs.promises.mkdir(BACKUP_DIR, { recursive: true });
-
+export async function createDatabaseBackup(
+  reason = "manual",
+  createdById?: string
+): Promise<BackupFileInfo> {
   const now = new Date();
   const safeReason = sanitizeReason(reason);
   const baseStamp = formatTimestamp(now);
-  let filename = `pdt-backup-${baseStamp}-${safeReason}.db`;
-  let destPath = getSafeBackupPath(filename);
+  let filename = `pdt-backup-${baseStamp}-${safeReason}.json`;
 
-  if (fs.existsSync(destPath)) {
-    filename = `pdt-backup-${baseStamp}-${safeReason}-${now.getMilliseconds()}.db`;
-    destPath = getSafeBackupPath(filename);
+  const existing = await prisma.backupSnapshot.findUnique({
+    where: { filename },
+    select: { id: true },
+  });
+  if (existing) {
+    filename = `pdt-backup-${baseStamp}-${safeReason}-${now.getMilliseconds()}.json`;
   }
 
-  await fs.promises.copyFile(dbPath, destPath);
-  const stat = await fs.promises.stat(destPath);
+  const [users, unidades, linhas, historicos, revisoes, itensRevisao, auditLogs] =
+    await Promise.all([
+      prisma.user.findMany({
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          active: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      prisma.unidade.findMany({ orderBy: { createdAt: "asc" } }),
+      prisma.linhaPdt.findMany({ orderBy: { createdAt: "asc" } }),
+      prisma.historicoLinhaPdt.findMany({ orderBy: { dataArquivamento: "asc" } }),
+      prisma.revisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
+      prisma.itemRevisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
+      prisma.auditLog.findMany({ orderBy: { createdAt: "asc" } }),
+    ]);
 
-  return {
-    filename,
-    path: destPath,
-    sizeBytes: stat.size,
-    createdAt: stat.mtime,
+  const payload = {
+    schemaVersion: 1,
+    exportedAt: now.toISOString(),
     reason: safeReason,
+    counts: {
+      users: users.length,
+      unidades: unidades.length,
+      linhas: linhas.length,
+      historicos: historicos.length,
+      revisoes: revisoes.length,
+      itensRevisao: itensRevisao.length,
+      auditLogs: auditLogs.length,
+    },
+    data: {
+      users,
+      unidades,
+      linhas,
+      historicos,
+      revisoes,
+      itensRevisao,
+      auditLogs,
+    },
   };
-}
 
-/**
- * Lists all valid backup files inside backups/, sorted from newest to oldest.
- */
-export async function listBackups(): Promise<BackupFileInfo[]> {
-  if (!fs.existsSync(BACKUP_DIR)) {
-    return [];
-  }
+  const payloadJson = JSON.stringify(payload, null, 2);
+  const sizeBytes = Buffer.byteLength(payloadJson, "utf8");
 
-  const entries = await fs.promises.readdir(BACKUP_DIR, { withFileTypes: true });
-  const results: BackupFileInfo[] = [];
+  const created = await prisma.backupSnapshot.create({
+    data: {
+      filename,
+      reason: safeReason,
+      sizeBytes,
+      payloadJson,
+      createdById: createdById ?? null,
+    },
+    select: {
+      filename: true,
+      sizeBytes: true,
+      createdAt: true,
+      reason: true,
+    },
+  });
 
-  for (const entry of entries) {
-    if (!entry.isFile() || !SAFE_BACKUP_FILENAME_RE.test(entry.name)) {
-      continue;
-    }
-    const filePath = getSafeBackupPath(entry.name);
-    const stat = await fs.promises.stat(filePath);
-    results.push({
-      filename: entry.name,
-      path: filePath,
-      sizeBytes: stat.size,
-      createdAt: stat.mtime,
-      reason: extractReasonFromFilename(entry.name),
+  const olderSnapshots = await prisma.backupSnapshot.findMany({
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    skip: MAX_STORED_SNAPSHOTS,
+    select: { id: true },
+  });
+
+  if (olderSnapshots.length > 0) {
+    await prisma.backupSnapshot.deleteMany({
+      where: { id: { in: olderSnapshots.map((s) => s.id) } },
     });
   }
 
-  results.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  return results;
+  return created;
+}
+
+/**
+ * Lists all persisted backup snapshots, sorted from newest to oldest.
+ */
+export async function listBackups(): Promise<BackupFileInfo[]> {
+  return prisma.backupSnapshot.findMany({
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      filename: true,
+      sizeBytes: true,
+      createdAt: true,
+      reason: true,
+    },
+  });
+}
+
+/**
+ * Retrieves a single snapshot by filename after strict format validation.
+ */
+export async function getBackupSnapshotByFilename(
+  filename: string
+): Promise<BackupSnapshotRecord | null> {
+  if (!isValidBackupFilename(filename)) {
+    throw new Error("Nome de arquivo de backup inválido.");
+  }
+
+  return prisma.backupSnapshot.findUnique({
+    where: { filename },
+    select: {
+      filename: true,
+      sizeBytes: true,
+      payloadJson: true,
+    },
+  });
 }

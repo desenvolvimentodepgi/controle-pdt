@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model User {
@@ -168,5 +169,17 @@ model AuditLog {
   @@index([entityType, entityId])
   @@index([revisaoId])
   @@index([unidadeId])
+  @@index([createdAt])
+}
+
+model BackupSnapshot {
+  id          String   @id @default(cuid())
+  filename    String   @unique
+  reason      String   @default("manual")
+  sizeBytes   Int
+  payloadJson String
+  createdById String?
+  createdAt   DateTime @default(now())
+
   @@index([createdAt])
 }
