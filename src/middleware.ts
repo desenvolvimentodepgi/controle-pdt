@@ -64,6 +64,20 @@ export async function middleware(request: NextRequest) {
   const session = await verifySessionTokenEdge(token);
 
   if (pathname === "/login") {
+    if (request.nextUrl.searchParams.get("session") === "invalid") {
+      const response = NextResponse.next();
+      response.cookies.set(COOKIE_NAME, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 0,
+        secure:
+          process.env.COOKIE_SECURE !== undefined
+            ? process.env.COOKIE_SECURE === "true"
+            : process.env.NODE_ENV === "production",
+      });
+      return response;
+    }
     if (session) {
       return NextResponse.redirect(new URL("/", request.url));
     }

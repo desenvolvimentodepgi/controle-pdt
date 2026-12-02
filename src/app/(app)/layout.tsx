@@ -29,12 +29,12 @@ export default async function AuthenticatedLayout({
   });
 
   if (!dbUser || !dbUser.active) {
-    redirect("/login");
+    redirect("/login?session=invalid");
   }
 
   const parsedRole = RoleSchema.safeParse(dbUser.role);
   if (!parsedRole.success) {
-    redirect("/login");
+    redirect("/login?session=invalid");
   }
 
   const currentUser: SessionUser = {
