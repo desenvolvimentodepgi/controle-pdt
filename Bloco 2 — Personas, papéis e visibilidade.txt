@@ -1,0 +1,72 @@
+# PROMPT TÉCNICO
+
+**Contexto Geral do Sistema**  
+Aplicativo corporativo interno (uso restrito mediante autenticação, sem acesso público ou de visitantes) para gestão de planos de trabalho, revisões, justificativas de aumento de valor/inclusão de serviços e contratos licitados, com visualização consolidada de dados e indicadores para a diretoria.
+
+---
+
+## 1. Personas
+
+* **Lucas (Analista Administrativo — Usuário Principal e Administrador)**
+  * **Contexto:** Trabalha no setor administrativo em horário comercial, concentrando o controle operacional dos planos de trabalho e dos registros da área.
+  * **Familiaridade com tecnologia:** Alta. Domina informática e aprende novas ferramentas rapidamente.
+  * **Objetivo no app:** Centralizar e manter todos os dados atualizados, acompanhar o andamento de contratos e revisões, corrigir inconsistências e gerenciar os acessos da equipe.
+
+* **Mariana (Especialista do Setor de Revisões e Contratos)**
+  * **Contexto:** Atua em um setor paralelo responsável pela análise técnica das revisões de planos de trabalho e pela formalização de contratos após licitação.
+  * **Familiaridade com tecnologia:** Alta. Utiliza sistemas corporativos no computador diariamente e tem facilidade de adaptação.
+  * **Objetivo no app:** Consultar o histórico completo para embasar análises, registrar revisões de planos de trabalho, inserir justificativas para aumento de valor ou inclusão de serviços e cadastrar novos contratos licitados.
+
+* **Carlos (Diretor — Tomador de Decisão)**
+  * **Contexto:** Ocupa cargo de liderança, com rotina dinâmica entre reuniões e compromissos internos e externos.
+  * **Familiaridade com tecnologia:** Boa, com preferência por interfaces diretas, visuais e fáceis de consultar rapidamente.
+  * **Objetivo no app:** Acompanhar números consolidados, gráficos, evolução de valores e status geral dos planos de trabalho e contratos para tomada de decisão (incluindo consultas rápidas pelo celular).
+
+---
+
+## 2. Tipos de Usuário (Papéis do Sistema) e Permissões
+
+Não existe acesso público ou anônimo (`guest`). Todos os usuários precisam estar autenticados.
+
+* **Papel 1: Analista (Administrador do Sistema)**
+  * Acesso irrestrito a todos os módulos e registros (CRUD completo: criar, visualizar, editar e excluir).
+  * Gestão de usuários: cadastrar novos usuários, atribuir/alterar papéis e revogar/desativar acessos.
+  * Correção de dados lançados por qualquer usuário.
+  * Acesso a painéis, relatórios e gráficos.
+
+* **Papel 2: Setor de Revisão e Contratos (Colaborador Específico)**
+  * **Visualização:** Leitura completa de todos os dados e registros do sistema.
+  * **Inclusão/Edição restrita:** Pode criar e registrar exclusivamente:
+    * Revisões de planos de trabalho;
+    * Justificativas para aumento de valor e inclusão de serviços;
+    * Inclusão de contratos após licitação.
+  * **Restrições:** Não pode editar ou excluir dados operacionais gerais fora do seu escopo, nem gerenciar usuários ou configurações do sistema.
+
+* **Papel 3: Diretor (Gestão / Executivo)**
+  * **Permissões técnicas:** Acesso amplo de leitura e escrita em todos os módulos operacionais (equivalente ao acesso funcional completo).
+  * **Foco de UX/Interface:** Experiência priorizada em dashboards, indicadores-chave (KPIs), gráficos comparativos e resumos executivos, mantendo as ações de edição acessíveis de forma secundária para não poluir a visualização gerencial.
+
+---
+
+## 3. Regras de Visibilidade entre Papéis
+
+* **Transparência interna total:** Os três papéis (`Analista`, `Setor de Revisão e Contratos` e `Diretor`) podem **visualizar 100% dos registros, históricos, contratos, revisões e gráficos** do sistema.
+* **Segregação por ação (escrita), não por leitura:** A diferença entre o `Setor de Revisão e Contratos` e os demais papéis está na permissão de alterar dados — ele enxerga tudo, mas só inclui/edita os itens sob sua responsabilidade.
+* **Isolamento externo:** Nenhum dado é visível sem login.
+
+---
+
+## 4. Administração do Sistema
+
+* O papel responsável pela administração geral é o **Analista**.
+* Cabe exclusivamente a esse papel gerenciar o ciclo de vida das contas (onboarding de novos membros, remoção/desativação de ex-colaboradores), manter a integridade dos dados e corrigir eventuais erros de lançamento.
+
+---
+
+## 5. Escala de Usuários e Dispositivos Principais
+
+* **Fase Inicial (MVP / Piloto):** 6 a 10 usuários cadastrados (uso assíncrono, baixa concorrência simultânea).
+* **Fase de Expansão (Aprovação Corporativa):** 50 a 70 usuários cadastrados em diferentes setores da empresa (acessos distribuídos ao longo do expediente, sem picos extremos de concorrência simultânea).
+* **Arquitetura recomendada de interface:**
+  * **Desktop-first (Principal):** Telas otimizadas para computador/navegador, com foco em produtividade, tabelas detalhadas, filtros e formulários de lançamento para os papéis `Analista` e `Setor de Revisão e Contratos`.
+  * **Responsivo / Mobile-friendly (Secundário, focado em leitura):** Layout mobile especialmente otimizado para os dashboards, cartões de métricas e gráficos consultados pelo papel `Diretor` no celular.

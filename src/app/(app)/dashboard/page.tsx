@@ -1,0 +1,259 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertCircle, BarChart3, RefreshCw } from "lucide-react";
+import { ActionRadarCard } from "@/components/dashboard-gerencial/ActionRadarCard";
+import { BudgetByUnitTypeChart } from "@/components/dashboard-gerencial/BudgetByUnitTypeChart";
+import { ContractGovernanceCard } from "@/components/dashboard-gerencial/ContractGovernanceCard";
+import { DashboardFilterBar } from "@/components/dashboard-gerencial/DashboardFilterBar";
+import { ExecutiveFinancialTable } from "@/components/dashboard-gerencial/ExecutiveFinancialTable";
+import { HeroKpiSection } from "@/components/dashboard-gerencial/HeroKpiSection";
+import { ParetoConcentrationCard } from "@/components/dashboard-gerencial/ParetoConcentrationCard";
+import {
+  EMPTY_DASHBOARD_FILTERS,
+  type DashboardGerencialFilters,
+  type DashboardGerencialResponse,
+} from "@/components/dashboard-gerencial/types";
+
+function buildQueryString(filters: DashboardGerencialFilters): string {
+  const params = new URLSearchParams();
+  if (filters.categoria) params.set("categoria", filters.categoria);
+  if (filters.contratoGestao) params.set("contratoGestao", filters.contratoGestao);
+  if (filters.custeio) params.set("custeio", filters.custeio);
+  if (filters.subcategoria) params.set("subcategoria", filters.subcategoria);
+  if (filters.servico) params.set("servico", filters.servico);
+  if (filters.statusContrato) params.set("statusContrato", filters.statusContrato);
+  if (filters.tipoContrato) params.set("tipoContrato", filters.tipoContrato);
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export default function DashboardGerencialPage() {
+  const [filters, setFilters] = useState<DashboardGerencialFilters>(
+    EMPTY_DASHBOARD_FILTERS
+  );
+  const [data, setData] = useState<DashboardGerencialResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const loadData = useCallback(async (activeFilters: DashboardGerencialFilters) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const qs = buildQueryString(activeFilters);
+      const response = await fetch(`/api/dashboard/gerencial${qs}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+
+      const payload = (await response.json().catch(() => ({}))) as Partial<
+        DashboardGerencialResponse
+      > & { error?: string };
+
+      if (!response.ok) {
+        throw new Error(
+          payload.error || "Não foi possível carregar o Dashboard Gerencial."
+        );
+      }
+
+      setData(payload as DashboardGerencialResponse);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Erro inesperado ao carregar o Dashboard Gerencial."
+      );
+    } finally {
+      if (abortRef.current === controller) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData(filters);
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, [filters, loadData]);
+
+  const handleFilterChange = useCallback(
+    (patch: Partial<DashboardGerencialFilters>) => {
+      setFilters((prev) => ({ ...prev, ...patch }));
+    },
+    []
+  );
+
+  const handleClearAll = useCallback(() => {
+    setFilters(EMPTY_DASHBOARD_FILTERS);
+  }, []);
+
+  const kpis = data?.kpis ?? null;
+
+  return (
+    <div className="space-y-5">
+      {/* Header Executivo */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-700 text-white shadow-xs">
+              <BarChart3 className="h-4.5 w-4.5" />
+            </div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+              Dashboard Gerencial
+            </h1>
+          </div>
+          <p className="mt-1 text-xs sm:text-sm text-slate-600">
+            Visão executiva anualizada dos Planos de Trabalho, governança contratual e radar de vencimentos.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Scope Pill */}
+          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs tabular-nums">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                loading ? "bg-amber-500 animate-pulse" : "bg-emerald-500"
+              }`}
+            />
+            {kpis ? (
+              <span>
+                <strong className="text-slate-900">{kpis.totalUnidades}</strong>{" "}
+                {kpis.totalUnidades === 1 ? "unidade" : "unidades"} ·{" "}
+                <strong className="text-slate-900">{kpis.totalLinhas}</strong>{" "}
+                {kpis.totalLinhas === 1 ? "linha" : "linhas"} no recorte
+              </span>
+            ) : (
+              <span>Carregando recorte...</span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void loadData(filters)}
+            disabled={loading}
+            title="Atualizar dados"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs hover:bg-slate-50 disabled:opacity-60 transition-colors"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span className="hidden sm:inline">Atualizar</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Filter Bar */}
+      <DashboardFilterBar
+        filters={filters}
+        options={data?.filterOptions ?? null}
+        loading={loading}
+        onChange={handleFilterChange}
+        onClearAll={handleClearAll}
+      />
+
+      {/* Error State */}
+      {error ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadData(filters)}
+            className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Tentar novamente</span>
+          </button>
+        </div>
+      ) : null}
+
+      {/* Row 1: Bento Hero (4 cols) + 4 Compact Support KPIs (8 cols) */}
+      <HeroKpiSection
+        kpis={kpis}
+        loading={loading}
+        onFilterNaoContratado={() =>
+          handleFilterChange({
+            statusContrato:
+              filters.statusContrato === "NAO_CONTRATADO" ? "" : "NAO_CONTRATADO",
+          })
+        }
+        onFilterIndenizatorio={() =>
+          handleFilterChange({
+            tipoContrato:
+              filters.tipoContrato === "INDENIZATORIO" ? "" : "INDENIZATORIO",
+          })
+        }
+      />
+
+      {/* Row 2: Orçamento por Tipo de Unidade (7 cols) + Governança Contratual (5 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <BudgetByUnitTypeChart
+          data={data?.porTipoUnidade ?? []}
+          selectedCategoria={filters.categoria}
+          loading={loading}
+          onSelectCategoria={(categoria) => handleFilterChange({ categoria })}
+        />
+
+        <ContractGovernanceCard
+          data={data?.governancaContratual ?? null}
+          kpis={kpis}
+          selectedStatusContrato={filters.statusContrato}
+          selectedTipoContrato={filters.tipoContrato}
+          loading={loading}
+          onSelectStatusContrato={(statusContrato) =>
+            handleFilterChange({ statusContrato })
+          }
+          onSelectTipoContrato={(tipoContrato) =>
+            handleFilterChange({ tipoContrato })
+          }
+        />
+      </div>
+
+      {/* Row 3: Concentração de Gastos Pareto (6 cols) + Radar de Ação (6 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <ParetoConcentrationCard
+          paretoGrupos={data?.paretoGrupos ?? []}
+          paretoObjetos={data?.paretoObjetos ?? []}
+          paretoServicos={data?.paretoServicos ?? []}
+          selectedSubcategoria={filters.subcategoria}
+          selectedServico={filters.servico}
+          loading={loading}
+          onSelectSubcategoria={(subcategoria) =>
+            handleFilterChange({ subcategoria })
+          }
+          onSelectServico={(servico) => handleFilterChange({ servico })}
+        />
+
+        <ActionRadarCard
+          radarVigencias={data?.radarVigencias ?? null}
+          radarRevisoes={data?.radarRevisoes ?? null}
+          selectedContrato={filters.contratoGestao}
+          loading={loading}
+          onSelectContrato={(contratoGestao) =>
+            handleFilterChange({ contratoGestao })
+          }
+        />
+      </div>
+
+      {/* Row 4: Matriz Executiva Financeira (12 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <ExecutiveFinancialTable
+          matrizContratos={data?.matrizContratos ?? []}
+          matrizUnidades={data?.matrizUnidades ?? []}
+          kpis={kpis}
+          loading={loading}
+        />
+      </div>
+    </div>
+  );
+}

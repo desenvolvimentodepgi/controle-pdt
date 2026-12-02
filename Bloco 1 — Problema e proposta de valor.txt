@@ -1,0 +1,25 @@
+### PROMPT TÉCNICO
+
+**Nome provisório do app**
+Controle de PDT (Plano de Trabalho)
+
+**Declaração de problema**
+A gestão dos serviços prestados pela Diretoria nos Planos de Trabalho (PDT) de múltiplas unidades de saúde atualmente depende de planilhas isoladas e informações dispersas em e-mails e processos. Essa fragmentação dificulta o controle centralizado de contratos, vigências, orçamentos e estágios de licitação, gerando retrabalho constante e falta de visibilidade crítica — especialmente durante as revisões anuais, quando se perde facilmente o rastreio do que está efetivamente contratado, o que está em revisão, se o processo já retornou e quais solicitações foram aprovadas (total ou parcialmente) ou indeferidas.
+
+**Proposta de valor**
+O Controle de PDT centraliza, em uma única fonte de verdade, todos os serviços previstos no Plano de Trabalho por unidade de saúde, integrando dados de contrato, vigência, orçamento, status de licitação e o ciclo completo das revisões anuais. O aplicativo permite responder instantaneamente a demandas da liderança sobre valores e contratações, além de registrar e comparar o histórico entre o que foi solicitado e o que foi aprovado em cada revisão, criando uma base confiável pronta para escalar para outros setores e oferecer visão executiva consolidada à presidência.
+
+**Caso de uso principal (passo a passo)**
+
+1. **Consulta rápida gerencial:** O usuário recebe uma demanda da chefia perguntando se determinado serviço está contratado em uma unidade de saúde. Ele acessa o app, filtra pela unidade ou pelo serviço e visualiza imediatamente o número do contrato, vigência, orçamento atual e se o serviço está licitado (e em qual estágio se encontra).
+2. **Abertura de revisão anual:** Ao iniciar um processo de revisão de contrato, o usuário seleciona a unidade de saúde no app, analisa os serviços e orçamentos vigentes e registra uma nova solicitação de revisão, podendo propor aumento de orçamento em serviços existentes, inclusão de novos serviços ou aquisição de itens.
+3. **Acompanhamento de status:** Enquanto a revisão tramita, o registro fica claramente sinalizado como "Em revisão", diferenciando-se dos itens já consolidados no contrato vigente.
+4. **Retorno e conciliação da revisão:** Quando o processo de revisão retorna, o usuário registra o resultado de cada item solicitado (Aprovado Total, Aprovado Parcial ou Indeferido), insere os valores efetivamente aprovados e o sistema exibe o comparativo entre o solicitado e o aprovado.
+5. **Atualização e histórico:** Ao concluir a conciliação, o aplicativo atualiza automaticamente os valores e serviços vigentes da unidade e preserva o registro da revisão no histórico para consultas futuras.
+
+**O que o app explicitamente NÃO se propõe a resolver (limites de escopo)**
+
+* **Execução de licitações:** Não conduz pregões, cotações ou processos licitatórios (apenas registra o status e o estágio atual de cada serviço).
+* **Gestão financeira e pagamentos:** Não controla faturamento, notas fiscais, empenhos, liquidações ou pagamentos a fornecedores.
+* **Tramitação oficial de processos:** Não substitui sistemas oficiais de protocolo/processo eletrônico (como SEI) nem realiza assinatura digital de documentos.
+* **Operação assistencial das unidades:** Não gerencia escalas, atendimentos ou a execução diária dos serviços nas unidades de saúde; o foco é estritamente o controle gerencial do Plano de Trabalho.

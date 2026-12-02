@@ -1,0 +1,107 @@
+import type { Role, SessionUser, StatusRevisao } from "@/types/domain";
+import { ROLES } from "@/types/domain";
+
+export type RoleSubject =
+  | Role
+  | Pick<SessionUser, "role">
+  | { role: string }
+  | string
+  | null
+  | undefined;
+
+function extractRole(subject: RoleSubject): Role | null {
+  if (!subject) return null;
+  const raw = typeof subject === "string" ? subject : subject.role;
+  return (ROLES as readonly string[]).includes(raw) ? (raw as Role) : null;
+}
+
+const OPEN_REVISION_STATUSES: readonly string[] = ["EM_ELABORACAO", "DEVOLVIDA_SETOR"];
+const RETURNABLE_REVISION_STATUSES: readonly string[] = ["AGUARDANDO_RESPOSTA", "EM_COMPARACAO"];
+const POST_LOCK_STATUSES: readonly string[] = ["AGUARDANDO_RESPOSTA", "EM_COMPARACAO"];
+
+/** Analista only: manages user accounts and permissions. */
+export function canManageUsers(subject: RoleSubject): boolean {
+  return extractRole(subject) === "ANALISTA";
+}
+
+/** Analista only: triggers and downloads manual SQLite backups. */
+export function canManageBackups(subject: RoleSubject): boolean {
+  return extractRole(subject) === "ANALISTA";
+}
+
+/** Analista and Diretor: create, edit, and archive health units. */
+export function canManageUnit(subject: RoleSubject): boolean {
+  const role = extractRole(subject);
+  return role === "ANALISTA" || role === "DIRETOR";
+}
+
+/** Analista and Diretor: full CRUD over PDT lines (value, custeio, description, archive). */
+export function canCreateEditLinhaFull(subject: RoleSubject): boolean {
+  const role = extractRole(subject);
+  return role === "ANALISTA" || role === "DIRETOR";
+}
+
+/** All authenticated roles can update contracting metadata fields on PDT lines. */
+export function canEditLinhaContractFields(subject: RoleSubject): boolean {
+  return extractRole(subject) !== null;
+}
+
+/** All authenticated roles can create or edit revisions while open (EM_ELABORACAO or DEVOLVIDA_SETOR). */
+export function canEditOpenRevision(
+  subject: RoleSubject,
+  statusRevisao?: StatusRevisao | string
+): boolean {
+  if (extractRole(subject) === null) return false;
+  if (statusRevisao === undefined) return true;
+  return OPEN_REVISION_STATUSES.includes(statusRevisao);
+}
+
+/** All authenticated roles can finalize/submit an open revision for response. */
+export function canSubmitRevision(
+  subject: RoleSubject,
+  statusRevisao?: StatusRevisao | string
+): boolean {
+  if (extractRole(subject) === null) return false;
+  if (statusRevisao === undefined) return true;
+  return OPEN_REVISION_STATUSES.includes(statusRevisao);
+}
+
+/** All authenticated roles can register return outcomes once a revision has been submitted. */
+export function canRegisterReturn(
+  subject: RoleSubject,
+  statusRevisao?: StatusRevisao | string
+): boolean {
+  if (extractRole(subject) === null) return false;
+  if (statusRevisao === undefined) return true;
+  return RETURNABLE_REVISION_STATUSES.includes(statusRevisao);
+}
+
+/** All authenticated roles can conclude a submitted/compared revision and apply approved updates. */
+export function canConcludeRevision(
+  subject: RoleSubject,
+  statusRevisao?: StatusRevisao | string
+): boolean {
+  if (extractRole(subject) === null) return false;
+  if (statusRevisao === undefined) return true;
+  return RETURNABLE_REVISION_STATUSES.includes(statusRevisao);
+}
+
+/** Analista exclusively: post-lock "Corrigir" or "Devolver para o setor" while awaiting return or comparing (blocked once CONCLUIDA). */
+export function canPostLockCorrectOrReturn(
+  subject: RoleSubject,
+  statusRevisao?: StatusRevisao | string
+): boolean {
+  if (extractRole(subject) !== "ANALISTA") return false;
+  if (statusRevisao === undefined) return true;
+  return POST_LOCK_STATUSES.includes(statusRevisao);
+}
+
+/** Returns true when the subject has the executive Diretor role. */
+export function isDirector(subject: RoleSubject): boolean {
+  return extractRole(subject) === "DIRETOR";
+}
+
+/** Returns true for any valid authenticated role (internal total read transparency). */
+export function canReadAll(subject: RoleSubject): boolean {
+  return extractRole(subject) !== null;
+}

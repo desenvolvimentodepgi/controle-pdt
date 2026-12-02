@@ -1,0 +1,95 @@
+# Especificação de Produto — Aplicativo de Controle de Revisões de Planos de Trabalho (v1)
+
+## Visão Geral
+Desenvolva um aplicativo web responsivo (com excelente usabilidade tanto em desktop para operação quanto em celular para consulta rápida da liderança) focado no controle e acompanhamento de revisões de Planos de Trabalho por unidade. A interface deve priorizar simplicidade, clareza visual e baixa fricção no uso diário.
+
+---
+
+## 1. Lista de Telas da v1
+
+### Tela 1: Login (Autenticação)
+- **Objetivo:** Restringir o acesso ao sistema e identificar o perfil do usuário (ex.: Usuário/Setor, Analista, Gestor/Liderança).
+- **Elementos principais:** Campos de e-mail/usuário e senha, botão de entrada e feedback claro para credenciais inválidas.
+- **Ações disponíveis:** Autenticar-se e acessar o Painel Inicial.
+
+### Tela 2: Painel Inicial (Resumo Executivo)
+- **Objetivo:** Apresentar imediatamente os principais números consolidados e dar acesso rápido às unidades, otimizado para visualização tanto no computador quanto no celular.
+- **Elementos principais:** Cards com os principais indicadores numéricos (ex.: total de unidades, revisões em andamento, revisões finalizadas/aguardando retorno, revisões respondidas e valores consolidados), atalho de busca rápida por unidade e navegação para o módulo de Plano de Trabalho.
+- **Ações disponíveis:** Consultar os números principais, pesquisar uma unidade diretamente ou abrir o módulo de Plano de Trabalho.
+
+### Tela 3: Módulo de Plano de Trabalho (Lista e Busca de Unidades)
+- **Objetivo:** Permitir localizar rapidamente qualquer unidade para consultar sua situação atual ou gerenciar suas revisões.
+- **Elementos principais:** Barra de pesquisa por unidade, listagem de unidades exibindo nome, valor total atual dos serviços e badge de status da revisão mais recente (ex.: Sem revisão, Em preenchimento, Finalizada, Devolvida ao setor, Respondida).
+- **Ações disponíveis:** Pesquisar unidade por nome/termo e clicar em uma unidade para abrir seus detalhes.
+
+### Tela 4: Detalhes da Unidade (Consulta, Histórico e Comparativo)
+- **Objetivo:** Centralizar todas as informações da unidade para consulta rápida (inclusive pelo celular) e servir como ponto de entrada para criar ou atualizar revisões.
+- **Elementos principais:**
+  - **Bloco de Serviços Atuais:** Lista dos serviços vigentes na unidade com seus respectivos valores.
+  - **Bloco de Revisões:** Status atual e histórico de revisões, destacando: data de chegada da demanda, data de envio e detalhamento do que foi enviado.
+  - **Bloco de Resposta e Comparativo (quando respondida):** Visualização clara do que mudou após a resposta, exibindo um comparativo direto (ex.: tabela ou visualização lado a lado) entre o que foi solicitado e o que foi efetivamente aprovado/alterado.
+  - **Bloco de Log de Auditoria:** Linha do tempo com registros de correções pós-finalização e devoluções ao setor.
+- **Ações disponíveis:** Consultar serviços e valores vigentes, inspecionar comparativo Solicitado vs. Aprovado, iniciar nova revisão ou abrir revisão existente.
+
+### Tela 5: Formulário de Revisão (Cadastro, Edição, Trava e Devolução)
+- **Objetivo:** Registrar, editar, finalizar e governar alterações nas revisões de Plano de Trabalho.
+- **Elementos principais:** Identificação da unidade, indicador de status da revisão, campos para data de chegada, data de envio, descrição/itens e valores solicitados na revisão, campos para registro da resposta recebida (itens/valores aprovados e mudanças), e exibição do log de alterações.
+- **Ações disponíveis:**
+  - *Enquanto a revisão está aberta:* Editar livremente qualquer campo e salvar alterações.
+  - *Encerramento:* Clicar em **"Finalizar Revisão"** (bloqueia edições comuns).
+  - *Após finalização (exclusivo para perfil Analista):* Clicar em **"Corrigir"** para editar campos ou em **"Devolver para o setor"** para reabrir/retornar a revisão ao setor responsável. Todas as ações pós-finalização são gravadas automaticamente no log.
+
+---
+
+## 2. Fluxo de Primeiro Acesso (Onboarding)
+1. O usuário acessa o aplicativo pelo navegador (computador ou celular) e visualiza a tela de Login.
+2. O usuário insere suas credenciais de acesso e clica em entrar.
+3. O sistema autentica o usuário, carrega suas permissões de perfil (Setor/Operador, Analista ou Gestor) e redireciona diretamente para o Painel Inicial.
+4. No Painel Inicial, o usuário já visualiza os principais números consolidados e o acesso ao módulo de Plano de Trabalho.
+
+---
+
+## 3. Fluxo Principal de Uso Diário
+
+### Jornada Operacional (Registrar ou Atualizar Revisão)
+1. Após o login, o usuário acessa o módulo de Plano de Trabalho a partir do Painel Inicial.
+2. Pesquisa e seleciona a unidade desejada.
+3. Clica para iniciar uma nova revisão ou abre a revisão já existente daquela unidade.
+4. Insere ou atualiza as informações (data de chegada, data de envio, o que foi enviado e, quando aplicável, os dados da resposta recebida).
+5. Caso perceba algum erro de digitação, corrige livremente os dados enquanto a revisão ainda não foi finalizada.
+6. Ao concluir todo o preenchimento, clica em **"Finalizar Revisão"**, travando a edição comum.
+7. Se houver necessidade de ajuste após a finalização, um usuário com perfil **Analista** acessa a revisão e escolhe entre corrigir os dados diretamente ou devolver a revisão para o setor, registrando automaticamente a ação no log de auditoria.
+
+### Jornada de Consulta Rápida (Liderança / Celular)
+1. O gestor ou analista faz login (especialmente pelo celular) e visualiza os principais números no Painel Inicial.
+2. Busca a unidade desejada no módulo de Plano de Trabalho.
+3. Consulta em uma única tela os serviços atuais e seus valores, as datas e o conteúdo da revisão enviada e, se já houver resposta, o comparativo imediato entre o que foi solicitado e o que mudou.
+
+---
+
+## 4. Funcionalidades Incluídas na v1 (Lista Fechada)
+- Autenticação via Login com controle de perfis de permissão (diferenciando o perfil Analista para ações pós-finalização).
+- Layout totalmente responsivo com foco em leitura rápida e navegação fluida no celular e no desktop.
+- Painel Inicial com os principais indicadores numéricos consolidados.
+- Módulo de Plano de Trabalho com pesquisa rápida por unidade.
+- Visualização dos serviços atuais e seus valores por unidade.
+- Cadastro, atualização e controle de revisões de Planos de Trabalho (data de chegada, data de envio, conteúdo enviado e resposta recebida).
+- Comparativo estruturado entre o que foi solicitado na revisão e o que foi efetivamente respondido/alterado.
+- Edição livre dos dados da revisão até o momento da finalização.
+- Trava de edição após o clique em "Finalizar Revisão".
+- Fluxo de governança pós-finalização exclusivo para Analista: corrigir dados ou devolver a revisão para o setor.
+- Log de auditoria registrando usuário, data/hora e detalhes de todas as correções pós-finalização e devoluções.
+
+---
+
+## 5. Funcionalidades Explicitamente Adiadas para Versões Futuras (Backlog)
+- Alertas e lembretes automáticos na tela inicial (notificações de revisão de Plano de Trabalho pendente e de renovação de contrato).
+- Módulo de Gestão de Contratos (cadastro de contratos e vinculação/atribuição de contratos às unidades).
+
+---
+
+## 6. Critério de Sucesso da Primeira Versão
+Após uma semana de uso em ambiente real, a v1 será validada como bem-sucedida se cumprir três indicadores práticos:
+1. **Autonomia móvel da liderança:** A chefia conseguir acessar e obter rapidamente as informações das unidades diretamente pelo celular, gerando feedback positivo.
+2. **Pontualidade operacional:** As entregas e atualizações das revisões de Planos de Trabalho permanecerem em dia.
+3. **Adoção sem fricção:** Os usuários conseguirem operar e consultar o sistema com facilidade no dia a dia, sem necessidade de suporte constante.

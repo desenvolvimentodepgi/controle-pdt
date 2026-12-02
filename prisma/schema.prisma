@@ -1,0 +1,172 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String       @id @default(cuid())
+  name            String
+  email           String       @unique
+  passwordHash    String
+  role            String       // ANALISTA | REVISAO_CONTRATOS | DIRETOR
+  active          Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  revisoesCriadas RevisaoPdt[]
+}
+
+model Unidade {
+  id                     String              @id @default(cuid())
+  nome                   String              @unique
+  categoria              String
+  contratoGestao         String
+  aditivoAtual           String
+  vigenciaContratoGestao DateTime
+  ativa                  Boolean             @default(true)
+  archivedAt             DateTime?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  linhas                 LinhaPdt[]
+  historicos             HistoricoLinhaPdt[]
+  itensRevisao           ItemRevisaoPdt[]
+  auditLogs              AuditLog[]
+
+  @@index([categoria])
+  @@index([contratoGestao])
+  @@index([ativa, archivedAt])
+}
+
+model LinhaPdt {
+  id                     String              @id @default(cuid())
+  unidadeId              String
+  unidade                Unidade             @relation(fields: [unidadeId], references: [id], onDelete: Cascade)
+  codigoLinha            String?
+  area                   String?
+  descricao              String
+  custeio                String              // REGULAR | INVESTIMENTO
+  quantidade             Float?
+  valorUnitario          Float?
+  valorAtual             Float
+  statusContratoAtual    String?
+  tipoContratoAtual      String?
+  processoSeiContratacao String?
+  fornecedorNome         String?
+  observacao             String?
+  ativa                  Boolean             @default(true)
+  archivedAt             DateTime?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+  historicos             HistoricoLinhaPdt[]
+  itensRevisao           ItemRevisaoPdt[]
+
+  @@index([unidadeId])
+  @@index([custeio])
+  @@index([ativa, archivedAt])
+}
+
+model HistoricoLinhaPdt {
+  id                 String      @id @default(cuid())
+  linhaPdtId         String
+  linhaPdt           LinhaPdt    @relation(fields: [linhaPdtId], references: [id], onDelete: Cascade)
+  unidadeId          String
+  unidade            Unidade     @relation(fields: [unidadeId], references: [id], onDelete: Cascade)
+  revisaoId          String?
+  revisao            RevisaoPdt? @relation(fields: [revisaoId], references: [id], onDelete: SetNull)
+  aditivoReferencia  String
+  descricaoAnterior  String
+  custeioAnterior    String
+  valorAnterior      Float
+  dataArquivamento   DateTime    @default(now())
+
+  @@index([linhaPdtId])
+  @@index([unidadeId])
+  @@index([revisaoId])
+}
+
+model RevisaoPdt {
+  id               String              @id @default(cuid())
+  tituloReferencia String
+  processoSei      String
+  contratoGestao   String
+  aditivoAlvo      String
+  tipoCusteio      String?             // CUSTEIO_REGULAR | INVESTIMENTO
+  statusRevisao    String              // EM_ELABORACAO | AGUARDANDO_RESPOSTA | DEVOLVIDA_SETOR | EM_COMPARACAO | CONCLUIDA
+  dataChegada      DateTime?
+  dataCriacao      DateTime            @default(now())
+  dataEnvio        DateTime?
+  dataRetorno      DateTime?
+  observacaoGeral  String?
+  criadoPorId      String?
+  criadoPor        User?               @relation(fields: [criadoPorId], references: [id], onDelete: SetNull)
+  archivedAt       DateTime?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  itens            ItemRevisaoPdt[]
+  historicos       HistoricoLinhaPdt[]
+  auditLogs        AuditLog[]
+
+  @@index([statusRevisao])
+  @@index([contratoGestao])
+  @@index([archivedAt])
+}
+
+model ItemRevisaoPdt {
+  id                  String     @id @default(cuid())
+  revisaoId           String
+  revisao             RevisaoPdt @relation(fields: [revisaoId], references: [id], onDelete: Cascade)
+  unidadeId           String
+  unidade             Unidade    @relation(fields: [unidadeId], references: [id], onDelete: Cascade)
+  linhaPdtId          String?
+  linhaPdt            LinhaPdt?  @relation(fields: [linhaPdtId], references: [id], onDelete: SetNull)
+  origemItem          String     // LINHA_ATUAL | SUGESTAO_INCLUSAO
+  codigoItem          String?
+  area                String     @default("DEPGI")
+  custeio             String     // REGULAR | INVESTIMENTO
+  descricao           String
+  quantidade          Float?
+  valorUnitario       Float?
+  valorVigente        Float?
+  valorProposto       Float?
+  diferencaSolicitada Float?
+  alteracaoSolicitada String
+  justificativaTecnica String?
+  memoriaCalculo      String?
+  sinalizacoes        String     @default("[]")
+  resultadoRetorno    String     @default("AGUARDANDO")
+  valorAprovado       Float?
+  notaQuestionamento  String?
+  archivedAt          DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+
+  @@index([revisaoId])
+  @@index([unidadeId])
+  @@index([linhaPdtId])
+}
+
+model AuditLog {
+  id         String      @id @default(cuid())
+  entityType String
+  entityId   String
+  revisaoId  String?
+  revisao    RevisaoPdt? @relation(fields: [revisaoId], references: [id], onDelete: SetNull)
+  unidadeId  String?
+  unidade    Unidade?    @relation(fields: [unidadeId], references: [id], onDelete: SetNull)
+  action     String
+  motivo     String?
+  beforeJson String?
+  afterJson  String?
+  userId     String
+  userName   String
+  userRole   String
+  createdAt  DateTime    @default(now())
+
+  @@index([entityType, entityId])
+  @@index([revisaoId])
+  @@index([unidadeId])
+  @@index([createdAt])
+}

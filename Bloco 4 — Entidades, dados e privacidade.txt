@@ -1,0 +1,236 @@
+# PROMPT TÉCNICO
+
+Especificação da estrutura de dados para o aplicativo **Controle de PDT (Plano de Trabalho)**, responsável por gerenciar unidades de saúde, suas linhas de serviços/equipamentos do Plano de Trabalho, contratos com fornecedores, histórico de versões e o ciclo completo de revisões de PDT (solicitação, resposta, comparativo e atualização).
+
+---
+
+## 1. Entidades e Atributos
+
+### 1.1. Unidade
+Representa cada unidade de saúde vinculada a um Contrato de Gestão.
+
+* `nome` — Texto — **Obrigatório**
+* `categoria` — Seleção única (ex.: Unidades de Pronto Atendimento, Hospital, Policlínica) — **Obrigatório**
+* `contrato_gestao` — Texto (número do contrato de gestão) — **Obrigatório**
+* `aditivo_atual` — Texto (ex.: 11º, 13º) — **Obrigatório**
+* `vigencia_contrato_gestao` — Data — **Obrigatório**
+* `ativa` — Booleano (Sim/Não) — **Obrigatório**
+
+### 1.2. Linha_PDT
+Representa cada serviço contínuo ou equipamento/investimento vigente no Plano de Trabalho de uma Unidade.
+
+* `unidade_id` — Referência (`Unidade`) — **Obrigatório**
+* `codigo_linha` — Texto (ex.: 4.8, 4.13) — **Opcional**
+* `area` — Texto (ex.: DEPGI) — **Opcional**
+* `descricao` — Texto (descrição do serviço ou item) — **Obrigatório**
+* `custeio` — Seleção única (`Regular`, `Investimento`) — **Obrigatório**
+* `valor_atual` — Moeda (R$) — **Obrigatório**
+* `status_contrato_atual` — Seleção única (`Contrato em Execução`, `Contratação em Andamento`, `Não Contratado`) — **Opcional**
+* `tipo_contrato_atual` — Seleção única (`Licitatório`, `Indenizatório`, `N/A`) — **Opcional**
+* `processo_sei_contratacao` — Texto — **Opcional**
+* `fornecedor_nome` — Texto — **Opcional**
+* `observacao` — Texto longo — **Opcional**
+
+### 1.3. Historico_Linha_PDT
+Armazena o retrato (versão anterior) das linhas de uma unidade antes de serem atualizadas após o retorno de uma revisão, preservando a trilha histórica.
+
+* `linha_pdt_id` — Referência (`Linha_PDT`) — **Obrigatório**
+* `unidade_id` — Referência (`Unidade`) — **Obrigatório**
+* `revisao_id` — Referência (`Revisao_PDT`) — **Opcional**
+* `aditivo_referencia` — Texto — **Obrigatório**
+* `descricao_anterior` — Texto — **Obrigatório**
+* `custeio_anterior` — Texto — **Obrigatório**
+* `valor_anterior` — Moeda (R$) — **Obrigatório**
+* `data_arquivamento` — Data e Hora — **Obrigatório**
+
+### 1.4. Contrato_Fornecedor
+Representa os contratos firmados com empresas fornecedoras que atendem uma ou mais unidades.
+
+* `nome_empresa` — Texto — **Obrigatório**
+* `cnpj` — Texto (formatado) — **Obrigatório**
+* `numero_contrato` — Texto — **Obrigatório**
+* `processo_sei` — Texto — **Obrigatório**
+* `valor_global` — Moeda (R$) — **Obrigatório**
+* `vigencia` — Data — **Obrigatório**
+
+### 1.5. Item_Contrato_Fornecedor
+Detalha os objetos, serviços mensais ou itens unitários contemplados dentro de um `Contrato_Fornecedor`.
+
+* `contrato_fornecedor_id` — Referência (`Contrato_Fornecedor`) — **Obrigatório**
+* `objeto_servico` — Texto — **Obrigatório**
+* `tipo_cobranca` — Seleção única (`Serviço Mensal`, `Item Unitário`) — **Obrigatório**
+* `quantidade` — Número inteiro (ex.: 12 para meses ou quantidade de unidades) — **Obrigatório**
+* `valor_unitario_ou_mensal` — Moeda (R$) — **Obrigatório**
+
+### 1.6. Revisao_PDT *(Entidade Crítica)*
+Registra cada processo formal de revisão de Plano de Trabalho (equivalente às planilhas de revisão acumuladas ao longo do tempo).
+
+* `titulo_referencia` — Texto (ex.: REVISÃO 09-2026) — **Obrigatório**
+* `processo_sei` — Texto — **Obrigatório**
+* `contrato_gestao` — Texto — **Obrigatório**
+* `aditivo_alvo` — Texto — **Obrigatório**
+* `tipo_custeio` — Seleção única (`Custeio Regular`, `Investimento`) — **Obrigatório**
+* `status_revisao` — Seleção única (`Em Elaboração`, `Aguardando Resposta`, `Em Comparação`, `Concluída`) — **Obrigatório**
+* `data_criacao` — Data — **Obrigatório**
+* `data_envio` — Data — **Opcional**
+* `data_retorno` — Data — **Opcional**
+
+### 1.7. Item_Revisao_PDT *(Entidade Crítica)*
+Detalha cada linha avaliada, ajustada ou sugerida para inclusão dentro de uma `Revisao_PDT`, permitindo o comparativo direto entre o que foi solicitado e o que foi aceito.
+
+* `revisao_id` — Referência (`Revisao_PDT`) — **Obrigatório**
+* `unidade_id` — Referência (`Unidade`) — **Obrigatório**
+* `linha_pdt_id` — Referência (`Linha_PDT`) — **Opcional** *(preenchido quando altera/mantém linha existente; vazio quando é sugestão de nova linha)*
+* `origem_item` — Seleção única (`Linha Atual`, `Sugestão de Inclusão`) — **Obrigatório**
+* `codigo_item` — Texto (ex.: 4.13) — **Opcional**
+* `area` — Texto (ex.: DEPGI) — **Obrigatório**
+* `descricao` — Texto — **Obrigatório**
+* `valor_vigente` — Moeda (R$) — **Opcional**
+* `valor_proposto` — Moeda (R$) — **Opcional**
+* `diferenca_solicitada` — Moeda (R$) *(calculado: `valor_proposto` - `valor_vigente`)* — **Opcional**
+* `alteracao_solicitada` — Texto (ex.: Manter, Reajustar valor, Alterar nomenclatura, Incluir) — **Obrigatório**
+* `justificativa_tecnica` — Texto longo — **Opcional**
+* `memoria_calculo` — Texto longo — **Opcional**
+* `sinalizacoes` — Seleção múltipla (`Já possui contrato`, `Necessário avaliação de outra área`, `Linha executada fora do plano`) — **Opcional**
+* `resultado_retorno` — Seleção única (`Aguardando`, `Aprovado Integralmente`, `Aprovado Parcialmente`, `Negado`) — **Opcional**
+* `valor_aprovado` — Moeda (R$) — **Opcional**
+* `nota_questionamento` — Texto longo (observações sobre divergências entre solicitado e aceito para questionamento no processo) — **Opcional**
+
+---
+
+## 2. Relacionamentos entre Entidades
+
+* **Unidade → Linha_PDT (Um-para-Muitos):** Uma `Unidade` possui diversas `Linha_PDT` (serviços e investimentos), mas cada `Linha_PDT` pertence a uma única `Unidade`.
+* **Linha_PDT → Historico_Linha_PDT (Um-para-Muitos):** Uma `Linha_PDT` pode acumular vários registros em `Historico_Linha_PDT` ao longo do tempo conforme sofre atualizações de valor ou descrição; cada registro de histórico pertence a uma `Linha_PDT`.
+* **Contrato_Fornecedor → Item_Contrato_Fornecedor (Um-para-Muitos):** Um `Contrato_Fornecedor` pode conter vários `Item_Contrato_Fornecedor` (serviços mensais e/ou itens avulsos), e cada item pertence a um único contrato.
+* **Contrato_Fornecedor ↔ Unidade (Muitos-para-Muitos):** Um `Contrato_Fornecedor` pode atender múltiplas `Unidades` simultaneamente (selecionáveis por caixa de seleção), e uma mesma `Unidade` pode ser atendida por vários `Contratos_Fornecedor`.
+* **Contrato_Fornecedor ↔ Linha_PDT (Um-para-Muitos opcional):** Um `Contrato_Fornecedor` pode estar vinculado à execução de várias `Linha_PDT` (em uma ou mais unidades).
+* **Revisao_PDT → Item_Revisao_PDT (Um-para-Muitos):** Uma `Revisao_PDT` agrupa diversos `Item_Revisao_PDT` (podendo envolver múltiplas unidades sob o mesmo Contrato de Gestão), e cada item pertence a uma única revisão.
+* **Unidade → Item_Revisao_PDT (Um-para-Muitos):** Uma `Unidade` pode aparecer em vários `Item_Revisao_PDT` ao longo de diferentes revisões.
+* **Linha_PDT → Item_Revisao_PDT (Um-para-Muitos opcional):** Uma `Linha_PDT` existente pode ser referenciada em múltiplos `Item_Revisao_PDT` ao longo dos anos; itens do tipo `Sugestão de Inclusão` não possuem vínculo prévio até serem aprovados e incorporados à unidade.
+
+---
+
+## 3. Exemplos de Registros Preenchidos
+
+### Unidade
+```json
+{
+  "nome": "UNIDADE DE PRONTO ATENDIMENTO - ARAÇAGY",
+  "categoria": "UNIDADES DE PRONTO ATENDIMENTO",
+  "contrato_gestao": "179/2019",
+  "aditivo_atual": "11º",
+  "vigencia_contrato_gestao": "2027-11-07",
+  "ativa": true
+}
+```
+
+### Linha_PDT
+```json
+{
+  "unidade_id": "UNIDADE DE PRONTO ATENDIMENTO - ARAÇAGY",
+  "codigo_linha": "4.14",
+  "area": "DEPGI",
+  "descricao": "PRESTAÇÃO DE SERVIÇOS DE SUSTENTAÇÃO, MANUTENÇÃO, SUPORTE E TREINAMENTO DE SISTEMA",
+  "custeio": "Regular",
+  "valor_atual": 18828.00,
+  "status_contrato_atual": "Contratação em Andamento",
+  "tipo_contrato_atual": "Indenizatório",
+  "processo_sei_contratacao": "202511021531563",
+  "fornecedor_nome": "ECO SISTEMAS",
+  "observacao": "PROCESSO LICITATÓRIO 202511021531563"
+}
+```
+
+### Historico_Linha_PDT
+```json
+{
+  "linha_pdt_id": "Ref: SUPORTE E MANUTENÇÃO DE SISTEMAS (Hosp. Presidente Vargas)",
+  "unidade_id": "HOSPITAL PRESIDENTE VARGAS",
+  "revisao_id": "REVISÃO 09-2026",
+  "aditivo_referencia": "10º ADT",
+  "descricao_anterior": "SUPORTE E MANUTENÇÃO DE SISTEMAS",
+  "custeio_anterior": "Regular",
+  "valor_anterior": 7817.19,
+  "data_arquivamento": "2026-10-15T14:30:00"
+}
+```
+
+### Contrato_Fornecedor
+```json
+{
+  "nome_empresa": "ECO SISTEMAS",
+  "cnpj": "00.000.000/0001-00",
+  "numero_contrato": "023/2026",
+  "processo_sei": "202511021531563",
+  "valor_global": 1416000.00,
+  "vigencia": "2027-07-06",
+  "unidades_atendidas": [
+    "UNIDADE DE PRONTO ATENDIMENTO - ARAÇAGY",
+    "UNIDADE DE PRONTO ATENDIMENTO - PARQUE VITÓRIA"
+  ]
+}
+```
+
+### Item_Contrato_Fornecedor
+```json
+{
+  "contrato_fornecedor_id": "Ref: Contrato 023/2026 - ECO SISTEMAS",
+  "objeto_servico": "Manutenção de Sistema",
+  "tipo_cobranca": "Serviço Mensal",
+  "quantidade": 12,
+  "valor_unitario_ou_mensal": 35000.00
+}
+```
+
+### Revisao_PDT
+```json
+{
+  "titulo_referencia": "REVISÃO 09-2026",
+  "processo_sei": "2026.110215.39084",
+  "contrato_gestao": "177/2019/SES",
+  "aditivo_alvo": "ADITIVO - 13",
+  "tipo_custeio": "Custeio Regular",
+  "status_revisao": "Aguardando Resposta",
+  "data_criacao": "2026-09-01",
+  "data_envio": "2026-09-10",
+  "data_retorno": null
+}
+```
+
+### Item_Revisao_PDT
+```json
+{
+  "revisao_id": "Ref: REVISÃO 09-2026 (CT 177/2019/SES)",
+  "unidade_id": "HOSPITAL PRESIDENTE VARGAS",
+  "linha_pdt_id": "Ref: 4.13 - SERVIÇOS DE OUTSOURCING DE IMPRESSÃO",
+  "origem_item": "Linha Atual",
+  "codigo_item": "4.13",
+  "area": "DEPGI",
+  "descricao": "SERVIÇOS DE OUTSOURCING DE IMPRESSÃO",
+  "valor_vigente": 7800.00,
+  "valor_proposto": 7800.00,
+  "diferenca_solicitada": 0.00,
+  "alteracao_solicitada": "Manter com ampliação de parque para 22 máquinas",
+  "justificativa_tecnica": "Atualmente a unidade possui 10 máquinas instaladas com custo médio de R$ 6.353,61/mês. Com o sistema a ser implementado, será necessário adicionar mais 12 máquinas, totalizando 22.",
+  "memoria_calculo": "Custo médio estimado de R$ 7.624,32; considerando reajuste contratual de 4,56% (IPCA Jan/2025-2026), sugere-se R$ 7.800,00.",
+  "sinalizacoes": ["Já possui contrato"],
+  "resultado_retorno": "Aguardando",
+  "valor_aprovado": null,
+  "nota_questionamento": null
+}
+```
+
+---
+
+## 4. Dados Sensíveis e Privacidade
+
+* **Classificação:** Todas as informações armazenadas no sistema são **dados públicos** (contratos públicos, planos de trabalho, processos SEI e valores orçamentários).
+* **Privacidade:** Não há dados pessoais sensíveis (LGPD) nem dados sigilosos que exijam criptografia especial ou restrição de sigilo por visualização.
+* **Integridade e Backup (Requisito Crítico):** As entidades `Revisao_PDT`, `Item_Revisao_PDT` e `Historico_Linha_PDT` são os ativos de maior valor histórico e de recuperação mais difícil. O sistema deve garantir persistência segura, backup automático recorrente e proteção contra exclusão acidental (exclusão lógica/arquivamento em vez de deleção definitiva).
+
+---
+
+## 5. Arquivos e Imagens
+
+* **Anexos:** A princípio, **nenhuma entidade exige upload ou armazenamento de arquivos, PDFs ou imagens**. Todos os controles são realizados via dados estruturados e referências textuais (como número do Processo SEI e número de Contrato).

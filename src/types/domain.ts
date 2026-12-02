@@ -1,0 +1,340 @@
+import { z } from "zod";
+
+export const ROLES = ["ANALISTA", "REVISAO_CONTRATOS", "DIRETOR"] as const;
+export type Role = (typeof ROLES)[number];
+export const RoleSchema = z.enum(ROLES);
+
+export const CUSTEIOS = ["REGULAR", "INVESTIMENTO"] as const;
+export type Custeio = (typeof CUSTEIOS)[number];
+export const CusteioSchema = z.enum(CUSTEIOS);
+
+export const STATUS_CONTRATO = [
+  "CONTRATO_EM_EXECUCAO",
+  "CONTRATACAO_EM_ANDAMENTO",
+  "NAO_CONTRATADO",
+  "N_A",
+] as const;
+export type StatusContrato = (typeof STATUS_CONTRATO)[number];
+export const StatusContratoSchema = z.enum(STATUS_CONTRATO);
+
+export const TIPO_CONTRATO = [
+  "LICITATORIO",
+  "INDENIZATORIO",
+  "DISPENSA_LICITACAO",
+  "N_A",
+] as const;
+export type TipoContrato = (typeof TIPO_CONTRATO)[number];
+export const TipoContratoSchema = z.enum(TIPO_CONTRATO);
+
+export const TIPO_CUSTEIO_REVISAO = ["CUSTEIO_REGULAR", "INVESTIMENTO"] as const;
+export type TipoCusteioRevisao = (typeof TIPO_CUSTEIO_REVISAO)[number];
+export const TipoCusteioRevisaoSchema = z.enum(TIPO_CUSTEIO_REVISAO);
+
+export const STATUS_REVISAO = [
+  "EM_ELABORACAO",
+  "AGUARDANDO_RESPOSTA",
+  "DEVOLVIDA_SETOR",
+  "EM_COMPARACAO",
+  "CONCLUIDA",
+] as const;
+export type StatusRevisao = (typeof STATUS_REVISAO)[number];
+export const StatusRevisaoSchema = z.enum(STATUS_REVISAO);
+
+export const ORIGEM_ITEM_REVISAO = ["LINHA_ATUAL", "SUGESTAO_INCLUSAO"] as const;
+export type OrigemItemRevisao = (typeof ORIGEM_ITEM_REVISAO)[number];
+export const OrigemItemRevisaoSchema = z.enum(ORIGEM_ITEM_REVISAO);
+
+export const RESULTADO_RETORNO = [
+  "AGUARDANDO",
+  "APROVADO_INTEGRAL",
+  "APROVADO_PARCIAL",
+  "NEGADO",
+] as const;
+export type ResultadoRetorno = (typeof RESULTADO_RETORNO)[number];
+export const ResultadoRetornoSchema = z.enum(RESULTADO_RETORNO);
+
+export const SINALIZACOES_ITEM = [
+  "JA_POSSUI_CONTRATO",
+  "NECESSARIO_AVALIACAO_OUTRA_AREA",
+  "LINHA_EXECUTADA_FORA_DO_PLANO",
+] as const;
+export type SinalizacaoItem = (typeof SINALIZACOES_ITEM)[number];
+export const SinalizacaoItemSchema = z.enum(SINALIZACOES_ITEM);
+
+export const ENTITY_TYPES = [
+  "UNIDADE",
+  "LINHA_PDT",
+  "REVISAO_PDT",
+  "ITEM_REVISAO_PDT",
+  "USER",
+  "BACKUP",
+] as const;
+export type EntityType = (typeof ENTITY_TYPES)[number];
+export const EntityTypeSchema = z.enum(ENTITY_TYPES);
+
+export const AUDIT_ACTIONS = [
+  "CREATE",
+  "UPDATE",
+  "ARCHIVE",
+  "RESTORE",
+  "SUBMIT_REVISION",
+  "REGISTER_RETURN",
+  "CONCLUDE_REVISION",
+  "POST_LOCK_CORRECTION",
+  "RETURN_TO_SECTOR",
+  "BACKUP_CREATE",
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+export const AuditActionSchema = z.enum(AUDIT_ACTIONS);
+
+export const UNIDADE_CATEGORIAS = [
+  "HOSPITAL",
+  "UNIDADES DE PRONTO ATENDIMENTO",
+  "SERVIÇOS DIVERSOS",
+  "POLICLINICAS",
+  "CENTRO ESPECIALIZADO",
+  "LABORATÓRIO",
+  "HEMORREDE",
+] as const;
+export type UnidadeCategoria = (typeof UNIDADE_CATEGORIAS)[number];
+export const UnidadeCategoriaSchema = z.enum(UNIDADE_CATEGORIAS, {
+  errorMap: () => ({
+    message:
+      "Tipo da Unidade inválido. Selecione uma das 7 categorias permitidas.",
+  }),
+});
+
+export const ALTERACAO_SOLICITADA_OPCOES = [
+  "Alterar nomenclatura",
+  "Excluir",
+  "Incluir",
+  "Manter",
+  "Reajustar valor",
+  "Reduzir escopo",
+] as const;
+export type AlteracaoSolicitadaOpcao = (typeof ALTERACAO_SOLICITADA_OPCOES)[number];
+export const ALTERACAO_SOLICITADA_SUGESTOES = ALTERACAO_SOLICITADA_OPCOES;
+
+export const ALTERACOES_EXIGEM_JUSTIFICATIVA = [
+  "Reajustar valor",
+  "Incluir",
+  "Reduzir escopo",
+  "Excluir",
+] as const;
+
+export const ALTERACOES_EXIGEM_MEMORIA = [
+  "Reajustar valor",
+  "Incluir",
+  "Reduzir escopo",
+] as const;
+
+const JUSTIFICATIVA_REQUIRED_SET = new Set(
+  ALTERACOES_EXIGEM_JUSTIFICATIVA.map((item) => item.toLowerCase())
+);
+const MEMORIA_REQUIRED_SET = new Set(
+  ALTERACOES_EXIGEM_MEMORIA.map((item) => item.toLowerCase())
+);
+
+/** Parses `;`-separated or array-form requested alterations, trimming empties and deduplicating in order. */
+export function parseAlteracoesSolicitadas(
+  raw: string | string[] | null | undefined
+): string[] {
+  if (!raw) return [];
+  const tokens = Array.isArray(raw)
+    ? raw.flatMap((entry) => (typeof entry === "string" ? entry.split(";") : []))
+    : raw.split(";");
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const token of tokens) {
+    const trimmed = token.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+/** Formats a list of requested alterations into a deduplicated `; `-joined string. */
+export function formatAlteracoesSolicitadas(list: string[]): string {
+  return parseAlteracoesSolicitadas(list).join("; ");
+}
+
+/** Returns true when at least one requested alteration requires technical justification. */
+export function requiresJustificativaTecnica(alteracoes: string[]): boolean {
+  return parseAlteracoesSolicitadas(alteracoes).some((item) =>
+    JUSTIFICATIVA_REQUIRED_SET.has(item.toLowerCase())
+  );
+}
+
+/** Returns true when at least one requested alteration requires a calculation memory. */
+export function requiresMemoriaCalculo(alteracoes: string[]): boolean {
+  return parseAlteracoesSolicitadas(alteracoes).some((item) =>
+    MEMORIA_REQUIRED_SET.has(item.toLowerCase())
+  );
+}
+
+/** Returns true when at least one requested alteration represents an exclusion ("excluir"...). */
+export function hasExclusaoAlteracao(alteracoes: string[]): boolean {
+  return parseAlteracoesSolicitadas(alteracoes).some((item) => {
+    const normalized = item.toLowerCase();
+    return normalized === "excluir" || normalized.startsWith("excluir");
+  });
+}
+
+export const LINHA_CONTRACT_FIELDS = [
+  "statusContratoAtual",
+  "tipoContratoAtual",
+  "processoSeiContratacao",
+  "fornecedorNome",
+  "observacao",
+] as const;
+export type LinhaContractField = (typeof LINHA_CONTRACT_FIELDS)[number];
+
+export interface SessionUser {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+}
+
+export const LoginSchema = z.object({
+  email: z.string().trim().email("E-mail inválido"),
+  password: z.string().min(1, "Senha obrigatória"),
+});
+
+export const CreateUserSchema = z.object({
+  name: z.string().trim().min(2, "Nome obrigatório"),
+  email: z.string().trim().email("E-mail inválido").toLowerCase(),
+  password: z.string().min(6, "Senha deve ter no mínimo 6 caracteres"),
+  role: RoleSchema,
+  active: z.boolean().optional().default(true),
+});
+
+export const UpdateUserSchema = z.object({
+  name: z.string().trim().min(2, "Nome obrigatório").optional(),
+  email: z.string().trim().email("E-mail inválido").toLowerCase().optional(),
+  password: z.string().min(6, "Senha deve ter no mínimo 6 caracteres").optional(),
+  role: RoleSchema.optional(),
+  active: z.boolean().optional(),
+});
+
+export const CreateUnidadeSchema = z.object({
+  nome: z.string().trim().min(2, "Nome da unidade obrigatório"),
+  categoria: UnidadeCategoriaSchema,
+  contratoGestao: z.string().trim().min(1, "Contrato de Gestão obrigatório"),
+  aditivoAtual: z.string().trim().min(1, "Aditivo atual obrigatório"),
+  vigenciaContratoGestao: z.union([z.string().min(1), z.date()]),
+  ativa: z.boolean().optional().default(true),
+});
+
+export const UpdateUnidadeSchema = z.object({
+  nome: z.string().trim().min(2, "Nome da unidade obrigatório").optional(),
+  categoria: UnidadeCategoriaSchema.optional(),
+  contratoGestao: z.string().trim().min(1, "Contrato de Gestão obrigatório").optional(),
+  aditivoAtual: z.string().trim().min(1, "Aditivo atual obrigatório").optional(),
+  vigenciaContratoGestao: z.union([z.string().min(1), z.date()]).optional(),
+  ativa: z.boolean().optional(),
+});
+
+export const CreateLinhaPdtSchema = z.object({
+  unidadeId: z.string().trim().min(1, "Unidade obrigatória"),
+  codigoLinha: z.string().trim().nullable().optional(),
+  area: z.string().trim().nullable().optional(),
+  descricao: z.string().trim().min(2, "Descrição obrigatória"),
+  custeio: CusteioSchema,
+  valorAtual: z.number().min(0, "Valor não pode ser negativo"),
+  statusContratoAtual: StatusContratoSchema.nullable().optional(),
+  tipoContratoAtual: TipoContratoSchema.nullable().optional(),
+  processoSeiContratacao: z.string().trim().nullable().optional(),
+  fornecedorNome: z.string().trim().nullable().optional(),
+  observacao: z.string().trim().nullable().optional(),
+  ativa: z.boolean().optional().default(true),
+});
+
+export const UpdateLinhaPdtSchema = CreateLinhaPdtSchema.omit({ unidadeId: true }).partial();
+
+export const UpdateLinhaContractFieldsSchema = z.object({
+  statusContratoAtual: StatusContratoSchema.nullable().optional(),
+  tipoContratoAtual: TipoContratoSchema.nullable().optional(),
+  processoSeiContratacao: z.string().trim().nullable().optional(),
+  fornecedorNome: z.string().trim().nullable().optional(),
+  observacao: z.string().trim().nullable().optional(),
+});
+
+export const CreateRevisaoSchema = z.object({
+  tituloReferencia: z.string().trim().min(2, "Título de referência obrigatório"),
+  processoSei: z.string().trim().min(1, "Processo SEI obrigatório"),
+  contratoGestao: z.string().trim().min(1, "Contrato de Gestão obrigatório"),
+  aditivoAlvo: z.string().trim().min(1, "Aditivo alvo obrigatório"),
+  tipoCusteio: TipoCusteioRevisaoSchema.nullable().optional(),
+  dataChegada: z.union([z.string(), z.date()]).nullable().optional(),
+  dataEnvio: z.union([z.string(), z.date()]).nullable().optional(),
+  observacaoGeral: z.string().trim().nullable().optional(),
+});
+
+export const UpdateRevisaoSchema = CreateRevisaoSchema.partial().extend({
+  tipoCusteio: TipoCusteioRevisaoSchema.nullable().optional(),
+  dataRetorno: z.union([z.string(), z.date()]).nullable().optional(),
+});
+
+const BaseItemRevisaoSchema = z.object({
+  unidadeId: z.string().trim().min(1, "Unidade obrigatória"),
+  linhaPdtId: z.string().trim().nullable().optional(),
+  origemItem: OrigemItemRevisaoSchema,
+  codigoItem: z.string().trim().nullable().optional(),
+  area: z.string().trim().min(1).default("DEPGI"),
+  custeio: CusteioSchema,
+  descricao: z.string().trim().min(2, "Descrição obrigatória"),
+  quantidade: z.number().positive("Quantidade deve ser maior que zero").nullable().optional(),
+  valorUnitario: z.number().min(0, "Valor unitário não pode ser negativo").nullable().optional(),
+  valorVigente: z.number().min(0).nullable().optional(),
+  valorProposto: z.number().min(0).nullable().optional(),
+  alteracaoSolicitada: z.string().trim().optional(),
+  alteracoesSolicitadas: z
+    .array(z.string().trim().min(1))
+    .min(1, "Selecione ao menos uma alteração solicitada")
+    .optional(),
+  justificativaTecnica: z.string().trim().nullable().optional(),
+  memoriaCalculo: z.string().trim().nullable().optional(),
+  sinalizacoes: z.array(SinalizacaoItemSchema).optional().default([]),
+});
+
+export const CreateItemRevisaoSchema = BaseItemRevisaoSchema.refine(
+  (data) =>
+    (data.alteracoesSolicitadas !== undefined && data.alteracoesSolicitadas.length > 0) ||
+    (typeof data.alteracaoSolicitada === "string" && data.alteracaoSolicitada.trim().length > 0),
+  {
+    message: "Alteração solicitada obrigatória",
+    path: ["alteracaoSolicitada"],
+  }
+);
+
+export const UpdateItemRevisaoSchema = BaseItemRevisaoSchema.partial()
+  .extend({
+    resultadoRetorno: ResultadoRetornoSchema.optional(),
+    valorAprovado: z.number().min(0).nullable().optional(),
+    notaQuestionamento: z.string().trim().nullable().optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.alteracaoSolicitada === undefined) return true;
+      if (data.alteracoesSolicitadas !== undefined && data.alteracoesSolicitadas.length > 0) {
+        return true;
+      }
+      return data.alteracaoSolicitada.trim().length > 0;
+    },
+    {
+      message: "Alteração solicitada não pode ficar vazia",
+      path: ["alteracaoSolicitada"],
+    }
+  );
+
+export const RegisterItemReturnSchema = z.object({
+  resultadoRetorno: ResultadoRetornoSchema,
+  valorAprovado: z.number().min(0).nullable().optional(),
+  notaQuestionamento: z.string().trim().nullable().optional(),
+});
+
+export const PostLockActionSchema = z.object({
+  motivo: z.string().trim().min(5, "Informe o motivo com pelo menos 5 caracteres"),
+});
