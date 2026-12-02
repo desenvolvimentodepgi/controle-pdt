@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Info, Plus, Search, Trash2, X } from "lucide-react";
+import { Info, Lock, Plus, Search, Trash2, X } from "lucide-react";
 import {
   CUSTEIO_LABELS,
+  ORIGEM_ITEM_LABELS,
   formatCurrencyBRL,
   formatQuantityBR,
   parseCurrencyBRL,
@@ -15,6 +16,7 @@ import {
   type Custeio,
   type OrigemItemRevisao,
   formatAlteracoesSolicitadas,
+  hasAlterarNomenclatura,
   hasExclusaoAlteracao,
   parseAlteracoesSolicitadas,
   requiresJustificativaTecnica,
@@ -76,6 +78,7 @@ export function ItemRevisaoModal({
   const [valorVigenteText, setValorVigenteText] = useState("");
   const [valorPropostoText, setValorPropostoText] = useState("");
   const [alteracoes, setAlteracoes] = useState<string[]>(["Reajustar valor"]);
+  const [novaNomenclatura, setNovaNomenclatura] = useState("");
   const [justificativaTecnica, setJustificativaTecnica] = useState("");
   const [memoriaCalculo, setMemoriaCalculo] = useState("");
 
@@ -96,6 +99,7 @@ export function ItemRevisaoModal({
         aditivoAtual: itemToEdit.unidade.aditivoAtual,
         vigenciaContratoGestao: itemToEdit.unidade.vigenciaContratoGestao ?? "",
         linhas: [],
+        fatosRelevantes: [],
       });
     }
     return Array.from(map.values()).sort((a, b) =>
@@ -134,6 +138,7 @@ export function ItemRevisaoModal({
           ? parsedAlt
           : [itemToEdit.origemItem === "SUGESTAO_INCLUSAO" ? "Incluir" : "Reajustar valor"]
       );
+      setNovaNomenclatura(itemToEdit.novaNomenclatura ?? "");
       setJustificativaTecnica(itemToEdit.justificativaTecnica ?? "");
       setMemoriaCalculo(itemToEdit.memoriaCalculo ?? "");
     } else {
@@ -145,7 +150,7 @@ export function ItemRevisaoModal({
             ? unidadesDoContrato[0].id
             : "";
       setUnidadeId(initialUnidade);
-      setOrigemItem("LINHA_ATUAL");
+      setOrigemItem("SUGESTAO_INCLUSAO");
       setLinhaPdtId("");
       setCodigoItem("");
       setArea("DEPGI");
@@ -155,7 +160,8 @@ export function ItemRevisaoModal({
       setValorUnitarioText("");
       setValorVigenteText("");
       setValorPropostoText("");
-      setAlteracoes(["Reajustar valor"]);
+      setAlteracoes(["Incluir"]);
+      setNovaNomenclatura("");
       setJustificativaTecnica("");
       setMemoriaCalculo("");
     }
@@ -254,30 +260,10 @@ export function ItemRevisaoModal({
     }
   }
 
-  function handleOrigemChange(nextOrigem: OrigemItemRevisao) {
-    setOrigemItem(nextOrigem);
-    setError(null);
-    if (nextOrigem === "SUGESTAO_INCLUSAO") {
-      setLinhaPdtId("");
-      setValorVigenteText("");
-      setAlteracoes((prev) => {
-        if (
-          prev.length === 1 &&
-          (prev[0] === "Manter" || prev[0] === "Reajustar valor")
-        ) {
-          return ["Incluir"];
-        }
-        return prev;
-      });
-    } else {
-      setAlteracoes((prev) => {
-        if (prev.length === 1 && prev[0] === "Incluir") {
-          return ["Reajustar valor"];
-        }
-        return prev;
-      });
-    }
-  }
+  const linkedLinhaObservacao =
+    selectedLinha?.observacao?.trim() ||
+    itemToEdit?.linhaPdt?.observacao?.trim() ||
+    "";
 
   function applySideEffectsForAlteracoes(nextList: string[]) {
     if (hasExclusaoAlteracao(nextList)) {
@@ -341,6 +327,7 @@ export function ItemRevisaoModal({
 
   const precisaJustificativa = requiresJustificativaTecnica(alteracoes);
   const precisaMemoria = requiresMemoriaCalculo(alteracoes);
+  const isAlterarNomenclatura = hasAlterarNomenclatura(alteracoes);
   const isExclusao = hasExclusaoAlteracao(alteracoes);
   const canAddMoreAlteracoes = ALTERACAO_SOLICITADA_OPCOES.some(
     (op) => !alteracoes.includes(op)
@@ -370,6 +357,11 @@ export function ItemRevisaoModal({
     const cleanedAlteracoes = parseAlteracoesSolicitadas(alteracoes);
     if (cleanedAlteracoes.length === 0) {
       setError("Selecione ao menos uma alteração solicitada.");
+      return;
+    }
+
+    if (hasAlterarNomenclatura(cleanedAlteracoes) && novaNomenclatura.trim().length < 2) {
+      setError("Informe a nova nomenclatura (mínimo 2 caracteres).");
       return;
     }
 
@@ -463,8 +455,11 @@ export function ItemRevisaoModal({
         linhaPdtId: origemItem === "LINHA_ATUAL" ? linhaPdtId || null : null,
         codigoItem: codigoItem.trim() ? codigoItem.trim() : null,
         area: area.trim() || "DEPGI",
-        custeio,
-        descricao: descricao.trim(),
+        custeio: isEditing && itemToEdit ? itemToEdit.custeio : custeio,
+        descricao: isEditing && itemToEdit ? itemToEdit.descricao : descricao.trim(),
+        novaNomenclatura: hasAlterarNomenclatura(cleanedAlteracoes)
+          ? novaNomenclatura.trim()
+          : null,
         quantidade: finalQuantidade,
         valorUnitario: finalValorUnitario,
         valorVigente: finalValorVigente,
@@ -522,7 +517,9 @@ export function ItemRevisaoModal({
               {isEditing ? "Editar Item da Revisão" : "Adicionar Item à Revisão"}
             </h2>
             <p className="text-xs text-slate-500">
-              Vincule uma linha vigente do PDT ou proponha uma nova inclusão para a unidade.
+              {isEditing
+                ? "Atualize os dados e valores propostos para este item da revisão."
+                : "Proponha uma nova inclusão de item para a unidade selecionada."}
             </p>
           </div>
           <button
@@ -538,7 +535,7 @@ export function ItemRevisaoModal({
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
           {/* Unidade e Origem */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
             <div className="space-y-1">
               <label
                 htmlFor="item-unidade"
@@ -555,8 +552,8 @@ export function ItemRevisaoModal({
                   setLinhaSearch("");
                   setValorVigenteText("");
                 }}
-                disabled={loading}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
+                disabled={loading || isEditing}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600"
               >
                 <option value="">Selecione a unidade...</option>
                 {unitOptions.map((u) => (
@@ -569,33 +566,28 @@ export function ItemRevisaoModal({
 
             <div className="space-y-1">
               <span className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
-                Origem do Item <span className="text-rose-600">*</span>
+                Origem do Item
               </span>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleOrigemChange("LINHA_ATUAL")}
-                  disabled={loading}
-                  className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
-                    origemItem === "LINHA_ATUAL"
-                      ? "border-blue-700 bg-blue-50 text-blue-800"
-                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                  }`}
-                >
-                  Linha Atual
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOrigemChange("SUGESTAO_INCLUSAO")}
-                  disabled={loading}
-                  className={`rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
+              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span
+                  className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
                     origemItem === "SUGESTAO_INCLUSAO"
-                      ? "border-teal-700 bg-teal-50 text-teal-800"
-                      : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                      ? "border-teal-200 bg-teal-50 text-teal-800"
+                      : "border-blue-200 bg-blue-50 text-blue-800"
                   }`}
                 >
-                  Sugestão de Inclusão
-                </button>
+                  {ORIGEM_ITEM_LABELS[origemItem]}
+                </span>
+                {isEditing ? (
+                  <span className="text-[11px] text-slate-500">
+                    Vínculo fixo do item
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-slate-500">
+                    Inclusão de novo item
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -611,24 +603,26 @@ export function ItemRevisaoModal({
                   Selecionar Linha Vigente do PDT{" "}
                   {!isEditing ? <span className="text-rose-600">*</span> : null}
                 </label>
-                <div className="relative w-full sm:w-64">
-                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="search"
-                    value={linhaSearch}
-                    onChange={(e) => setLinhaSearch(e.target.value)}
-                    placeholder="Filtrar linha por código/descrição..."
-                    className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none"
-                  />
-                </div>
+                {!isEditing ? (
+                  <div className="relative w-full sm:w-64">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="search"
+                      value={linhaSearch}
+                      onChange={(e) => setLinhaSearch(e.target.value)}
+                      placeholder="Filtrar linha por código/descrição..."
+                      className="w-full rounded-md border border-slate-300 bg-white py-1.5 pl-8 pr-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none"
+                    />
+                  </div>
+                ) : null}
               </div>
 
               <select
                 id="item-linha-select"
                 value={linhaPdtId}
                 onChange={(e) => handleSelectLinha(e.target.value)}
-                disabled={loading || !selectedUnidade}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
+                disabled={loading || isEditing || !selectedUnidade}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600"
               >
                 <option value="">
                   {selectedUnidade
@@ -679,6 +673,16 @@ export function ItemRevisaoModal({
                       {selectedLinha.processoSeiContratacao}
                     </span>
                   ) : null}
+                </div>
+              ) : null}
+
+              {linkedLinhaObservacao ? (
+                <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-950">
+                  <Info className="h-3.5 w-3.5 shrink-0 text-amber-600 mt-0.5" />
+                  <div>
+                    <span className="font-semibold">Observação da linha vigente: </span>
+                    <span>{linkedLinhaObservacao}</span>
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -734,8 +738,8 @@ export function ItemRevisaoModal({
                 id="item-custeio"
                 value={custeio}
                 onChange={(e) => setCusteio(e.target.value as Custeio)}
-                disabled={loading}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
+                disabled={loading || isEditing}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600"
               >
                 {CUSTEIOS.map((c) => (
                   <option key={c} value={c}>
@@ -759,19 +763,20 @@ export function ItemRevisaoModal({
               required
               value={descricao}
               onChange={(e) => setDescricao(e.target.value)}
-              disabled={loading}
+              disabled={loading || isEditing}
+              readOnly={isEditing}
               placeholder="Descrição completa da linha do Plano de Trabalho..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-600"
             />
           </div>
 
-          {/* Alteração Solicitada: lista de selects em ordem alfabética + adicionar outra */}
+          {/* Alteração Solicitada: fixa em "Incluir" ao adicionar item; lista editável no modo edição */}
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
                 Alteração Solicitada <span className="text-rose-600">*</span>
               </span>
-              {canAddMoreAlteracoes ? (
+              {isEditing && canAddMoreAlteracoes ? (
                 <button
                   type="button"
                   onClick={handleAddAlteracao}
@@ -784,50 +789,78 @@ export function ItemRevisaoModal({
               ) : null}
             </div>
 
-            <div className="space-y-2">
-              {alteracoes.map((alt, index) => {
-                const otherSelected = new Set(
-                  alteracoes.filter((_, idx) => idx !== index)
-                );
-                const availableOptions = ALTERACAO_SOLICITADA_OPCOES.filter(
-                  (op) => op === alt || !otherSelected.has(op)
-                );
-                const isLegacyValue =
-                  alt.trim() !== "" &&
-                  !(ALTERACAO_SOLICITADA_OPCOES as readonly string[]).includes(alt);
+            {!isEditing ? (
+              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-medium text-slate-700 cursor-not-allowed">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                <span>Incluir</span>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {alteracoes.map((alt, index) => {
+                  const otherSelected = new Set(
+                    alteracoes.filter((_, idx) => idx !== index)
+                  );
+                  const availableOptions = ALTERACAO_SOLICITADA_OPCOES.filter(
+                    (op) => op === alt || !otherSelected.has(op)
+                  );
+                  const isLegacyValue =
+                    alt.trim() !== "" &&
+                    !(ALTERACAO_SOLICITADA_OPCOES as readonly string[]).includes(alt);
 
-                return (
-                  <div key={index} className="flex items-center gap-2">
-                    <select
-                      aria-label={`Alteração solicitada ${index + 1}`}
-                      value={alt}
-                      onChange={(e) => handleAlteracaoChange(index, e.target.value)}
-                      disabled={loading}
-                      className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
-                    >
-                      {isLegacyValue ? <option value={alt}>{alt}</option> : null}
-                      {availableOptions.map((op) => (
-                        <option key={op} value={op}>
-                          {op}
-                        </option>
-                      ))}
-                    </select>
-                    {alteracoes.length > 1 ? (
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveAlteracao(index)}
+                  return (
+                    <div key={index} className="flex items-center gap-2">
+                      <select
+                        aria-label={`Alteração solicitada ${index + 1}`}
+                        value={alt}
+                        onChange={(e) => handleAlteracaoChange(index, e.target.value)}
                         disabled={loading}
-                        aria-label={`Remover alteração ${alt}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Remover</span>
-                      </button>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
+                        {isLegacyValue ? <option value={alt}>{alt}</option> : null}
+                        {availableOptions.map((op) => (
+                          <option key={op} value={op}>
+                            {op}
+                          </option>
+                        ))}
+                      </select>
+                      {alteracoes.length > 1 ? (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAlteracao(index)}
+                          disabled={loading}
+                          aria-label={`Remover alteração ${alt}`}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Remover</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {isAlterarNomenclatura ? (
+              <div className="space-y-1 rounded-lg border border-blue-200 bg-blue-50/40 p-3">
+                <label
+                  htmlFor="item-nova-nomenclatura"
+                  className="block text-xs font-semibold uppercase tracking-wide text-blue-900"
+                >
+                  Nova Nomenclatura <span className="text-rose-600">*</span>
+                </label>
+                <textarea
+                  id="item-nova-nomenclatura"
+                  rows={2}
+                  required
+                  value={novaNomenclatura}
+                  onChange={(e) => setNovaNomenclatura(e.target.value)}
+                  disabled={loading}
+                  placeholder="Informe a nova nomenclatura proposta para o serviço/item..."
+                  className="w-full rounded-lg border border-blue-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
+                />
+              </div>
+            ) : null}
 
             {isExclusao ? (
               <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
@@ -992,7 +1025,7 @@ export function ItemRevisaoModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-start">
                 <div className="space-y-1">
                   <label
                     htmlFor="item-valor-vigente"
@@ -1047,7 +1080,7 @@ export function ItemRevisaoModal({
                   ) : null}
                 </div>
 
-                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
+                <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 sm:mt-5">
                   <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                     Δ Solicitada (Proposto − Vigente)
                   </div>

@@ -11,6 +11,8 @@ import {
   X,
 } from "lucide-react";
 import { formatCurrencyBRL, formatDateBR } from "@/lib/format";
+import { canStartRevision } from "@/lib/permissions";
+import { useSessionUser } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
   formatCompactBRL,
@@ -135,6 +137,8 @@ export function ActionRadarCard({
   onSelectContrato,
   className = "lg:col-span-6",
 }: ActionRadarCardProps) {
+  const user = useSessionUser();
+  const canCreateRevision = canStartRevision(user);
   const [tab, setTab] = useState<"vigencias" | "revisoes">("vigencias");
   const [selectedBucket, setSelectedBucket] =
     useState<VigenciaBucketKey | null>(null);
@@ -473,13 +477,15 @@ export function ActionRadarCard({
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <Link
-              href="/revisoes/nova"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 transition-colors"
-            >
-              <FilePlus2 className="h-3.5 w-3.5" />
-              <span>Nova Revisão</span>
-            </Link>
+            {canCreateRevision ? (
+              <Link
+                href="/revisoes/nova"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 transition-colors"
+              >
+                <FilePlus2 className="h-3.5 w-3.5" />
+                <span>Nova Revisão</span>
+              </Link>
+            ) : null}
             <Link
               href="/revisoes"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"

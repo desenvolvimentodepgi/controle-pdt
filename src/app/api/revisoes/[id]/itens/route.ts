@@ -2,7 +2,11 @@ import { NextResponse } from "next/server";
 import { roundCurrency } from "@/lib/format";
 import { canEditOpenRevision } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { CreateItemRevisaoSchema, parseAlteracoesSolicitadas } from "@/types/domain";
+import {
+  CreateItemRevisaoSchema,
+  hasAlterarNomenclatura,
+  parseAlteracoesSolicitadas,
+} from "@/types/domain";
 import {
   computeDiferencaSolicitada,
   computeQuantidadeValorProposto,
@@ -95,10 +99,15 @@ export async function POST(
       ? roundCurrency(data.valorUnitario)
       : null;
 
+  const novaNomenclatura = hasAlterarNomenclatura(alteracoes)
+    ? data.novaNomenclatura?.trim() || null
+    : null;
+
   const validationError = validateConditionalItemRequirements({
     alteracoes,
     justificativaTecnica: data.justificativaTecnica,
     memoriaCalculo: data.memoriaCalculo,
+    novaNomenclatura,
     origemItem: data.origemItem,
     quantidade,
     valorUnitario,
@@ -126,6 +135,7 @@ export async function POST(
         area: data.area,
         custeio: data.custeio,
         descricao: data.descricao,
+        novaNomenclatura,
         quantidade,
         valorUnitario,
         valorVigente,

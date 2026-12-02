@@ -1,17 +1,20 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { roundCurrency } from "@/lib/format";
-import { canEditOpenRevision } from "@/lib/permissions";
+import { canStartRevision, isRevisaoSetor } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { computeRevisaoSla } from "@/lib/sla-revisao";
 import { CreateRevisaoSchema } from "@/types/domain";
 import {
   computeRevisaoTotais,
   normalizeSearchText,
-  parseOptionalDateInput,
+  parseRevisaoDateUpdates,
   readJsonBody,
   recordAuditLog,
   requireAuthenticatedUser,
 } from "./_helpers";
+
+const SETOR_ALLOWED_STATUSES = ["EM_ELABORACAO", "DEVOLVIDA_SETOR"] as const;
 
 const CreateRevisaoRequestSchema = CreateRevisaoSchema.extend({
   unidadeIds: z.array(z.string().trim().min(1)).optional(),
@@ -38,7 +41,28 @@ export async function GET(request: Request) {
     archivedAt: null,
   };
 
-  if (statusParam && statusParam !== "TODOS") {
+  let setorForceEmpty = false;
+
+  if (isRevisaoSetor(auth.user)) {
+    if (!statusParam || statusParam === "TODOS" || statusParam === "ABERTAS") {
+      where.statusRevisao = { in: [...SETOR_ALLOWED_STATUSES] };
+    } else {
+      const requestedStatuses = statusParam
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const allowedRequested = requestedStatuses.filter((s) =>
+        (SETOR_ALLOWED_STATUSES as readonly string[]).includes(s)
+      );
+      if (allowedRequested.length === 0) {
+        setorForceEmpty = true;
+      } else if (allowedRequested.length === 1) {
+        where.statusRevisao = allowedRequested[0];
+      } else {
+        where.statusRevisao = { in: allowedRequested };
+      }
+    }
+  } else if (statusParam && statusParam !== "TODOS") {
     if (statusParam === "ABERTAS") {
       where.statusRevisao = { in: ["EM_ELABORACAO", "DEVOLVIDA_SETOR"] };
     } else if (statusParam.includes(",")) {
@@ -63,32 +87,34 @@ export async function GET(request: Request) {
   }
 
   const [revisoesDb, contratosUnidades] = await Promise.all([
-    prisma.revisaoPdt.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      include: {
-        criadoPor: {
-          select: { id: true, name: true, email: true, role: true },
-        },
-        itens: {
-          where: { archivedAt: null },
-          select: {
-            id: true,
-            unidadeId: true,
-            origemItem: true,
-            alteracaoSolicitada: true,
-            valorVigente: true,
-            valorProposto: true,
-            diferencaSolicitada: true,
-            resultadoRetorno: true,
-            valorAprovado: true,
-            unidade: {
-              select: { id: true, nome: true },
+    setorForceEmpty
+      ? Promise.resolve([])
+      : prisma.revisaoPdt.findMany({
+          where,
+          orderBy: { createdAt: "desc" },
+          include: {
+            criadoPor: {
+              select: { id: true, name: true, email: true, role: true },
+            },
+            itens: {
+              where: { archivedAt: null },
+              select: {
+                id: true,
+                unidadeId: true,
+                origemItem: true,
+                alteracaoSolicitada: true,
+                valorVigente: true,
+                valorProposto: true,
+                diferencaSolicitada: true,
+                resultadoRetorno: true,
+                valorAprovado: true,
+                unidade: {
+                  select: { id: true, nome: true },
+                },
+              },
             },
           },
-        },
-      },
-    }),
+        }),
     prisma.unidade.findMany({
       where: { archivedAt: null, ativa: true },
       select: { contratoGestao: true },
@@ -127,6 +153,7 @@ export async function GET(request: Request) {
         unidades,
         totais,
         contagemRetorno,
+        sla: computeRevisaoSla(revisaoHeader),
       };
     })
     .filter((revisao) => {
@@ -159,9 +186,9 @@ export async function POST(request: Request) {
   if (auth.errorResponse) return auth.errorResponse;
   const { user } = auth;
 
-  if (!canEditOpenRevision(user)) {
+  if (!canStartRevision(user)) {
     return NextResponse.json(
-      { error: "Você não tem permissão para criar revisões." },
+      { error: "Apenas o Analista Administrativo ou Diretor podem iniciar novas revisões." },
       { status: 403 }
     );
   }
@@ -179,15 +206,21 @@ export async function POST(request: Request) {
   }
 
   const data = parsed.data;
-  const chegadaResult = parseOptionalDateInput(data.dataChegada, "Data de chegada");
-  if (chegadaResult.error) {
-    return NextResponse.json({ error: chegadaResult.error }, { status: 400 });
+  const dateParseResult = parseRevisaoDateUpdates({
+    dataChegada: data.dataChegada,
+    dataEnvio: data.dataEnvio,
+    prazoRespostaSei: data.prazoRespostaSei,
+    dataEnvioCorrecao: data.dataEnvioCorrecao,
+    dataRetornoCorrecao: data.dataRetornoCorrecao,
+    dataEnvioGcg: data.dataEnvioGcg,
+  });
+  if (dateParseResult.error || !dateParseResult.updates) {
+    return NextResponse.json(
+      { error: dateParseResult.error ?? "Datas inválidas." },
+      { status: 400 }
+    );
   }
-
-  const envioResult = parseOptionalDateInput(data.dataEnvio, "Data de envio");
-  if (envioResult.error) {
-    return NextResponse.json({ error: envioResult.error }, { status: 400 });
-  }
+  const dateUpdates = dateParseResult.updates;
 
   let linhasParaPrepopular: Array<{
     id: string;
@@ -263,8 +296,12 @@ export async function POST(request: Request) {
         aditivoAlvo: data.aditivoAlvo,
         tipoCusteio: data.tipoCusteio ?? null,
         statusRevisao: "EM_ELABORACAO",
-        dataChegada: chegadaResult.date ?? null,
-        dataEnvio: envioResult.date ?? null,
+        dataChegada: dateUpdates.dataChegada ?? null,
+        dataEnvio: dateUpdates.dataEnvio ?? null,
+        prazoRespostaSei: dateUpdates.prazoRespostaSei ?? null,
+        dataEnvioCorrecao: dateUpdates.dataEnvioCorrecao ?? null,
+        dataRetornoCorrecao: dateUpdates.dataRetornoCorrecao ?? null,
+        dataEnvioGcg: dateUpdates.dataEnvioGcg ?? null,
         observacaoGeral: data.observacaoGeral ?? null,
         criadoPorId: user.id,
       },

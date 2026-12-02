@@ -10,12 +10,15 @@ import {
   Building2,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Edit3,
   ExternalLink,
   FileDown,
   Filter,
   GitCompare,
+  Info,
   Lock,
   Plus,
   RefreshCw,
@@ -29,15 +32,24 @@ import {
   RESULTADO_RETORNO_LABELS,
   formatCurrencyBRL,
   formatDateBR,
+  formatDateTimeBR,
 } from "@/lib/format";
-import { generateRevisaoPdf } from "@/lib/pdf-revisao";
+import {
+  generateRetornoParcialNegadoPdf,
+  generateRevisaoPdf,
+} from "@/lib/pdf-revisao";
 import {
   canConcludeRevision,
   canEditOpenRevision,
+  canEditRevisionHeader,
   canPostLockCorrectOrReturn,
+  canPostLockReturnToSector,
   canRegisterReturn,
+  canSendToGcg,
   canSubmitRevision,
+  isRevisaoSetor,
 } from "@/lib/permissions";
+import { computeRevisaoSla } from "@/lib/sla-revisao";
 import { RESULTADO_RETORNO } from "@/types/domain";
 import { useSessionUser } from "@/components/AppShell";
 import { ConfirmModal } from "@/components/ConfirmModal";
@@ -50,6 +62,8 @@ import { RevisaoStepper } from "@/components/revisao/RevisaoStepper";
 import {
   ConcluirRevisaoModal,
   CorrigirPosLockModal,
+  DevolverSetorModal,
+  EnviarGcgModal,
   EnviarRevisaoModal,
   IniciarComparacaoModal,
 } from "@/components/revisao/WorkflowModals";
@@ -101,8 +115,12 @@ export default function RevisaoDetalhePage({
 
   // Modais de workflow
   const [enviarOpen, setEnviarOpen] = useState(false);
+  const [enviarGcgOpen, setEnviarGcgOpen] = useState(false);
   const [iniciarCompOpen, setIniciarCompOpen] = useState(false);
   const [concluirOpen, setConcluirOpen] = useState(false);
+
+  // Painel recolhível de Fatos Relevantes
+  const [fatosExpanded, setFatosExpanded] = useState(false);
 
   // Modais pós-travamento (Analista)
   const [corrigirOpen, setCorrigirOpen] = useState(false);
@@ -113,8 +131,6 @@ export default function RevisaoDetalhePage({
     useState<ItemRevisaoDetalhe | null>(null);
 
   const [devolverOpen, setDevolverOpen] = useState(false);
-  const [devolverLoading, setDevolverLoading] = useState(false);
-  const [devolverError, setDevolverError] = useState<string | null>(null);
 
   // Arquivamento da revisão
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -143,6 +159,9 @@ export default function RevisaoDetalhePage({
             : [],
           totais: payload.totais ?? computeTotalsForItems(payload.itens ?? []),
           auditLogs: Array.isArray(payload.auditLogs) ? payload.auditLogs : [],
+          sla: payload.sla ?? computeRevisaoSla(payload.revisao),
+          totalItensRevisao: payload.totalItensRevisao,
+          itensParaCorrecaoCount: payload.itensParaCorrecaoCount,
         });
       } catch (err) {
         if (!silent) {
@@ -245,23 +264,49 @@ export default function RevisaoDetalhePage({
   const allowEditOpen = revisao
     ? canEditOpenRevision(user, revisao.statusRevisao)
     : false;
+  const allowEditHeader = revisao
+    ? canEditRevisionHeader(user, revisao.statusRevisao)
+    : false;
   const allowSubmit = revisao
     ? canSubmitRevision(user, revisao.statusRevisao)
     : false;
+  const allowSendToGcg = revisao
+    ? canSendToGcg(user, revisao.statusRevisao, revisao.dataEnvioGcg)
+    : false;
   const allowRegisterReturn = revisao
-    ? canRegisterReturn(user, revisao.statusRevisao)
+    ? canRegisterReturn(user, revisao.statusRevisao, revisao.dataEnvioGcg)
     : false;
   const allowConclude = revisao
     ? canConcludeRevision(user, revisao.statusRevisao) &&
       revisao.statusRevisao === "EM_COMPARACAO"
     : false;
-  const allowPostLock = revisao
+  const allowPostLockCorrect = revisao
     ? canPostLockCorrectOrReturn(user, revisao.statusRevisao) &&
       revisao.statusRevisao !== "CONCLUIDA"
     : false;
+  const allowPostLockReturn = revisao
+    ? canPostLockReturnToSector(user, revisao.statusRevisao, revisao.dataEnvioGcg)
+    : false;
+  const setorView = isRevisaoSetor(user);
   const allowArchive = revisao
     ? revisao.statusRevisao === "EM_ELABORACAO" || user?.role === "ANALISTA"
     : false;
+
+  const unidadesComFatos = useMemo(
+    () =>
+      unidadesDoContrato.filter(
+        (u) => Array.isArray(u.fatosRelevantes) && u.fatosRelevantes.length > 0
+      ),
+    [unidadesDoContrato]
+  );
+  const totalFatosRelevantes = useMemo(
+    () =>
+      unidadesComFatos.reduce(
+        (acc, u) => acc + (u.fatosRelevantes?.length ?? 0),
+        0
+      ),
+    [unidadesComFatos]
+  );
 
   const hasUnitFilter = Boolean(unidadeFilter && unidadeFilter !== "TODAS");
 
@@ -301,9 +346,28 @@ export default function RevisaoDetalhePage({
     });
   }, [allItens, unidadesDoContrato]);
 
+  const itensParciaisNegadosCount = useMemo(
+    () =>
+      itensEscopoUnidade.filter(
+        (item) =>
+          item.resultadoRetorno === "APROVADO_PARCIAL" ||
+          item.resultadoRetorno === "NEGADO"
+      ).length,
+    [itensEscopoUnidade]
+  );
+
   function handleGeneratePdf() {
     if (!revisao) return;
     generateRevisaoPdf({
+      revisao,
+      itens: itensParaPdf,
+      unidadeFiltroId: hasUnitFilter ? unidadeFilter : undefined,
+    });
+  }
+
+  function handleGenerateParcialNegadoPdf() {
+    if (!revisao) return;
+    generateRetornoParcialNegadoPdf({
       revisao,
       itens: itensParaPdf,
       unidadeFiltroId: hasUnitFilter ? unidadeFilter : undefined,
@@ -330,32 +394,6 @@ export default function RevisaoDetalhePage({
       setRemoveError(err instanceof Error ? err.message : "Erro ao remover item.");
     } finally {
       setRemoveLoading(false);
-    }
-  }
-
-  async function handleDevolverConfirm(motivo?: string) {
-    if (!revisao || !motivo) return;
-    setDevolverLoading(true);
-    setDevolverError(null);
-    try {
-      const response = await fetch(`/api/revisoes/${revisao.id}/devolver`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ motivo }),
-      });
-      const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      if (!response.ok) {
-        throw new Error(payload.error || "Não foi possível devolver a revisão.");
-      }
-      setDevolverOpen(false);
-      setActionBanner("Revisão devolvida ao setor para ajustes.");
-      await fetchRevisao(true);
-    } catch (err) {
-      setDevolverError(
-        err instanceof Error ? err.message : "Erro ao devolver revisão."
-      );
-    } finally {
-      setDevolverLoading(false);
     }
   }
 
@@ -565,16 +603,36 @@ export default function RevisaoDetalhePage({
               <span>{hasUnitFilter ? "Gerar PDF (Unidade)" : "Gerar PDF"}</span>
             </button>
 
+            {revisao.statusRevisao === "EM_COMPARACAO" ||
+            revisao.statusRevisao === "CONCLUIDA" ? (
+              <button
+                type="button"
+                onClick={handleGenerateParcialNegadoPdf}
+                disabled={itensParciaisNegadosCount === 0}
+                title={
+                  itensParciaisNegadosCount === 0
+                    ? "Nenhum item com retorno parcial ou negado nesta seleção"
+                    : "Exportar PDF somente com itens de retorno parcial ou negado"
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <FileDown className="h-4 w-4 text-amber-700" />
+                <span>PDF Parcial / Negado ({itensParciaisNegadosCount})</span>
+              </button>
+            ) : null}
+
             {allowEditOpen ? (
               <>
-                <button
-                  type="button"
-                  onClick={() => setHeaderModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  <Edit3 className="h-4 w-4" />
-                  Editar Cabeçalho
-                </button>
+                {allowEditHeader ? (
+                  <button
+                    type="button"
+                    onClick={() => setHeaderModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Edit3 className="h-4 w-4" />
+                    Editar Cabeçalho
+                  </button>
+                ) : null}
                 {allowSubmit ? (
                   <button
                     type="button"
@@ -583,15 +641,30 @@ export default function RevisaoDetalhePage({
                     title={
                       allItens.length === 0
                         ? "Adicione pelo menos um item antes de finalizar o envio"
-                        : "Finalizar envio e travar a solicitação"
+                        : revisao.statusRevisao === "DEVOLVIDA_SETOR"
+                          ? "Reenviar correção e travar a solicitação"
+                          : "Finalizar envio e travar a solicitação"
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Send className="h-4 w-4" />
-                    Finalizar Envio (Travar Solicitação)
+                    {revisao.statusRevisao === "DEVOLVIDA_SETOR"
+                      ? "Reenviar Correção (Travar Solicitação)"
+                      : "Finalizar Envio (Travar Solicitação)"}
                   </button>
                 ) : null}
               </>
+            ) : null}
+
+            {allowSendToGcg ? (
+              <button
+                type="button"
+                onClick={() => setEnviarGcgOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-indigo-800"
+              >
+                <Send className="h-4 w-4" />
+                Enviar para GCG
+              </button>
             ) : null}
 
             {revisao.statusRevisao === "AGUARDANDO_RESPOSTA" &&
@@ -602,7 +675,7 @@ export default function RevisaoDetalhePage({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-blue-800"
               >
                 <GitCompare className="h-4 w-4" />
-                Registrar Retorno (Iniciar Comparação)
+                Retorno Contrato Assinado (Iniciar Comparação)
               </button>
             ) : null}
 
@@ -631,72 +704,104 @@ export default function RevisaoDetalhePage({
             ) : null}
 
             {/* Governança Exclusiva ANALISTA pós-travamento */}
-            {allowPostLock ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCorrigirInitialTab("cabecalho");
-                    setCorrigirInitialItem(null);
-                    setCorrigirOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-900 hover:bg-amber-100"
-                >
-                  <ShieldAlert className="h-4 w-4" />
-                  Corrigir
-                </button>
+            {allowPostLockCorrect ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCorrigirInitialTab("cabecalho");
+                  setCorrigirInitialItem(null);
+                  setCorrigirOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                <ShieldAlert className="h-4 w-4" />
+                Corrigir
+              </button>
+            ) : null}
 
-                {revisao.statusRevisao !== "CONCLUIDA" ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDevolverError(null);
-                      setDevolverOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-orange-900 hover:bg-orange-100"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    Devolver para o setor
-                  </button>
-                ) : null}
-              </>
+            {allowPostLockReturn ? (
+              <button
+                type="button"
+                onClick={() => setDevolverOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-orange-300 bg-orange-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-orange-900 hover:bg-orange-100"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Devolver para o setor
+              </button>
             ) : null}
           </div>
         </div>
 
         {/* Datas e Observação Geral */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-slate-100 pt-4 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 border-t border-slate-100 pt-4 text-xs">
           <div className="rounded-lg bg-slate-50 px-3 py-2">
             <div className="flex items-center gap-1 text-slate-500">
-              <Calendar className="h-3.5 w-3.5" />
-              <span>Chegada</span>
+              <Calendar className="h-3.5 w-3.5 shrink-0" />
+              <span>Data de recebimento (SEI)</span>
             </div>
             <div className="mt-0.5 font-semibold text-slate-900 tabular-nums">
               {formatDateBR(revisao.dataChegada)}
             </div>
           </div>
+
           <div className="rounded-lg bg-slate-50 px-3 py-2">
             <div className="flex items-center gap-1 text-slate-500">
-              <Calendar className="h-3.5 w-3.5" />
-              <span>Criação</span>
+              <Clock className="h-3.5 w-3.5 shrink-0" />
+              <span>Prazo de Resposta (SEI)</span>
             </div>
             <div className="mt-0.5 font-semibold text-slate-900 tabular-nums">
-              {formatDateBR(revisao.dataCriacao)}
+              {formatDateBR(revisao.prazoRespostaSei)}
             </div>
           </div>
+
           <div className="rounded-lg bg-slate-50 px-3 py-2">
             <div className="flex items-center gap-1 text-slate-500">
-              <Lock className="h-3.5 w-3.5" />
-              <span>Envio (Trava)</span>
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              <span>Retorno da GTIC</span>
             </div>
             <div className="mt-0.5 font-semibold text-slate-900 tabular-nums">
               {formatDateBR(revisao.dataEnvio)}
             </div>
           </div>
+
+          {revisao.dataEnvioCorrecao ? (
+            <div className="rounded-lg bg-orange-50/70 px-3 py-2 border border-orange-100">
+              <div className="flex items-center gap-1 text-orange-700">
+                <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                <span>Envio para Correção</span>
+              </div>
+              <div className="mt-0.5 font-semibold text-orange-950 tabular-nums">
+                {formatDateBR(revisao.dataEnvioCorrecao)}
+              </div>
+            </div>
+          ) : null}
+
+          {revisao.dataRetornoCorrecao ? (
+            <div className="rounded-lg bg-blue-50/70 px-3 py-2 border border-blue-100">
+              <div className="flex items-center gap-1 text-blue-700">
+                <Send className="h-3.5 w-3.5 shrink-0" />
+                <span>Retorno da Correção</span>
+              </div>
+              <div className="mt-0.5 font-semibold text-blue-950 tabular-nums">
+                {formatDateBR(revisao.dataRetornoCorrecao)}
+              </div>
+            </div>
+          ) : null}
+
           <div className="rounded-lg bg-slate-50 px-3 py-2">
             <div className="flex items-center gap-1 text-slate-500">
-              <GitCompare className="h-3.5 w-3.5" />
-              <span>Retorno Oficial</span>
+              <Send className="h-3.5 w-3.5 shrink-0" />
+              <span>Envio para GCG</span>
+            </div>
+            <div className="mt-0.5 font-semibold text-slate-900 tabular-nums">
+              {formatDateBR(revisao.dataEnvioGcg)}
+            </div>
+          </div>
+
+          <div className="rounded-lg bg-slate-50 px-3 py-2">
+            <div className="flex items-center gap-1 text-slate-500">
+              <GitCompare className="h-3.5 w-3.5 shrink-0" />
+              <span>Retorno Contrato Assinado</span>
             </div>
             <div className="mt-0.5 font-semibold text-slate-900 tabular-nums">
               {formatDateBR(revisao.dataRetorno)}
@@ -712,17 +817,135 @@ export default function RevisaoDetalhePage({
         ) : null}
       </section>
 
+      {/* Painel recolhível: Fatos Relevantes das Unidades */}
+      {totalFatosRelevantes > 0 ? (
+        <section className="rounded-xl border border-amber-200 bg-amber-50/40 shadow-xs">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-5 ${
+              fatosExpanded ? "border-b border-amber-200/80" : ""
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
+                <Info className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-sm sm:text-base font-semibold text-amber-950">
+                  Fatos Relevantes das Unidades ({totalFatosRelevantes})
+                </h2>
+                <p className="text-xs text-amber-900/80">
+                  Registros históricos vinculados às unidades deste Contrato de Gestão.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setFatosExpanded((prev) => !prev)}
+              aria-expanded={fatosExpanded}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-50 transition-colors"
+            >
+              {fatosExpanded ? (
+                <>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                  <span>Ocultar</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  <span>Expandir</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {fatosExpanded ? (
+            <div className="p-4 sm:p-5 space-y-3">
+              {unidadesComFatos.map((u) => (
+                <div
+                  key={u.id}
+                  className="rounded-lg border border-amber-200 bg-white p-3.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs sm:text-sm font-bold text-slate-900">
+                      {u.nome}
+                    </span>
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                      {u.fatosRelevantes.length}{" "}
+                      {u.fatosRelevantes.length === 1 ? "fato" : "fatos"}
+                    </span>
+                  </div>
+                  <ul className="space-y-1.5">
+                    {u.fatosRelevantes.map((fato) => (
+                      <li
+                        key={fato.id}
+                        className="rounded-md border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-800"
+                      >
+                        <p className="leading-relaxed">{fato.descricao}</p>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          Por <strong>{fato.userName}</strong> em{" "}
+                          {formatDateTimeBR(fato.createdAt)}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
       {/* Banners Informativos por Status */}
+      {revisao.statusRevisao === "DEVOLVIDA_SETOR" ? (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-orange-200 bg-orange-50/80 px-4 py-3.5 text-xs sm:text-sm text-orange-950">
+          <div className="flex items-start gap-2.5">
+            <RotateCcw className="h-5 w-5 shrink-0 text-orange-700 mt-0.5" />
+            <div>
+              {setorView ? (
+                <>
+                  <p className="font-bold">
+                    Revisão devolvida ao Setor de Revisão e Contratos para correção pontual (
+                    {allItens.length} de {data?.totalItensRevisao ?? allItens.length} item(ns) exibido(s)).
+                  </p>
+                  <p className="text-orange-900/90 mt-0.5">
+                    Apenas as linhas selecionadas para ajuste estão listadas abaixo com o respectivo motivo da devolução. Após corrigir os itens necessários, clique em &ldquo;Reenviar Correção (Travar Solicitação)&rdquo;.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="font-bold">
+                    Revisão devolvida ao setor em{" "}
+                    {formatDateBR(revisao.dataEnvioCorrecao)} —{" "}
+                    {data?.itensParaCorrecaoCount ??
+                      allItens.filter((it) => it.precisaCorrecao).length}{" "}
+                    linha(s) marcada(s) para correção.
+                  </p>
+                  <p className="text-orange-900/90 mt-0.5">
+                    As linhas que requerem ajuste estão destacadas abaixo com o motivo da devolução.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {revisao.statusRevisao === "AGUARDANDO_RESPOSTA" ? (
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3.5 text-xs sm:text-sm text-amber-950">
           <div className="flex items-start gap-2.5">
             <Clock className="h-5 w-5 shrink-0 text-amber-700 mt-0.5" />
             <div>
               <p className="font-bold">
-                Solicitação finalizada e travada em {formatDateBR(revisao.dataEnvio)}.
+                Solicitação finalizada e travada em {formatDateBR(revisao.dataEnvio)}
+                {revisao.dataEnvioGcg
+                  ? ` · Enviada para GCG em ${formatDateBR(revisao.dataEnvioGcg)}`
+                  : ""}
+                .
               </p>
               <p className="text-amber-900/90 mt-0.5">
-                Os itens solicitados não podem mais ser alterados por edição comum enquanto aguardam retorno oficial. Quando o parecer chegar, clique em &ldquo;Registrar Retorno (Iniciar Comparação)&rdquo;.
+                {revisao.dataEnvioGcg
+                  ? 'Envio para a GCG registrado. Quando o contrato assinado retornar, clique em "Retorno Contrato Assinado (Iniciar Comparação)".'
+                  : 'Os itens solicitados estão travados para edição comum. Registre o "Enviar para GCG" quando o processo for despachado para assinatura.'}
               </p>
             </div>
           </div>
@@ -1050,7 +1273,7 @@ export default function RevisaoDetalhePage({
         itens={filteredItens}
         canEditOpen={allowEditOpen}
         canRegisterReturn={allowRegisterReturn}
-        canPostLockCorrect={allowPostLock}
+        canPostLockCorrect={allowPostLockCorrect}
         onEditItem={(item) => {
           setItemToEdit(item);
           setItemModalOpen(true);
@@ -1144,13 +1367,25 @@ export default function RevisaoDetalhePage({
         }}
       />
 
+      <EnviarGcgModal
+        open={enviarGcgOpen}
+        revisao={revisao}
+        onClose={() => setEnviarGcgOpen(false)}
+        onSuccess={async () => {
+          setActionBanner(
+            "Envio para a GCG registrado. Botão de Retorno Contrato Assinado habilitado."
+          );
+          await fetchRevisao(true);
+        }}
+      />
+
       <IniciarComparacaoModal
         open={iniciarCompOpen}
         revisao={revisao}
         onClose={() => setIniciarCompOpen(false)}
         onSuccess={async () => {
           setActionBanner(
-            "Retorno oficial registrado. Revisão liberada para comparação item a item."
+            "Retorno do contrato assinado registrado. Revisão liberada para comparação item a item."
           );
           await fetchRevisao(true);
         }}
@@ -1186,7 +1421,7 @@ export default function RevisaoDetalhePage({
 
       {/* Modais Exclusivos Analista Pós-Finalização */}
       <CorrigirPosLockModal
-        open={corrigirOpen && allowPostLock}
+        open={corrigirOpen && allowPostLockCorrect}
         revisao={revisao}
         itens={allItens}
         unidadesDoContrato={unidadesDoContrato}
@@ -1199,26 +1434,17 @@ export default function RevisaoDetalhePage({
         }}
       />
 
-      <ConfirmModal
+      <DevolverSetorModal
         open={devolverOpen}
-        title="Devolver revisão para o setor"
-        description={
-          <span>
-            A revisão voltará para o status{" "}
-            <strong className="text-slate-900">Devolvida ao Setor</strong>, permitindo que a equipe edite cabeçalho e itens antes de reenviar.
-          </span>
-        }
-        confirmLabel="Devolver para o setor"
-        variant="warning"
-        requireMotivo
-        motivoLabel="Motivo da devolução"
-        motivoPlaceholder="Informe o motivo da devolução para o setor (mínimo 5 caracteres)..."
-        loading={devolverLoading}
-        error={devolverError}
-        onCancel={() => {
-          if (!devolverLoading) setDevolverOpen(false);
+        revisao={revisao}
+        itens={allItens}
+        onClose={() => setDevolverOpen(false)}
+        onSuccess={async () => {
+          setActionBanner(
+            "Revisão devolvida ao setor com os motivos registrados por linha."
+          );
+          await fetchRevisao(true);
         }}
-        onConfirm={handleDevolverConfirm}
       />
 
       <ConfirmModal

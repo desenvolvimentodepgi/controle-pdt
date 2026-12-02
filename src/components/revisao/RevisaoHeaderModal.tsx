@@ -23,6 +23,7 @@ export function RevisaoHeaderModal({
   const [contratoGestao, setContratoGestao] = useState("");
   const [aditivoAlvo, setAditivoAlvo] = useState("");
   const [dataChegada, setDataChegada] = useState("");
+  const [prazoRespostaSei, setPrazoRespostaSei] = useState("");
   const [observacaoGeral, setObservacaoGeral] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +35,7 @@ export function RevisaoHeaderModal({
     setContratoGestao(revisao.contratoGestao);
     setAditivoAlvo(revisao.aditivoAlvo);
     setDataChegada(formatDateInputISO(revisao.dataChegada));
+    setPrazoRespostaSei(formatDateInputISO(revisao.prazoRespostaSei));
     setObservacaoGeral(revisao.observacaoGeral ?? "");
     setError(null);
   }, [open, revisao]);
@@ -81,6 +83,7 @@ export function RevisaoHeaderModal({
           contratoGestao: contratoGestao.trim(),
           aditivoAlvo: aditivoAlvo.trim(),
           dataChegada: dataChegada || null,
+          prazoRespostaSei: prazoRespostaSei || null,
           observacaoGeral: observacaoGeral.trim() ? observacaoGeral.trim() : null,
         }),
       });
@@ -211,13 +214,30 @@ export function RevisaoHeaderModal({
                 htmlFor="rev-chegada"
                 className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
               >
-                Data de Chegada (opcional)
+                Data de Recebimento (SEI) (opcional)
               </label>
               <input
                 id="rev-chegada"
                 type="date"
                 value={dataChegada}
                 onChange={(e) => setDataChegada(e.target.value)}
+                disabled={loading}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label
+                htmlFor="rev-prazo-sei"
+                className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
+              >
+                Prazo de Resposta (SEI) (opcional)
+              </label>
+              <input
+                id="rev-prazo-sei"
+                type="date"
+                value={prazoRespostaSei}
+                onChange={(e) => setPrazoRespostaSei(e.target.value)}
                 disabled={loading}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
               />

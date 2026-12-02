@@ -40,7 +40,17 @@ export async function POST(
     );
   }
 
-  if (!canRegisterReturn(user, existing.statusRevisao)) {
+  if (!existing.dataEnvioGcg) {
+    return NextResponse.json(
+      {
+        error:
+          "Registre o envio para a GCG antes de iniciar a comparação do retorno.",
+      },
+      { status: 409 }
+    );
+  }
+
+  if (!canRegisterReturn(user, existing.statusRevisao, existing.dataEnvioGcg)) {
     return NextResponse.json(
       { error: "Você não tem permissão para registrar retorno nesta revisão." },
       { status: 403 }

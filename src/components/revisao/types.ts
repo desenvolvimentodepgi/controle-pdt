@@ -1,4 +1,5 @@
 import { formatCurrencyBRL, roundCurrency } from "@/lib/format";
+import type { RevisaoSlaInfo } from "@/lib/sla-revisao";
 import {
   type AuditAction,
   type Custeio,
@@ -49,6 +50,10 @@ export interface RevisaoListaItem {
   dataChegada: string | null;
   dataCriacao: string;
   dataEnvio: string | null;
+  prazoRespostaSei: string | null;
+  dataEnvioCorrecao: string | null;
+  dataRetornoCorrecao: string | null;
+  dataEnvioGcg: string | null;
   dataRetorno: string | null;
   observacaoGeral: string | null;
   criadoPorId: string | null;
@@ -60,9 +65,30 @@ export interface RevisaoListaItem {
   unidades: RevisaoUnidadeResumo[];
   totais: RevisaoTotais;
   contagemRetorno: Record<ResultadoRetorno, number>;
+  sla: RevisaoSlaInfo;
 }
 
 export type RevisaoResumo = RevisaoListaItem;
+
+export interface FatoRelevanteResumo {
+  id: string;
+  unidadeId: string;
+  descricao: string;
+  userId: string;
+  userName: string;
+  userRole: Role | string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LinhaComObservacaoResumo {
+  id: string;
+  codigoLinha: string | null;
+  area: string | null;
+  descricao: string;
+  custeio: Custeio | string;
+  observacao: string;
+}
 
 export interface UnidadeContratoOption {
   id: string;
@@ -76,6 +102,8 @@ export interface UnidadeContratoOption {
   totalLinhasRegular: number;
   totalLinhasInvestimento: number;
   valorTotalVigente: number;
+  fatosRelevantes: FatoRelevanteResumo[];
+  linhasComObservacao: LinhaComObservacaoResumo[];
 }
 
 export interface ContratoGrupo {
@@ -112,6 +140,7 @@ export interface UnidadeDoContrato {
   aditivoAtual: string;
   vigenciaContratoGestao?: string;
   linhas: LinhaPdtOption[];
+  fatosRelevantes: FatoRelevanteResumo[];
 }
 
 export interface ItemRevisaoDetalhe {
@@ -124,6 +153,7 @@ export interface ItemRevisaoDetalhe {
   area: string;
   custeio: Custeio;
   descricao: string;
+  novaNomenclatura?: string | null;
   quantidade: number | null;
   valorUnitario: number | null;
   valorVigente: number | null;
@@ -138,6 +168,8 @@ export interface ItemRevisaoDetalhe {
   valorAprovado: number | null;
   diferencaAprovada: number | null;
   notaQuestionamento: string | null;
+  precisaCorrecao: boolean;
+  motivoDevolucao: string | null;
   createdAt: string;
   updatedAt: string;
   unidade: {
@@ -178,6 +210,10 @@ export interface RevisaoCabecalho {
   dataChegada: string | null;
   dataCriacao: string;
   dataEnvio: string | null;
+  prazoRespostaSei: string | null;
+  dataEnvioCorrecao: string | null;
+  dataRetornoCorrecao: string | null;
+  dataEnvioGcg: string | null;
   dataRetorno: string | null;
   observacaoGeral: string | null;
   criadoPorId: string | null;
@@ -210,6 +246,9 @@ export interface RevisaoDetalheResponse {
   unidadesDoContrato: UnidadeDoContrato[];
   totais: RevisaoTotais;
   auditLogs: AuditLogEntry[];
+  sla: RevisaoSlaInfo;
+  totalItensRevisao?: number;
+  itensParaCorrecaoCount?: number;
 }
 
 export interface UnidadeImpactadaOption {

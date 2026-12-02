@@ -46,12 +46,34 @@ export function canEditLinhaContractFields(subject: RoleSubject): boolean {
   return extractRole(subject) !== null;
 }
 
-/** All authenticated roles can create or edit revisions while open (EM_ELABORACAO or DEVOLVIDA_SETOR). */
+/** Analista and Diretor: initiate new PDT revisions (blocked for REVISAO_CONTRATOS). */
+export function canStartRevision(subject: RoleSubject): boolean {
+  const role = extractRole(subject);
+  return role === "ANALISTA" || role === "DIRETOR";
+}
+
+/** Returns true when the subject belongs to the Setor de Revisão e Contratos. */
+export function isRevisaoSetor(subject: RoleSubject): boolean {
+  return extractRole(subject) === "REVISAO_CONTRATOS";
+}
+
+/** All authenticated roles can edit revisions while open (EM_ELABORACAO or DEVOLVIDA_SETOR). */
 export function canEditOpenRevision(
   subject: RoleSubject,
   statusRevisao?: StatusRevisao | string
 ): boolean {
   if (extractRole(subject) === null) return false;
+  if (statusRevisao === undefined) return true;
+  return OPEN_REVISION_STATUSES.includes(statusRevisao);
+}
+
+/** Analista and Diretor: edit revision header metadata while open (blocked for REVISAO_CONTRATOS). */
+export function canEditRevisionHeader(
+  subject: RoleSubject,
+  statusRevisao?: StatusRevisao | string
+): boolean {
+  const role = extractRole(subject);
+  if (role !== "ANALISTA" && role !== "DIRETOR") return false;
   if (statusRevisao === undefined) return true;
   return OPEN_REVISION_STATUSES.includes(statusRevisao);
 }
@@ -66,14 +88,33 @@ export function canSubmitRevision(
   return OPEN_REVISION_STATUSES.includes(statusRevisao);
 }
 
-/** All authenticated roles can register return outcomes once a revision has been submitted. */
+/** Analista and Diretor: register sending the revision to GCG while AGUARDANDO_RESPOSTA and not yet sent. */
+export function canSendToGcg(
+  subject: RoleSubject,
+  statusRevisao?: StatusRevisao | string,
+  dataEnvioGcg?: Date | string | null
+): boolean {
+  const role = extractRole(subject);
+  if (role !== "ANALISTA" && role !== "DIRETOR") return false;
+  if (statusRevisao !== undefined && statusRevisao !== "AGUARDANDO_RESPOSTA") {
+    return false;
+  }
+  return !dataEnvioGcg;
+}
+
+/** All authenticated roles can register return outcomes once a revision has been submitted (and sent to GCG when AGUARDANDO_RESPOSTA). */
 export function canRegisterReturn(
   subject: RoleSubject,
-  statusRevisao?: StatusRevisao | string
+  statusRevisao?: StatusRevisao | string,
+  dataEnvioGcg?: Date | string | null
 ): boolean {
   if (extractRole(subject) === null) return false;
   if (statusRevisao === undefined) return true;
-  return RETURNABLE_REVISION_STATUSES.includes(statusRevisao);
+  if (!RETURNABLE_REVISION_STATUSES.includes(statusRevisao)) return false;
+  if (statusRevisao === "AGUARDANDO_RESPOSTA" && dataEnvioGcg !== undefined) {
+    return Boolean(dataEnvioGcg);
+  }
+  return true;
 }
 
 /** All authenticated roles can conclude a submitted/compared revision and apply approved updates. */
@@ -94,6 +135,19 @@ export function canPostLockCorrectOrReturn(
   if (extractRole(subject) !== "ANALISTA") return false;
   if (statusRevisao === undefined) return true;
   return POST_LOCK_STATUSES.includes(statusRevisao);
+}
+
+/** Analista exclusively: return revision to sector while AGUARDANDO_RESPOSTA or EM_COMPARACAO and not yet sent to GCG. */
+export function canPostLockReturnToSector(
+  subject: RoleSubject,
+  statusRevisao?: StatusRevisao | string,
+  dataEnvioGcg?: Date | string | null
+): boolean {
+  if (extractRole(subject) !== "ANALISTA") return false;
+  if (statusRevisao !== undefined && !POST_LOCK_STATUSES.includes(statusRevisao)) {
+    return false;
+  }
+  return !dataEnvioGcg;
 }
 
 /** Returns true when the subject has the executive Diretor role. */

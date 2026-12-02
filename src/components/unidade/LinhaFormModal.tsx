@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { Lock, X } from "lucide-react";
+import { AlertTriangle, Lock, X } from "lucide-react";
 import {
   CUSTEIO_LABELS,
   STATUS_CONTRATO_LABELS,
@@ -57,6 +57,7 @@ export function LinhaFormModal({
   const [processoSeiContratacao, setProcessoSeiContratacao] = useState("");
   const [fornecedorNome, setFornecedorNome] = useState("");
   const [observacao, setObservacao] = useState("");
+  const [motivoInclusao, setMotivoInclusao] = useState("");
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +78,7 @@ export function LinhaFormModal({
       setProcessoSeiContratacao(linha.processoSeiContratacao ?? "");
       setFornecedorNome(linha.fornecedorNome ?? "");
       setObservacao(linha.observacao ?? "");
+      setMotivoInclusao("");
     } else {
       setCodigoLinha("");
       setArea("");
@@ -88,6 +90,7 @@ export function LinhaFormModal({
       setProcessoSeiContratacao("");
       setFornecedorNome("");
       setObservacao("");
+      setMotivoInclusao("");
     }
     setError(null);
   }, [open, linha, mode]);
@@ -109,7 +112,7 @@ export function LinhaFormModal({
   const modalTitle = isContractOnly
     ? "Atualizar Contratação da Linha"
     : isCreate
-      ? "Nova Linha do PDT"
+      ? "Nova Linha de Despesa"
       : "Editar Linha do PDT";
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -169,6 +172,14 @@ export function LinhaFormModal({
       return;
     }
 
+    const trimmedMotivoInclusao = motivoInclusao.trim();
+    if (isCreate && trimmedMotivoInclusao.length < 5) {
+      setError(
+        "Informe o Motivo de Inclusão com pelo menos 5 caracteres."
+      );
+      return;
+    }
+
     const fullPayload = {
       codigoLinha: emptyToNull(codigoLinha),
       area: emptyToNull(area),
@@ -180,6 +191,7 @@ export function LinhaFormModal({
       processoSeiContratacao: emptyToNull(processoSeiContratacao),
       fornecedorNome: emptyToNull(fornecedorNome),
       observacao: emptyToNull(observacao),
+      ...(isCreate ? { motivoInclusao: trimmedMotivoInclusao } : {}),
     };
 
     setSaving(true);
@@ -493,6 +505,44 @@ export function LinhaFormModal({
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20 disabled:bg-slate-50"
               />
             </div>
+
+            {isCreate ? (
+              <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+                <div className="flex items-start gap-2.5 text-xs text-amber-950">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" />
+                  <p>
+                    <strong>Inclusão fora da Revisão padrão:</strong> esta nova
+                    linha de despesa será inserida diretamente no Plano de
+                    Trabalho vigente fora do fluxo de Revisão padrão e ficará
+                    registrada com justificativa no log de auditoria.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="linha-motivo-inclusao"
+                    className="block text-xs font-semibold uppercase tracking-wide text-amber-950"
+                  >
+                    Motivo de Inclusão <span className="text-rose-600">*</span>
+                  </label>
+                  <textarea
+                    id="linha-motivo-inclusao"
+                    rows={2}
+                    required
+                    minLength={5}
+                    value={motivoInclusao}
+                    onChange={(e) => setMotivoInclusao(e.target.value)}
+                    disabled={saving}
+                    placeholder="Justifique o motivo da inclusão direta fora da revisão padrão (mínimo 5 caracteres)..."
+                    className="w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20 disabled:bg-slate-50"
+                  />
+                  <p className="text-[11px] text-amber-900/80">
+                    Obrigatório (mínimo 5 caracteres). Será gravado no histórico
+                    de auditoria da unidade.
+                  </p>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {error ? (
@@ -520,7 +570,7 @@ export function LinhaFormModal({
                 : isContractOnly
                   ? "Salvar Contratação"
                   : isCreate
-                    ? "Adicionar Linha"
+                    ? "Adicionar Linha de Despesa"
                     : "Salvar Linha"}
             </button>
           </div>

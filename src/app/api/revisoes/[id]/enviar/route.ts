@@ -67,21 +67,38 @@ export async function POST(
     return NextResponse.json({ error: dateResult.error }, { status: 400 });
   }
 
-  const dataEnvio = dateResult.date ?? new Date();
+  const submittedAt = dateResult.date ?? new Date();
+  const isReturningFromSector = existing.statusRevisao === "DEVOLVIDA_SETOR";
 
   const updated = await prisma.$transaction(async (tx) => {
     const revisao = await tx.revisaoPdt.update({
       where: { id },
-      data: {
-        statusRevisao: "AGUARDANDO_RESPOSTA",
-        dataEnvio,
-      },
+      data: isReturningFromSector
+        ? {
+            statusRevisao: "AGUARDANDO_RESPOSTA",
+            dataRetornoCorrecao: submittedAt,
+            ...(existing.dataEnvio === null ? { dataEnvio: submittedAt } : {}),
+          }
+        : {
+            statusRevisao: "AGUARDANDO_RESPOSTA",
+            dataEnvio: submittedAt,
+          },
       include: {
         criadoPor: {
           select: { id: true, name: true, email: true, role: true },
         },
       },
     });
+
+    if (isReturningFromSector) {
+      await tx.itemRevisaoPdt.updateMany({
+        where: { revisaoId: id, archivedAt: null },
+        data: {
+          precisaCorrecao: false,
+          motivoDevolucao: null,
+        },
+      });
+    }
 
     await recordAuditLog(tx, {
       entityType: "REVISAO_PDT",
@@ -92,10 +109,12 @@ export async function POST(
       before: {
         statusRevisao: existing.statusRevisao,
         dataEnvio: existing.dataEnvio,
+        dataRetornoCorrecao: existing.dataRetornoCorrecao,
       },
       after: {
         statusRevisao: revisao.statusRevisao,
         dataEnvio: revisao.dataEnvio,
+        dataRetornoCorrecao: revisao.dataRetornoCorrecao,
         totalItens: activeItemsCount,
       },
     });

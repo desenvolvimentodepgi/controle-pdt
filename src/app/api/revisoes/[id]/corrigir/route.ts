@@ -14,7 +14,7 @@ import {
   computeDiferencaSolicitada,
   computeQuantidadeValorProposto,
   ITEM_REVISAO_INCLUDE,
-  parseOptionalDateInput,
+  parseRevisaoDateUpdates,
   readJsonBody,
   recordAuditLog,
   requireAuthenticatedUser,
@@ -92,7 +92,7 @@ export async function POST(
 
   const { motivo, cabecalho, item } = parsed.data;
 
-  const cabecalhoUpdateData: {
+  let cabecalhoUpdateData: {
     tituloReferencia?: string;
     processoSei?: string;
     contratoGestao?: string;
@@ -101,22 +101,19 @@ export async function POST(
     observacaoGeral?: string | null;
     dataChegada?: Date | null;
     dataEnvio?: Date | null;
+    prazoRespostaSei?: Date | null;
+    dataEnvioCorrecao?: Date | null;
+    dataRetornoCorrecao?: Date | null;
+    dataEnvioGcg?: Date | null;
     dataRetorno?: Date | null;
   } = {};
 
   if (cabecalho) {
-    const chegadaResult = parseOptionalDateInput(cabecalho.dataChegada, "Data de chegada");
-    if (chegadaResult.error) {
-      return NextResponse.json({ error: chegadaResult.error }, { status: 400 });
+    const dateParseResult = parseRevisaoDateUpdates(cabecalho);
+    if (dateParseResult.error) {
+      return NextResponse.json({ error: dateParseResult.error }, { status: 400 });
     }
-    const envioResult = parseOptionalDateInput(cabecalho.dataEnvio, "Data de envio");
-    if (envioResult.error) {
-      return NextResponse.json({ error: envioResult.error }, { status: 400 });
-    }
-    const retornoResult = parseOptionalDateInput(cabecalho.dataRetorno, "Data de retorno");
-    if (retornoResult.error) {
-      return NextResponse.json({ error: retornoResult.error }, { status: 400 });
-    }
+    cabecalhoUpdateData = { ...dateParseResult.updates };
 
     if (cabecalho.tituloReferencia !== undefined) {
       cabecalhoUpdateData.tituloReferencia = cabecalho.tituloReferencia;
@@ -135,15 +132,6 @@ export async function POST(
     }
     if (cabecalho.observacaoGeral !== undefined) {
       cabecalhoUpdateData.observacaoGeral = cabecalho.observacaoGeral;
-    }
-    if (chegadaResult.provided) {
-      cabecalhoUpdateData.dataChegada = chegadaResult.date ?? null;
-    }
-    if (envioResult.provided) {
-      cabecalhoUpdateData.dataEnvio = envioResult.date ?? null;
-    }
-    if (retornoResult.provided) {
-      cabecalhoUpdateData.dataRetorno = retornoResult.date ?? null;
     }
   }
 

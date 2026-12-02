@@ -24,6 +24,8 @@ import {
   formatDateBR,
 } from "@/lib/format";
 import { STATUS_REVISAO, type StatusRevisao } from "@/types/domain";
+import { canStartRevision, isRevisaoSetor } from "@/lib/permissions";
+import { useSessionUser } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { type RevisaoListaItem, formatDeltaBRL } from "@/components/revisao/types";
 
@@ -100,6 +102,20 @@ function formatUnidadesPreview(unidades: Array<{ id: string; nome: string }>): s
 }
 
 function RevisoesListContent() {
+  const user = useSessionUser();
+  const allowStartRevision = canStartRevision(user);
+  const setorView = isRevisaoSetor(user);
+
+  const visibleKpiCards = setorView
+    ? KPI_CARDS.filter(
+        (card) =>
+          card.status === "EM_ELABORACAO" || card.status === "DEVOLVIDA_SETOR"
+      )
+    : KPI_CARDS;
+  const visibleStatusOptions = setorView
+    ? (["EM_ELABORACAO", "DEVOLVIDA_SETOR"] as const)
+    : STATUS_REVISAO;
+
   const searchParams = useSearchParams();
   const initialStatus = searchParams.get("status") ?? "";
   const initialContrato = searchParams.get("contratoGestao") ?? "";
@@ -222,21 +238,27 @@ function RevisoesListContent() {
           </p>
         </div>
 
-        <Link
-          href="/revisoes/nova"
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-800 transition-colors shrink-0"
-        >
-          <FilePlus2 className="h-4 w-4" />
-          <span>+ Nova Revisão</span>
-        </Link>
+        {allowStartRevision ? (
+          <Link
+            href="/revisoes/nova"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-800 transition-colors shrink-0"
+          >
+            <FilePlus2 className="h-4 w-4" />
+            <span>+ Nova Revisão</span>
+          </Link>
+        ) : null}
       </div>
 
       {/* Cards KPI por Etapa */}
       <section
         aria-label="Contagem por etapa da revisão"
-        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3"
+        className={`grid gap-3 ${
+          setorView
+            ? "grid-cols-1 sm:grid-cols-2"
+            : "grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+        }`}
       >
-        {KPI_CARDS.map((card) => {
+        {visibleKpiCards.map((card) => {
           const Icon = card.icon;
           const isSelected = statusFilter === card.status;
           const count = kpiCounts[card.status] ?? 0;
@@ -310,7 +332,7 @@ function RevisoesListContent() {
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
             >
               <option value="">Todos os status</option>
-              {STATUS_REVISAO.map((status) => (
+              {visibleStatusOptions.map((status) => (
                 <option key={status} value={status}>
                   {STATUS_REVISAO_LABELS[status]}
                 </option>
@@ -408,13 +430,15 @@ function RevisoesListContent() {
                 Limpar filtros
               </button>
             ) : null}
-            <Link
-              href="/revisoes/nova"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-            >
-              <FilePlus2 className="h-3.5 w-3.5" />
-              + Nova Revisão
-            </Link>
+            {allowStartRevision ? (
+              <Link
+                href="/revisoes/nova"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+              >
+                <FilePlus2 className="h-3.5 w-3.5" />
+                + Nova Revisão
+              </Link>
+            ) : null}
           </div>
         </div>
       ) : (
@@ -503,19 +527,47 @@ function RevisoesListContent() {
 
                         <td className="px-4 py-3.5 whitespace-nowrap text-xs text-slate-600 space-y-0.5 tabular-nums">
                           <div>
-                            <span className="text-slate-400">Chegada:</span>{" "}
+                            <span className="text-slate-400">Data de recebimento (SEI):</span>{" "}
                             <span className="font-medium text-slate-800">
                               {formatDateBR(rev.dataChegada)}
                             </span>
                           </div>
                           <div>
-                            <span className="text-slate-400">Envio:</span>{" "}
+                            <span className="text-slate-400">Prazo de Resposta (SEI):</span>{" "}
+                            <span className="font-medium text-slate-800">
+                              {formatDateBR(rev.prazoRespostaSei)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400">Retorno da GTIC:</span>{" "}
                             <span className="font-medium text-slate-800">
                               {formatDateBR(rev.dataEnvio)}
                             </span>
                           </div>
+                          {rev.dataEnvioCorrecao ? (
+                            <div>
+                              <span className="text-slate-400">Envio para Correção:</span>{" "}
+                              <span className="font-medium text-slate-800">
+                                {formatDateBR(rev.dataEnvioCorrecao)}
+                              </span>
+                            </div>
+                          ) : null}
+                          {rev.dataRetornoCorrecao ? (
+                            <div>
+                              <span className="text-slate-400">Retorno da Correção:</span>{" "}
+                              <span className="font-medium text-slate-800">
+                                {formatDateBR(rev.dataRetornoCorrecao)}
+                              </span>
+                            </div>
+                          ) : null}
                           <div>
-                            <span className="text-slate-400">Retorno:</span>{" "}
+                            <span className="text-slate-400">Envio para GCG:</span>{" "}
+                            <span className="font-medium text-slate-800">
+                              {formatDateBR(rev.dataEnvioGcg)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400">Retorno Contrato Assinado:</span>{" "}
                             <span className="font-medium text-slate-800">
                               {formatDateBR(rev.dataRetorno)}
                             </span>
@@ -648,9 +700,17 @@ function RevisoesListContent() {
 
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
                     <div className="flex flex-wrap gap-x-3 gap-y-1 text-slate-500 tabular-nums">
-                      <span>Chegada: {formatDateBR(rev.dataChegada)}</span>
-                      <span>Envio: {formatDateBR(rev.dataEnvio)}</span>
-                      <span>Retorno: {formatDateBR(rev.dataRetorno)}</span>
+                      <span>Data de recebimento (SEI): {formatDateBR(rev.dataChegada)}</span>
+                      <span>Prazo de Resposta (SEI): {formatDateBR(rev.prazoRespostaSei)}</span>
+                      <span>Retorno da GTIC: {formatDateBR(rev.dataEnvio)}</span>
+                      {rev.dataEnvioCorrecao ? (
+                        <span>Envio para Correção: {formatDateBR(rev.dataEnvioCorrecao)}</span>
+                      ) : null}
+                      {rev.dataRetornoCorrecao ? (
+                        <span>Retorno da Correção: {formatDateBR(rev.dataRetornoCorrecao)}</span>
+                      ) : null}
+                      <span>Envio para GCG: {formatDateBR(rev.dataEnvioGcg)}</span>
+                      <span>Retorno Contrato Assinado: {formatDateBR(rev.dataRetorno)}</span>
                     </div>
                     <Link
                       href={`/revisoes/${rev.id}`}

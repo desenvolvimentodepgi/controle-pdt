@@ -9,6 +9,9 @@ import {
   Building2,
   CheckSquare,
   FilePlus2,
+  FileText,
+  Info,
+  Lock,
   RefreshCw,
   Square,
 } from "lucide-react";
@@ -16,7 +19,10 @@ import {
   CUSTEIO_LABELS,
   formatCurrencyBRL,
   formatDateBR,
+  formatDateTimeBR,
 } from "@/lib/format";
+import { canStartRevision } from "@/lib/permissions";
+import { useSessionUser } from "@/components/AppShell";
 import { ContratoCombobox } from "@/components/revisao/ContratoCombobox";
 import type { ContratoGrupo } from "@/components/revisao/types";
 
@@ -24,6 +30,8 @@ type CusteioFiltroImport = "TODOS" | "REGULAR" | "INVESTIMENTO";
 
 function NovaRevisaoFormContent() {
   const router = useRouter();
+  const user = useSessionUser();
+  const allowStart = canStartRevision(user);
   const searchParams = useSearchParams();
   const queryContrato = searchParams.get("contratoGestao")?.trim() ?? "";
   const queryUnidadeId = searchParams.get("unidadeId")?.trim() ?? "";
@@ -38,6 +46,7 @@ function NovaRevisaoFormContent() {
   const [processoSei, setProcessoSei] = useState("");
   const [aditivoAlvo, setAditivoAlvo] = useState("");
   const [dataChegada, setDataChegada] = useState("");
+  const [prazoRespostaSei, setPrazoRespostaSei] = useState("");
   const [observacaoGeral, setObservacaoGeral] = useState("");
 
   const [prepopularLinhas, setPrepopularLinhas] = useState(true);
@@ -99,12 +108,32 @@ function NovaRevisaoFormContent() {
   }, [queryContrato, queryUnidadeId]);
 
   useEffect(() => {
+    if (!allowStart) {
+      setLoadingContratos(false);
+      return;
+    }
     void loadContratos();
-  }, [loadContratos]);
+  }, [allowStart, loadContratos]);
 
   const selectedGrupo = useMemo(
     () => contratos.find((c) => c.contratoGestao === contratoGestao) ?? null,
     [contratos, contratoGestao]
+  );
+
+  const selectedUnidadesList = useMemo(() => {
+    if (!selectedGrupo) return [];
+    const selectedSet = new Set(selectedUnidadeIds);
+    return selectedGrupo.unidades.filter((u) => selectedSet.has(u.id));
+  }, [selectedGrupo, selectedUnidadeIds]);
+
+  const unidadesComContexto = useMemo(
+    () =>
+      selectedUnidadesList.filter(
+        (u) =>
+          (u.fatosRelevantes?.length ?? 0) > 0 ||
+          (u.linhasComObservacao?.length ?? 0) > 0
+      ),
+    [selectedUnidadesList]
   );
 
   function handleContratoChange(nextContrato: string) {
@@ -198,6 +227,7 @@ function NovaRevisaoFormContent() {
           contratoGestao,
           aditivoAlvo: aditivoAlvo.trim(),
           dataChegada: dataChegada || null,
+          prazoRespostaSei: prazoRespostaSei || null,
           observacaoGeral: observacaoGeral.trim() ? observacaoGeral.trim() : null,
           unidadeIds: selectedUnidadeIds,
           prepopularLinhas,
@@ -220,6 +250,35 @@ function NovaRevisaoFormContent() {
       );
       setSubmitting(false);
     }
+  }
+
+  if (!allowStart) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="rounded-xl border border-amber-200 bg-white p-6 sm:p-8 text-center shadow-xs space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-amber-700">
+            <Lock className="h-6 w-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-lg font-bold text-slate-900">
+              Acesso restrito para iniciar revisões
+            </h1>
+            <p className="text-sm text-slate-600">
+              A abertura de novas revisões de PDT é permitida apenas para Analistas Administrativos e Diretores.
+            </p>
+          </div>
+          <div>
+            <Link
+              href="/revisoes"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Voltar para Revisões
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -382,13 +441,30 @@ function NovaRevisaoFormContent() {
                   htmlFor="nova-chegada"
                   className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
                 >
-                  Data de Chegada (opcional)
+                  Data de Recebimento (SEI) (opcional)
                 </label>
                 <input
                   id="nova-chegada"
                   type="date"
                   value={dataChegada}
                   onChange={(e) => setDataChegada(e.target.value)}
+                  disabled={submitting}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="nova-prazo-sei"
+                  className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
+                >
+                  Prazo de Resposta (SEI) (opcional)
+                </label>
+                <input
+                  id="nova-prazo-sei"
+                  type="date"
+                  value={prazoRespostaSei}
+                  onChange={(e) => setPrazoRespostaSei(e.target.value)}
                   disabled={submitting}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
                 />
@@ -560,6 +636,107 @@ function NovaRevisaoFormContent() {
                     </div>
                   ) : null}
                 </div>
+
+                {selectedUnidadesList.length > 0 && unidadesComContexto.length > 0 ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
+                    <div className="flex items-start gap-2">
+                      <Info className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" />
+                      <div>
+                        <h3 className="text-sm font-bold text-amber-950">
+                          Fatos Relevantes e Observações das Unidades Selecionadas
+                        </h3>
+                        <p className="text-xs text-amber-900/90">
+                          Considere estes registros históricos e observações operacionais das linhas antes de finalizar a abertura da revisão.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      {unidadesComContexto.map((u) => (
+                        <div
+                          key={u.id}
+                          className="rounded-lg border border-amber-200 bg-white p-3.5 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                            <span className="text-xs sm:text-sm font-bold text-slate-900">
+                              {u.nome}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              {u.fatosRelevantes.length > 0 ? (
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">
+                                  {u.fatosRelevantes.length}{" "}
+                                  {u.fatosRelevantes.length === 1
+                                    ? "fato relevante"
+                                    : "fatos relevantes"}
+                                </span>
+                              ) : null}
+                              {u.linhasComObservacao.length > 0 ? (
+                                <span className="rounded-full bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">
+                                  {u.linhasComObservacao.length}{" "}
+                                  {u.linhasComObservacao.length === 1
+                                    ? "linha com observação"
+                                    : "linhas com observação"}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          {u.fatosRelevantes.length > 0 ? (
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-semibold uppercase tracking-wide text-amber-900">
+                                Fatos Relevantes
+                              </div>
+                              <ul className="space-y-1.5">
+                                {u.fatosRelevantes.map((fato) => (
+                                  <li
+                                    key={fato.id}
+                                    className="rounded-md border border-amber-100 bg-amber-50/50 px-2.5 py-2 text-xs text-slate-800"
+                                  >
+                                    <p className="leading-relaxed">{fato.descricao}</p>
+                                    <p className="mt-1 text-[11px] text-slate-500">
+                                      Registrado por <strong>{fato.userName}</strong> em{" "}
+                                      {formatDateTimeBR(fato.createdAt)}
+                                    </p>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
+
+                          {u.linhasComObservacao.length > 0 ? (
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-700">
+                                Linhas com Observação
+                              </div>
+                              <ul className="space-y-1.5">
+                                {u.linhasComObservacao.map((linha) => (
+                                  <li
+                                    key={linha.id}
+                                    className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs text-slate-800"
+                                  >
+                                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                                      <FileText className="h-3.5 w-3.5 text-slate-500" />
+                                      {linha.codigoLinha ? (
+                                        <span className="font-mono text-blue-800">
+                                          #{linha.codigoLinha}
+                                        </span>
+                                      ) : null}
+                                      <span>{linha.descricao}</span>
+                                    </div>
+                                    <p className="mt-1 text-slate-700">
+                                      <span className="font-semibold">Obs.: </span>
+                                      {linha.observacao}
+                                    </p>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </>
             )}
           </section>

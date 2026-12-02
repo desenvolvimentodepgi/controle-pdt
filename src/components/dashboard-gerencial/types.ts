@@ -1,3 +1,4 @@
+import type { MonitoramentoSlaData, RevisaoSlaInfo } from "@/lib/sla-revisao";
 import type { StatusRevisao } from "@/types/domain";
 
 export interface DashboardGerencialFilters {
@@ -56,7 +57,11 @@ export interface DashboardGerencialKpis {
   totalObjetos: number;
   totalGrupos: number;
   totalClassificadosStatus: number;
+  totalEmExecucao: number;
   pctEmExecucaoClassificados: number;
+  pctEmExecucaoTotal: number;
+  totalNaoInformadoStatus: number;
+  valorAnualNaoInformadoStatus: number;
   totalNaoContratado: number;
   valorAnualNaoContratado: number;
   totalIndenizatorio: number;
@@ -166,6 +171,14 @@ export interface RevisaoRecenteItem {
   contratoGestao: string;
   aditivoAlvo: string;
   statusRevisao: StatusRevisao;
+  dataCriacao?: string;
+  dataEnvio?: string | null;
+  prazoRespostaSei?: string | null;
+  dataEnvioCorrecao?: string | null;
+  dataRetornoCorrecao?: string | null;
+  dataEnvioGcg?: string | null;
+  dataRetorno?: string | null;
+  sla?: RevisaoSlaInfo;
 }
 
 export interface RadarRevisoesData {
@@ -221,6 +234,7 @@ export interface DashboardGerencialResponse {
   paretoServicos: ParetoServicoItem[];
   radarVigencias: RadarVigenciasData;
   radarRevisoes: RadarRevisoesData;
+  monitoramentoSla: MonitoramentoSlaData;
   matrizContratos: MatrizContratoRow[];
   matrizUnidades: MatrizUnidadeRow[];
 }

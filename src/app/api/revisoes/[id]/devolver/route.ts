@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { canPostLockCorrectOrReturn } from "@/lib/permissions";
+import { canPostLockReturnToSector } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { PostLockActionSchema } from "@/types/domain";
+import { DevolverSetorSchema } from "@/types/domain";
 import {
   readJsonBody,
   recordAuditLog,
@@ -48,7 +48,17 @@ export async function POST(
     );
   }
 
-  if (!canPostLockCorrectOrReturn(user, existing.statusRevisao)) {
+  if (existing.dataEnvioGcg !== null) {
+    return NextResponse.json(
+      {
+        error:
+          "Esta revisão já foi enviada para a GCG e não pode mais ser devolvida ao setor.",
+      },
+      { status: 409 }
+    );
+  }
+
+  if (!canPostLockReturnToSector(user, existing.statusRevisao, existing.dataEnvioGcg)) {
     return NextResponse.json(
       { error: "Operação não permitida para o status atual da revisão." },
       { status: 403 }
@@ -58,22 +68,69 @@ export async function POST(
   const bodyResult = await readJsonBody(request);
   if (bodyResult.errorResponse) return bodyResult.errorResponse;
 
-  const parsed = PostLockActionSchema.safeParse(bodyResult.data);
+  const parsed = DevolverSetorSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
-    const firstError = parsed.error.issues[0]?.message ?? "Motivo obrigatório.";
+    const firstError =
+      parsed.error.issues[0]?.message ?? "Dados inválidos para devolução ao setor.";
     return NextResponse.json(
       { error: firstError, issues: parsed.error.flatten() },
       { status: 400 }
     );
   }
 
-  const { motivo } = parsed.data;
+  const { itensDevolucao, motivoGeral } = parsed.data;
+  const devolucaoMap = new Map<string, string>();
+  for (const entry of itensDevolucao) {
+    devolucaoMap.set(entry.itemId, entry.motivo);
+  }
+  const uniqueItemIds = Array.from(devolucaoMap.keys());
+
+  const targetItems = await prisma.itemRevisaoPdt.findMany({
+    where: {
+      id: { in: uniqueItemIds },
+      revisaoId: id,
+      archivedAt: null,
+    },
+    select: {
+      id: true,
+      codigoItem: true,
+      descricao: true,
+    },
+  });
+
+  if (targetItems.length !== uniqueItemIds.length) {
+    return NextResponse.json(
+      {
+        error:
+          "Um ou mais itens selecionados não pertencem a esta revisão ou estão arquivados.",
+      },
+      { status: 400 }
+    );
+  }
+
+  const itemById = new Map(targetItems.map((item) => [item.id, item]));
+  const resumoItens = uniqueItemIds.map((itemId) => {
+    const info = itemById.get(itemId)!;
+    const motivoItem = devolucaoMap.get(itemId)!;
+    const label = info.codigoItem ? `${info.codigoItem} - ${info.descricao}` : info.descricao;
+    return `${label}: ${motivoItem}`;
+  });
+
+  const motivoResumo = [
+    motivoGeral?.trim() ? `Observação geral: ${motivoGeral.trim()}` : null,
+    `Itens devolvidos (${uniqueItemIds.length}): ${resumoItens.join(" | ")}`,
+  ]
+    .filter(Boolean)
+    .join(" — ");
+
+  const now = new Date();
 
   const updated = await prisma.$transaction(async (tx) => {
     const revisao = await tx.revisaoPdt.update({
       where: { id },
       data: {
         statusRevisao: "DEVOLVIDA_SETOR",
+        dataEnvioCorrecao: now,
       },
       include: {
         criadoPor: {
@@ -82,15 +139,46 @@ export async function POST(
       },
     });
 
+    await tx.itemRevisaoPdt.updateMany({
+      where: { revisaoId: id, archivedAt: null },
+      data: {
+        precisaCorrecao: false,
+        motivoDevolucao: null,
+      },
+    });
+
+    for (const [itemId, motivoItem] of devolucaoMap.entries()) {
+      await tx.itemRevisaoPdt.update({
+        where: { id: itemId },
+        data: {
+          precisaCorrecao: true,
+          motivoDevolucao: motivoItem,
+        },
+      });
+    }
+
     await recordAuditLog(tx, {
       entityType: "REVISAO_PDT",
       entityId: id,
       revisaoId: id,
       action: "RETURN_TO_SECTOR",
-      motivo,
+      motivo: motivoResumo,
       user,
-      before: { statusRevisao: existing.statusRevisao },
-      after: { statusRevisao: revisao.statusRevisao },
+      before: {
+        statusRevisao: existing.statusRevisao,
+        dataEnvioCorrecao: existing.dataEnvioCorrecao,
+      },
+      after: {
+        statusRevisao: revisao.statusRevisao,
+        dataEnvioCorrecao: revisao.dataEnvioCorrecao,
+        motivoGeral: motivoGeral?.trim() || null,
+        itensDevolucao: uniqueItemIds.map((itemId) => ({
+          itemId,
+          codigoItem: itemById.get(itemId)?.codigoItem ?? null,
+          descricao: itemById.get(itemId)?.descricao ?? "",
+          motivo: devolucaoMap.get(itemId)!,
+        })),
+      },
     });
 
     return revisao;

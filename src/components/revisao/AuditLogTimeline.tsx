@@ -6,6 +6,7 @@ import {
   RESULTADO_RETORNO_LABELS,
   STATUS_REVISAO_LABELS,
   formatCurrencyBRL,
+  formatDateBR,
   formatDateTimeBR,
   getEnumLabel,
 } from "@/lib/format";
@@ -48,8 +49,18 @@ function buildAuditSummary(log: AuditLogEntry): string | null {
       : "Solicitação finalizada e travada para aguardar resposta.";
   }
 
+  if (log.action === "SEND_TO_GCG") {
+    const dt =
+      after && typeof after.dataEnvioGcg === "string"
+        ? formatDateBR(after.dataEnvioGcg)
+        : null;
+    return dt
+      ? `Envio para GCG registrado em ${dt}.`
+      : "Envio para a GCG registrado.";
+  }
+
   if (log.action === "REGISTER_RETURN" && log.entityType === "REVISAO_PDT") {
-    return "Retorno oficial registrado; revisão liberada para etapa Em Comparação.";
+    return "Retorno do contrato assinado registrado; revisão liberada para etapa Em Comparação.";
   }
 
   if (log.action === "REGISTER_RETURN" && log.entityType === "ITEM_REVISAO_PDT" && after) {
@@ -112,6 +123,11 @@ const ENTITY_LABELS: Record<string, string> = {
   ITEM_REVISAO_PDT: "Item da Revisão",
   LINHA_PDT: "Linha do PDT",
   UNIDADE: "Unidade",
+  FATO_RELEVANTE_UNIDADE: "Fato Relevante",
+};
+
+const AUDIT_ACTION_LABEL_MAP: Record<string, string> = {
+  SEND_TO_GCG: "Envio para GCG",
 };
 
 export function AuditLogTimeline({ logs }: AuditLogTimelineProps) {
@@ -177,7 +193,11 @@ export function AuditLogTimeline({ logs }: AuditLogTimelineProps) {
                 <li key={log.id} className="px-4 py-3.5 sm:px-5 space-y-2">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge kind="auditAction" value={log.action} />
+                      <StatusBadge
+                        kind="auditAction"
+                        value={log.action}
+                        label={AUDIT_ACTION_LABEL_MAP[log.action]}
+                      />
                       <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
                         {entityLabel}
                       </span>

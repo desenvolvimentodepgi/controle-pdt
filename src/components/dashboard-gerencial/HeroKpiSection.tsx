@@ -20,6 +20,7 @@ interface HeroKpiSectionProps {
   loading?: boolean;
   onFilterNaoContratado?: () => void;
   onFilterIndenizatorio?: () => void;
+  onFilterNaoInformado?: () => void;
 }
 
 export function HeroKpiSection({
@@ -27,6 +28,7 @@ export function HeroKpiSection({
   loading = false,
   onFilterNaoContratado,
   onFilterIndenizatorio,
+  onFilterNaoInformado,
 }: HeroKpiSectionProps) {
   const pctRegular = kpis?.pctRegularAnual ?? 0;
   const pctInvest = kpis?.pctInvestimento ?? 0;
@@ -227,11 +229,11 @@ export function HeroKpiSection({
               <span className="text-xl sm:text-2xl font-bold tracking-tight text-emerald-700 tabular-nums">
                 {loading && !kpis
                   ? "—"
-                  : formatPercentBR(kpis?.pctEmExecucaoClassificados ?? 0)}
+                  : formatPercentBR(kpis?.pctEmExecucaoTotal ?? 0)}
               </span>
             </div>
             <p className="mt-0.5 text-[11px] text-slate-600 tabular-nums">
-              em execução ({kpis?.totalClassificadosStatus ?? 0} classif.)
+              em execução ({kpis?.totalEmExecucao ?? 0} de {kpis?.totalLinhas ?? 0} linhas)
             </p>
           </div>
 
@@ -245,6 +247,16 @@ export function HeroKpiSection({
             >
               <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
               <span>{kpis?.totalNaoContratado ?? 0} s/ contr.</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onFilterNaoInformado}
+              disabled={!kpis || kpis.totalNaoInformadoStatus === 0}
+              title={`Filtrar linhas sem status informado para iniciar contratação (${formatCurrencyBRL(kpis?.valorAnualNaoInformadoStatus ?? 0)}/ano)`}
+              className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-50 tabular-nums transition-colors"
+            >
+              <span>{kpis?.totalNaoInformadoStatus ?? 0} em branco</span>
             </button>
 
             <button

@@ -61,30 +61,39 @@ export async function createDatabaseBackup(
     filename = `pdt-backup-${baseStamp}-${safeReason}-${now.getMilliseconds()}.json`;
   }
 
-  const [users, unidades, linhas, historicos, revisoes, itensRevisao, auditLogs] =
-    await Promise.all([
-      prisma.user.findMany({
-        orderBy: { createdAt: "asc" },
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          active: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-      }),
-      prisma.unidade.findMany({ orderBy: { createdAt: "asc" } }),
-      prisma.linhaPdt.findMany({ orderBy: { createdAt: "asc" } }),
-      prisma.historicoLinhaPdt.findMany({ orderBy: { dataArquivamento: "asc" } }),
-      prisma.revisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
-      prisma.itemRevisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
-      prisma.auditLog.findMany({ orderBy: { createdAt: "asc" } }),
-    ]);
+  const [
+    users,
+    unidades,
+    linhas,
+    historicos,
+    revisoes,
+    itensRevisao,
+    fatosRelevantes,
+    auditLogs,
+  ] = await Promise.all([
+    prisma.user.findMany({
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        active: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    }),
+    prisma.unidade.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.linhaPdt.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.historicoLinhaPdt.findMany({ orderBy: { dataArquivamento: "asc" } }),
+    prisma.revisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.itemRevisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.fatoRelevanteUnidade.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.auditLog.findMany({ orderBy: { createdAt: "asc" } }),
+  ]);
 
   const payload = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: now.toISOString(),
     reason: safeReason,
     counts: {
@@ -94,6 +103,7 @@ export async function createDatabaseBackup(
       historicos: historicos.length,
       revisoes: revisoes.length,
       itensRevisao: itensRevisao.length,
+      fatosRelevantes: fatosRelevantes.length,
       auditLogs: auditLogs.length,
     },
     data: {
@@ -103,6 +113,7 @@ export async function createDatabaseBackup(
       historicos,
       revisoes,
       itensRevisao,
+      fatosRelevantes,
       auditLogs,
     },
   };

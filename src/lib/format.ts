@@ -6,6 +6,7 @@ import type {
   Role,
   SinalizacaoItem,
   StatusContrato,
+  StatusEnvioSei,
   StatusRevisao,
   TipoContrato,
   TipoCusteioRevisao,
@@ -280,6 +281,20 @@ export const STATUS_REVISAO_COLORS: Record<StatusRevisao, string> = {
   CONCLUIDA: "bg-emerald-50 text-emerald-700 border-emerald-200",
 };
 
+export const STATUS_ENVIO_SEI_LABELS: Record<StatusEnvioSei, string> = {
+  PENDENTE: "Pendente de Envio",
+  ENVIADO_NO_PRAZO: "Enviado no Prazo",
+  ENVIADO_EM_ATRASO: "Enviado em Atraso",
+  ENVIADO_SEM_PRAZO: "Enviado (Sem Prazo)",
+};
+
+export const STATUS_ENVIO_SEI_COLORS: Record<StatusEnvioSei, string> = {
+  PENDENTE: "bg-amber-50 text-amber-700 border-amber-200",
+  ENVIADO_NO_PRAZO: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  ENVIADO_EM_ATRASO: "bg-rose-50 text-rose-700 border-rose-200",
+  ENVIADO_SEM_PRAZO: "bg-slate-100 text-slate-700 border-slate-200",
+};
+
 export const ORIGEM_ITEM_LABELS: Record<OrigemItemRevisao, string> = {
   LINHA_ATUAL: "Linha Atual",
   SUGESTAO_INCLUSAO: "Sugestão de Inclusão",
@@ -322,6 +337,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   ARCHIVE: "Arquivamento",
   RESTORE: "Restauração",
   SUBMIT_REVISION: "Envio da Revisão",
+  SEND_TO_GCG: "Envio para GCG",
   REGISTER_RETURN: "Registro de Retorno",
   CONCLUDE_REVISION: "Conclusão da Revisão",
   POST_LOCK_CORRECTION: "Correção Pós-Finalização",

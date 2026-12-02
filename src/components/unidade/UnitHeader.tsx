@@ -2,39 +2,36 @@
 
 import Link from "next/link";
 import {
-  Archive,
-  ArchiveRestore,
   Building2,
   Calendar,
   ChevronRight,
   FilePlus2,
   FileText,
   Layers,
-  Pencil,
+  MessageSquarePlus,
   Wallet,
 } from "lucide-react";
 import { formatCurrencyBRL, formatDateBR, roundCurrency } from "@/lib/format";
-import { canManageUnit, isDirector } from "@/lib/permissions";
+import { canStartRevision } from "@/lib/permissions";
 import type { SessionUser } from "@/types/domain";
-import { RoleGuard } from "@/components/RoleGuard";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { UnidadeDetail } from "./types";
 
 export interface UnitHeaderProps {
   unidade: UnidadeDetail;
   user: SessionUser | null;
-  onEditUnit: () => void;
-  onToggleArchiveUnit: () => void;
+  fatosRelevantesCount: number;
+  onOpenFatoRelevanteModal: () => void;
 }
 
 export function UnitHeader({
   unidade,
   user,
-  onEditUnit,
-  onToggleArchiveUnit,
+  fatosRelevantesCount,
+  onOpenFatoRelevanteModal,
 }: UnitHeaderProps) {
-  const directorMode = isDirector(user);
   const isUnitActive = unidade.ativa && unidade.archivedAt === null;
+  const allowStartRevision = isUnitActive && canStartRevision(user);
   const startRevisionHref = `/revisoes/nova?contratoGestao=${encodeURIComponent(
     unidade.contratoGestao
   )}&unidadeId=${encodeURIComponent(unidade.id)}`;
@@ -73,29 +70,18 @@ export function UnitHeader({
 
       {/* Banner de unidade arquivada/inativa */}
       {!unidade.ativa || unidade.archivedAt !== null ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div>
-            <span className="font-semibold">Unidade inativa / arquivada</span>
-            {unidade.archivedAt ? (
-              <span className="ml-1 text-amber-800">
-                em {formatDateBR(unidade.archivedAt)}.
-              </span>
-            ) : (
-              "."
-            )}{" "}
-            Inclusão ou edição de linhas e início de revisões ficam bloqueados
-            enquanto a unidade estiver inativa.
-          </div>
-          <RoleGuard user={user} allow={canManageUnit}>
-            <button
-              type="button"
-              onClick={onToggleArchiveUnit}
-              className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100/70 transition-colors"
-            >
-              <ArchiveRestore className="h-3.5 w-3.5" />
-              <span>Reativar Unidade</span>
-            </button>
-          </RoleGuard>
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-900">
+          <span className="font-semibold">Unidade inativa / arquivada</span>
+          {unidade.archivedAt ? (
+            <span className="ml-1 text-amber-800">
+              em {formatDateBR(unidade.archivedAt)}.
+            </span>
+          ) : (
+            "."
+          )}{" "}
+          Inclusão ou edição de linhas, fatos relevantes e início de revisões
+          ficam bloqueados enquanto a unidade estiver inativa. A gestão
+          cadastral e reativação ocorrem em Cadastro de Unidades.
         </div>
       ) : null}
 
@@ -178,7 +164,7 @@ export function UnitHeader({
 
           {/* Botões de Ação */}
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {isUnitActive ? (
+            {allowStartRevision ? (
               <Link
                 href={startRevisionHref}
                 className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-800 transition-colors"
@@ -188,37 +174,27 @@ export function UnitHeader({
               </Link>
             ) : null}
 
-            <RoleGuard user={user} allow={canManageUnit}>
+            {user ? (
               <button
                 type="button"
-                onClick={onEditUnit}
-                className={
-                  directorMode
-                    ? "inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition-colors"
-                    : "inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+                onClick={onOpenFatoRelevanteModal}
+                disabled={!isUnitActive}
+                title={
+                  isUnitActive
+                    ? "Registrar fato relevante da unidade"
+                    : "Reative a unidade em Cadastro de Unidades para registrar fatos relevantes"
                 }
-                title="Editar dados cadastrais da unidade"
+                className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-700 shadow-xs hover:bg-slate-50 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <Pencil className="h-3.5 w-3.5" />
-                <span>Editar Unidade</span>
+                <MessageSquarePlus className="h-4 w-4 text-blue-700" />
+                <span>Fatos Relevantes</span>
+                {fatosRelevantesCount > 0 ? (
+                  <span className="rounded-full bg-blue-50 border border-blue-200 px-2 py-0.5 text-xs font-bold text-blue-700 tabular-nums">
+                    {fatosRelevantesCount}
+                  </span>
+                ) : null}
               </button>
-
-              {unidade.ativa ? (
-                <button
-                  type="button"
-                  onClick={onToggleArchiveUnit}
-                  className={
-                    directorMode
-                      ? "inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 transition-colors"
-                      : "inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3.5 py-2.5 text-sm font-medium text-rose-700 hover:bg-rose-50 transition-colors"
-                  }
-                  title="Arquivar unidade"
-                >
-                  <Archive className="h-3.5 w-3.5" />
-                  <span>Arquivar Unidade</span>
-                </button>
-              ) : null}
-            </RoleGuard>
+            ) : null}
           </div>
         </div>
       </div>

@@ -2,6 +2,7 @@ import { jsPDF } from "jspdf";
 import autoTable, { type CellDef, type RowInput } from "jspdf-autotable";
 import {
   CUSTEIO_LABELS,
+  RESULTADO_RETORNO_LABELS,
   STATUS_REVISAO_LABELS,
   formatCurrencyBRL,
   formatDateBR,
@@ -20,7 +21,11 @@ export interface PdfRevisaoInput {
   aditivoAlvo: string;
   statusRevisao: string;
   dataChegada?: string | null;
+  prazoRespostaSei?: string | null;
   dataEnvio?: string | null;
+  dataEnvioCorrecao?: string | null;
+  dataRetornoCorrecao?: string | null;
+  dataEnvioGcg?: string | null;
   dataRetorno?: string | null;
   observacaoGeral?: string | null;
   criadoPor?: { name: string } | null;
@@ -34,6 +39,7 @@ export interface PdfItemRevisaoInput {
   area: string;
   custeio: string;
   descricao: string;
+  novaNomenclatura?: string | null;
   quantidade?: number | null;
   valorUnitario?: number | null;
   valorVigente?: number | null;
@@ -96,13 +102,14 @@ function sanitizeFilenamePart(value: string, maxLength = 48): string {
 
 function buildPdfFilename(
   revisao: PdfRevisaoInput,
-  unitLabel: string | null
+  unitLabel: string | null,
+  prefix = "revisao-pdt"
 ): string {
   const titlePart = sanitizeFilenamePart(revisao.tituloReferencia, 50);
   const scopePart = unitLabel
     ? sanitizeFilenamePart(unitLabel, 40)
     : "todas-unidades";
-  return `revisao-pdt-${titlePart}-${scopePart}.pdf`;
+  return `${prefix}-${titlePart}-${scopePart}.pdf`;
 }
 
 function formatAlteracoesLabel(raw: string): string {
@@ -172,7 +179,8 @@ function drawUnitInstitutionalHeader(
   revisao: PdfRevisaoInput,
   unidadeNome: string,
   unidadeAditivoAtual?: string,
-  unidadeVigencia?: string
+  unidadeVigencia?: string,
+  bannerTitle = "REVISÃO DE PDT — SOLICITAÇÃO DE REVISÃO"
 ): number {
   const contentWidth = doc.internal.pageSize.getWidth() - PAGE_MARGIN_X * 2;
   const topBannerHeight = 10;
@@ -184,7 +192,7 @@ function drawUnitInstitutionalHeader(
   doc.setFontSize(10.5);
   doc.setTextColor(...COLORS.headerText);
   doc.text(
-    "REVISÃO DE PDT — SOLICITAÇÃO DE REVISÃO",
+    bannerTitle,
     PAGE_MARGIN_X + 3,
     PAGE_MARGIN_TOP + 6.5
   );
@@ -206,7 +214,20 @@ function drawUnitInstitutionalHeader(
   const unidadeDisplay = unidadeAditivoAtual
     ? `${unidadeNome} (Aditivo Atual: ${unidadeAditivoAtual})`
     : unidadeNome;
-  const datasDisplay = `Chegada: ${formatDateBR(revisao.dataChegada)}  |  Envio: ${formatDateBR(revisao.dataEnvio)}  |  Retorno: ${formatDateBR(revisao.dataRetorno)}`;
+  const dateParts: string[] = [
+    `Data de recebimento (SEI): ${formatDateBR(revisao.dataChegada)}`,
+    `Prazo de Resposta (SEI): ${formatDateBR(revisao.prazoRespostaSei)}`,
+    `Retorno da GTIC: ${formatDateBR(revisao.dataEnvio)}`,
+  ];
+  if (revisao.dataEnvioCorrecao) {
+    dateParts.push(`Envio para Correção: ${formatDateBR(revisao.dataEnvioCorrecao)}`);
+  }
+  if (revisao.dataRetornoCorrecao) {
+    dateParts.push(`Retorno da Correção: ${formatDateBR(revisao.dataRetornoCorrecao)}`);
+  }
+  dateParts.push(`Envio para GCG: ${formatDateBR(revisao.dataEnvioGcg)}`);
+  dateParts.push(`Retorno Contrato Assinado: ${formatDateBR(revisao.dataRetorno)}`);
+  const datasDisplay = dateParts.join("  |  ");
   const extraParts: string[] = [];
   if (unidadeVigencia) {
     extraParts.push(`Vigência CG: ${formatDateBR(unidadeVigencia)}`);
@@ -242,7 +263,7 @@ function drawUnitInstitutionalHeader(
       makeMetaCell("Status", statusLabel),
     ],
     [
-      makeMetaCell("Datas (Chegada / Envio / Retorno)", datasDisplay, 2),
+      makeMetaCell("Datas do Processo", datasDisplay, 2),
       makeMetaCell("Informações Complementares", obsDisplay, 2),
     ],
   ];
@@ -315,10 +336,14 @@ function drawBlocoLinhasAtuais(
     totalProposto += item.valorProposto ?? 0;
     totalDiferenca += dif ?? 0;
 
+    const descricaoCompleta = item.novaNomenclatura?.trim()
+      ? `${item.descricao}\nNova nomenclatura: ${item.novaNomenclatura.trim()}`
+      : item.descricao;
+
     return [
       item.codigoItem?.trim() || "—",
       item.area?.trim() || "—",
-      item.descricao,
+      descricaoCompleta,
       getEnumLabel(CUSTEIO_LABELS, item.custeio, item.custeio),
       formatCurrencyBRL(item.valorVigente),
       formatCurrencyBRL(item.valorProposto),
@@ -869,4 +894,269 @@ export function generateRevisaoPdf({
         ? unitGroups[0].unidade.nome
         : null;
   doc.save(buildPdfFilename(revisao, singleUnitName));
+}
+
+function getEffectiveReturnedValueForPdf(item: PdfItemRevisaoInput): number {
+  if (item.resultadoRetorno === "NEGADO") {
+    return item.origemItem === "LINHA_ATUAL"
+      ? roundCurrency(item.valorVigente ?? 0)
+      : 0;
+  }
+  return roundCurrency(item.valorAprovado ?? 0);
+}
+
+/**
+ * Generates and downloads a PDF containing only items with APROVADO_PARCIAL or NEGADO
+ * return outcomes, keeping the same institutional header per unit.
+ */
+export function generateRetornoParcialNegadoPdf({
+  revisao,
+  itens,
+  unidadeFiltroId,
+}: GenerateRevisaoPdfParams): void {
+  const scopedByUnit =
+    unidadeFiltroId && unidadeFiltroId !== "TODAS"
+      ? itens.filter((item) => item.unidadeId === unidadeFiltroId)
+      : itens;
+
+  const filteredItens = scopedByUnit.filter(
+    (item) =>
+      item.resultadoRetorno === "APROVADO_PARCIAL" ||
+      item.resultadoRetorno === "NEGADO"
+  );
+
+  const unitGroupsMap = new Map<
+    string,
+    {
+      unidade: PdfItemRevisaoInput["unidade"];
+      itens: PdfItemRevisaoInput[];
+    }
+  >();
+
+  for (const item of filteredItens) {
+    const existing = unitGroupsMap.get(item.unidadeId);
+    if (existing) {
+      existing.itens.push(item);
+    } else {
+      unitGroupsMap.set(item.unidadeId, {
+        unidade: item.unidade,
+        itens: [item],
+      });
+    }
+  }
+
+  const unitGroups = Array.from(unitGroupsMap.values()).sort((a, b) =>
+    a.unidade.nome.localeCompare(b.unidade.nome, "pt-BR", { sensitivity: "base" })
+  );
+
+  const doc = new jsPDF({
+    orientation: "landscape",
+    unit: "mm",
+    format: "a4",
+  });
+
+  const generatedAt = formatDateTimeBR(new Date());
+  const bannerTitle = "REVISÃO DE PDT — ITENS COM RETORNO PARCIAL E NEGADO";
+
+  if (unitGroups.length === 0) {
+    let cursorY = drawUnitInstitutionalHeader(
+      doc,
+      revisao,
+      "Sem itens com retorno parcial ou negado para o filtro selecionado",
+      undefined,
+      undefined,
+      bannerTitle
+    );
+    cursorY = drawSectionBanner(
+      doc,
+      "Itens com Retorno Parcial ou Negado",
+      cursorY
+    );
+    doc.setFont("helvetica", "italic");
+    doc.setFontSize(9);
+    doc.setTextColor(...COLORS.mutedText);
+    doc.text(
+      "Nenhum item com retorno parcial ou negado encontrado para esta seleção.",
+      PAGE_MARGIN_X,
+      cursorY + 5
+    );
+
+    drawPageFooters(doc, revisao, generatedAt);
+    doc.save(buildPdfFilename(revisao, null, "retorno-parcial-negado"));
+    return;
+  }
+
+  unitGroups.forEach((group, index) => {
+    if (index > 0) {
+      doc.addPage();
+    }
+
+    const cursorY = drawUnitInstitutionalHeader(
+      doc,
+      revisao,
+      group.unidade.nome,
+      group.unidade.aditivoAtual,
+      group.unidade.vigenciaContratoGestao,
+      bannerTitle
+    );
+
+    const tableStartY = drawSectionBanner(
+      doc,
+      `Itens com Retorno Parcial e Negado (${group.itens.length} ${group.itens.length === 1 ? "item" : "itens"})`,
+      cursorY
+    );
+
+    const sorted = [...group.itens].sort((a, b) => {
+      const codeA = a.codigoItem?.trim() ?? "";
+      const codeB = b.codigoItem?.trim() ?? "";
+      if (codeA && !codeB) return -1;
+      if (!codeA && codeB) return 1;
+      if (codeA && codeB) {
+        const cmp = codeA.localeCompare(codeB, "pt-BR", { numeric: true });
+        if (cmp !== 0) return cmp;
+      }
+      return a.descricao.localeCompare(b.descricao, "pt-BR");
+    });
+
+    let totalProposto = 0;
+    let totalRetornado = 0;
+
+    const body: RowInput[] = sorted.map((item) => {
+      const valorProposto = roundCurrency(item.valorProposto ?? 0);
+      const valorRetornado = getEffectiveReturnedValueForPdf(item);
+      totalProposto += valorProposto;
+      totalRetornado += valorRetornado;
+
+      const nameParts = [
+        item.codigoItem?.trim() ? `[${item.codigoItem.trim()}] ${item.descricao}` : item.descricao,
+      ];
+      if (item.novaNomenclatura?.trim()) {
+        nameParts.push(`Nova nomenclatura: ${item.novaNomenclatura.trim()}`);
+      }
+      if (item.notaQuestionamento?.trim()) {
+        nameParts.push(`Nota: ${item.notaQuestionamento.trim()}`);
+      }
+
+      const retornoLabel = getEnumLabel(
+        RESULTADO_RETORNO_LABELS,
+        item.resultadoRetorno,
+        item.resultadoRetorno
+      );
+      const custeioLabel =
+        item.custeio === "INVESTIMENTO" ? "Investimento" : "Regular";
+      const valorRetornadoText =
+        item.resultadoRetorno === "NEGADO" && item.origemItem === "LINHA_ATUAL"
+          ? `${formatCurrencyBRL(valorRetornado)}\n(Mantido vigente)`
+          : formatCurrencyBRL(valorRetornado);
+
+      return [
+        nameParts.join("\n"),
+        custeioLabel,
+        item.valorProposto !== null && item.valorProposto !== undefined
+          ? formatCurrencyBRL(valorProposto)
+          : "—",
+        retornoLabel,
+        valorRetornadoText,
+      ];
+    });
+
+    totalProposto = roundCurrency(totalProposto);
+    totalRetornado = roundCurrency(totalRetornado);
+
+    body.push([
+      {
+        colSpan: 2,
+        content: "Subtotal da Unidade",
+        styles: {
+          halign: "right",
+          fontStyle: "bold",
+          fillColor: COLORS.subtotalBg,
+          textColor: COLORS.sectionText,
+        },
+      },
+      {
+        content: formatCurrencyBRL(totalProposto),
+        styles: {
+          halign: "right",
+          fontStyle: "bold",
+          fillColor: COLORS.subtotalBg,
+          textColor: COLORS.sectionText,
+        },
+      },
+      {
+        content: "",
+        styles: {
+          fillColor: COLORS.subtotalBg,
+        },
+      },
+      {
+        content: formatCurrencyBRL(totalRetornado),
+        styles: {
+          halign: "right",
+          fontStyle: "bold",
+          fillColor: COLORS.subtotalBg,
+          textColor: COLORS.sectionText,
+        },
+      },
+    ]);
+
+    autoTable(doc, {
+      startY: tableStartY,
+      margin: {
+        left: PAGE_MARGIN_X,
+        right: PAGE_MARGIN_X,
+        top: PAGE_MARGIN_TOP,
+        bottom: PAGE_MARGIN_BOTTOM,
+      },
+      theme: "grid",
+      showHead: "everyPage",
+      head: [
+        [
+          "Linha / Descrição",
+          "Custeio",
+          "Valor Proposto",
+          "Retorno",
+          "Valor Retornado",
+        ],
+      ],
+      body,
+      styles: {
+        font: "helvetica",
+        fontSize: 8,
+        cellPadding: 2,
+        lineColor: COLORS.border,
+        lineWidth: 0.2,
+        textColor: COLORS.bodyText,
+        overflow: "linebreak",
+        valign: "top",
+      },
+      headStyles: {
+        fillColor: COLORS.headerBg,
+        textColor: COLORS.headerText,
+        fontStyle: "bold",
+        fontSize: 8,
+        valign: "middle",
+      },
+      alternateRowStyles: {
+        fillColor: COLORS.zebraBg,
+      },
+      columnStyles: {
+        0: { cellWidth: 135 },
+        1: { cellWidth: 32 },
+        2: { cellWidth: 36, halign: "right" },
+        3: { cellWidth: 36 },
+        4: { cellWidth: 38, halign: "right" },
+      },
+    });
+  });
+
+  drawPageFooters(doc, revisao, generatedAt);
+
+  const singleUnitName =
+    unidadeFiltroId && unidadeFiltroId !== "TODAS" && unitGroups.length === 1
+      ? unitGroups[0].unidade.nome
+      : unitGroups.length === 1
+        ? unitGroups[0].unidade.nome
+        : null;
+  doc.save(buildPdfFilename(revisao, singleUnitName, "retorno-parcial-negado"));
 }

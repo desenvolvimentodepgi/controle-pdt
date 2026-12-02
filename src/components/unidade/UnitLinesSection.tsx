@@ -5,6 +5,7 @@ import {
   Archive,
   FileEdit,
   Filter,
+  MessageSquarePlus,
   Pencil,
   Plus,
   Search,
@@ -37,6 +38,7 @@ export interface UnitLinesSectionProps {
   onCreateLinha: () => void;
   onEditLinhaFull: (linha: LinhaPdtRecord) => void;
   onEditLinhaContract: (linha: LinhaPdtRecord) => void;
+  onEditObservacao: (linha: LinhaPdtRecord) => void;
   onArchiveLinha: (linha: LinhaPdtRecord) => void;
 }
 
@@ -47,6 +49,7 @@ export function UnitLinesSection({
   onCreateLinha,
   onEditLinhaFull,
   onEditLinhaContract,
+  onEditObservacao,
   onArchiveLinha,
 }: UnitLinesSectionProps) {
   const [search, setSearch] = useState("");
@@ -57,7 +60,8 @@ export function UnitLinesSection({
   );
 
   const canFullEdit = canCreateEditLinhaFull(user);
-  const canContractOnlyEdit = !canFullEdit && canEditLinhaContractFields(user);
+  const canEditObs = canEditLinhaContractFields(user);
+  const canContractOnlyEdit = !canFullEdit && canEditObs;
   const directorMode = isDirector(user);
 
   const filteredLinhas = useMemo(() => {
@@ -151,7 +155,7 @@ export function UnitLinesSection({
             }
           >
             <Plus className="h-4 w-4" />
-            <span>Nova Linha</span>
+            <span>Nova Linha de Despesa</span>
           </button>
         </RoleGuard>
       </div>
@@ -366,29 +370,54 @@ export function UnitLinesSection({
                         )}
                       </td>
                       <td className="px-3 py-3 text-slate-600 leading-relaxed">
-                        {linha.observacao ? (
-                          <div>
-                            <p
-                              className={
-                                obsExpanded ? "whitespace-pre-wrap" : "line-clamp-2"
-                              }
-                              title={linha.observacao}
-                            >
-                              {linha.observacao}
-                            </p>
-                            {hasLongObs ? (
+                        <div className="space-y-1.5">
+                          {linha.observacao ? (
+                            <div>
+                              <p
+                                className={
+                                  obsExpanded ? "whitespace-pre-wrap" : "line-clamp-2"
+                                }
+                                title={linha.observacao}
+                              >
+                                {linha.observacao}
+                              </p>
+                              {hasLongObs ? (
+                                <button
+                                  type="button"
+                                  onClick={() => toggleObs(linha.id)}
+                                  className="mt-0.5 text-[11px] font-semibold text-blue-700 hover:underline"
+                                >
+                                  {obsExpanded ? "Recolher" : "Ver completa"}
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+
+                          {canEditObs ? (
+                            <div>
                               <button
                                 type="button"
-                                onClick={() => toggleObs(linha.id)}
-                                className="mt-0.5 text-[11px] font-semibold text-blue-700 hover:underline"
+                                onClick={() => onEditObservacao(linha)}
+                                disabled={!unidadeAtiva}
+                                title={
+                                  unidadeAtiva
+                                    ? linha.observacao
+                                      ? "Editar observação desta linha"
+                                      : "Adicionar observação nesta linha"
+                                    : "Reative a unidade para editar observações"
+                                }
+                                className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
                               >
-                                {obsExpanded ? "Recolher" : "Ver completa"}
+                                <MessageSquarePlus className="h-3 w-3 text-blue-700" />
+                                <span>
+                                  {linha.observacao ? "Editar obs." : "Adicionar obs."}
+                                </span>
                               </button>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
+                            </div>
+                          ) : null}
+                        </div>
                       </td>
 
                       {canFullEdit || canContractOnlyEdit ? (
@@ -537,9 +566,33 @@ export function UnitLinesSection({
                     </div>
                   </div>
 
-                  <div className="col-span-2">
-                    <div className="text-[11px] text-slate-500">Observação</div>
-                    <div className="mt-0.5 text-slate-700 whitespace-pre-wrap">
+                  <div className="col-span-2 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-500">
+                        Observação
+                      </span>
+                      {canEditObs ? (
+                        <button
+                          type="button"
+                          onClick={() => onEditObservacao(linha)}
+                          disabled={!unidadeAtiva}
+                          title={
+                            unidadeAtiva
+                              ? linha.observacao
+                                ? "Editar observação desta linha"
+                                : "Adicionar observação nesta linha"
+                              : "Reative a unidade para editar observações"
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50/70 hover:text-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          <MessageSquarePlus className="h-3 w-3 text-blue-700" />
+                          <span>
+                            {linha.observacao ? "Editar obs." : "Adicionar obs."}
+                          </span>
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="text-slate-700 whitespace-pre-wrap">
                       {linha.observacao || "—"}
                     </div>
                   </div>

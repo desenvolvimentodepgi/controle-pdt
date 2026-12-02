@@ -11,6 +11,7 @@ import {
   computeDaysRemaining,
   getTodayUtcMidnightMs,
 } from "@/lib/radar-acao";
+import { buildMonitoramentoSla } from "@/lib/sla-revisao";
 import {
   normalizeServiceKey,
   resolveServiceTaxonomy,
@@ -123,6 +124,13 @@ export async function GET(request: Request) {
         contratoGestao: true,
         aditivoAlvo: true,
         statusRevisao: true,
+        dataCriacao: true,
+        dataEnvio: true,
+        prazoRespostaSei: true,
+        dataEnvioCorrecao: true,
+        dataRetornoCorrecao: true,
+        dataEnvioGcg: true,
+        dataRetorno: true,
         itens: {
           where: { archivedAt: null },
           select: {
@@ -300,6 +308,8 @@ export async function GET(request: Request) {
   let totalClassificadosTipo = 0;
   let totalNaoContratado = 0;
   let valorAnualNaoContratado = 0;
+  let totalNaoInformadoStatus = 0;
+  let valorAnualNaoInformadoStatus = 0;
   let totalIndenizatorio = 0;
   let valorAnualIndenizatorio = 0;
 
@@ -323,6 +333,9 @@ export async function GET(request: Request) {
       if (linha.statusKey === "CONTRATO_EM_EXECUCAO") {
         totalEmExecucao += 1;
       }
+    } else {
+      totalNaoInformadoStatus += 1;
+      valorAnualNaoInformadoStatus += linha.valorAnualizado;
     }
     if (linha.statusKey === "NAO_CONTRATADO") {
       totalNaoContratado += 1;
@@ -360,6 +373,8 @@ export async function GET(request: Request) {
     totalClassificadosStatus > 0
       ? roundPct((totalEmExecucao / totalClassificadosStatus) * 100)
       : 0;
+  const pctEmExecucaoTotal =
+    totalLinhas > 0 ? roundPct((totalEmExecucao / totalLinhas) * 100) : 0;
 
   // 4. Por Tipo de Unidade
   const porTipoMap = new Map<
@@ -749,6 +764,10 @@ export async function GET(request: Request) {
     : revisoesAtivas;
 
   const radarRevisoes = buildRadarRevisoes(revisoesNoEscopo);
+  const monitoramentoSla = buildMonitoramentoSla(
+    revisoesNoEscopo,
+    todayUtcMidnightMs
+  );
 
   const response: DashboardGerencialResponse = {
     filterOptions: {
@@ -774,7 +793,11 @@ export async function GET(request: Request) {
       totalObjetos: distinctObjetos.size,
       totalGrupos: distinctGrupos.size,
       totalClassificadosStatus,
+      totalEmExecucao,
       pctEmExecucaoClassificados,
+      pctEmExecucaoTotal,
+      totalNaoInformadoStatus,
+      valorAnualNaoInformadoStatus: roundCurrency(valorAnualNaoInformadoStatus),
       totalNaoContratado,
       valorAnualNaoContratado: roundCurrency(valorAnualNaoContratado),
       totalIndenizatorio,
@@ -794,6 +817,7 @@ export async function GET(request: Request) {
     paretoServicos,
     radarVigencias,
     radarRevisoes,
+    monitoramentoSla,
     matrizContratos,
     matrizUnidades,
   };

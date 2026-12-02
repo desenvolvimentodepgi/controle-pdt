@@ -1,4 +1,5 @@
 import { roundCurrency } from "@/lib/format";
+import type { RevisaoSlaInfo } from "@/lib/sla-revisao";
 import type {
   AuditAction,
   Custeio,
@@ -88,6 +89,7 @@ export interface UnidadeItemRevisaoRecord {
   area: string;
   custeio: Custeio | string;
   descricao: string;
+  novaNomenclatura?: string | null;
   quantidade?: number | null;
   valorUnitario?: number | null;
   valorVigente: number | null;
@@ -102,6 +104,8 @@ export interface UnidadeItemRevisaoRecord {
   resultadoRetorno: ResultadoRetorno | string;
   valorAprovado: number | null;
   notaQuestionamento: string | null;
+  precisaCorrecao?: boolean;
+  motivoDevolucao?: string | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -131,12 +135,28 @@ export interface UnidadeRevisaoRecord {
   dataChegada: string | null;
   dataCriacao: string;
   dataEnvio: string | null;
+  prazoRespostaSei: string | null;
+  dataEnvioCorrecao: string | null;
+  dataRetornoCorrecao: string | null;
+  dataEnvioGcg: string | null;
   dataRetorno: string | null;
   observacaoGeral: string | null;
   createdAt: string;
   updatedAt: string;
   itens: UnidadeItemRevisaoRecord[];
   comparativo: RevisaoComparativoSummary;
+  sla?: RevisaoSlaInfo;
+}
+
+export interface FatoRelevanteUnidadeRecord {
+  id: string;
+  unidadeId: string;
+  descricao: string;
+  userId: string;
+  userName: string;
+  userRole: Role | string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AuditLogRecord {
@@ -160,6 +180,7 @@ export interface UnidadeDetailResponse {
   linhas: LinhaPdtRecord[];
   historicos: HistoricoLinhaRecord[];
   revisoes: UnidadeRevisaoRecord[];
+  fatosRelevantes: FatoRelevanteUnidadeRecord[];
   auditLogs: AuditLogRecord[];
 }
 

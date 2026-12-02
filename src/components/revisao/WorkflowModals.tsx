@@ -7,6 +7,9 @@ import {
   GitCompare,
   Lock,
   Plus,
+  RotateCcw,
+  Search,
+  Send,
   ShieldAlert,
   Trash2,
   X,
@@ -105,16 +108,20 @@ export function EnviarRevisaoModal({
   onClose,
   onSuccess,
 }: EnviarRevisaoModalProps) {
+  const isDevolvida = revisao.statusRevisao === "DEVOLVIDA_SETOR";
   const [dataEnvio, setDataEnvio] = useState(todayInputISO());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
-      setDataEnvio(formatDateInputISO(revisao.dataEnvio) || todayInputISO());
+      const initialDate = isDevolvida
+        ? formatDateInputISO(revisao.dataRetornoCorrecao)
+        : formatDateInputISO(revisao.dataEnvio);
+      setDataEnvio(initialDate || todayInputISO());
       setError(null);
     }
-  }, [open, revisao.dataEnvio]);
+  }, [open, isDevolvida, revisao.dataEnvio, revisao.dataRetornoCorrecao]);
 
   useEffect(() => {
     if (!open) return;
@@ -171,7 +178,9 @@ export function EnviarRevisaoModal({
             </div>
             <div>
               <h2 id="enviar-modal-title" className="text-base font-bold text-slate-900">
-                Finalizar Envio (Travar Solicitação)
+                {isDevolvida
+                  ? "Reenviar Correção (Travar Solicitação)"
+                  : "Finalizar Envio (Travar Solicitação)"}
               </h2>
               <p className="text-xs text-slate-500">{revisao.tituloReferencia}</p>
             </div>
@@ -207,7 +216,7 @@ export function EnviarRevisaoModal({
               htmlFor="enviar-data"
               className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
             >
-              Data de Envio Oficial
+              {isDevolvida ? "Data de Retorno da Correção" : "Data de Retorno da GTIC"}
             </label>
             <input
               id="enviar-data"
@@ -239,7 +248,175 @@ export function EnviarRevisaoModal({
               disabled={loading}
               className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-800 disabled:opacity-50"
             >
-              {loading ? "Enviando..." : "Confirmar e Travar Envio"}
+              {loading
+                ? "Enviando..."
+                : isDevolvida
+                  ? "Confirmar Reenvio da Correção"
+                  : "Confirmar e Travar Envio"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// 1b. Enviar para GCG Modal
+// ============================================================
+
+export interface EnviarGcgModalProps {
+  open: boolean;
+  revisao: RevisaoCabecalho;
+  onClose: () => void;
+  onSuccess: () => Promise<void> | void;
+}
+
+export function EnviarGcgModal({
+  open,
+  revisao,
+  onClose,
+  onSuccess,
+}: EnviarGcgModalProps) {
+  const [dataEnvioGcg, setDataEnvioGcg] = useState(todayInputISO());
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setDataEnvioGcg(formatDateInputISO(revisao.dataEnvioGcg) || todayInputISO());
+      setError(null);
+    }
+  }, [open, revisao.dataEnvioGcg]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !loading) onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, loading, onClose]);
+
+  if (!open) return null;
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/revisoes/${revisao.id}/enviar-gcg`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dataEnvioGcg: dataEnvioGcg || null }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        throw new Error(payload.error || "Não foi possível registrar o envio para a GCG.");
+      }
+      await onSuccess();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao registrar envio para GCG.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="enviar-gcg-title"
+      onClick={() => {
+        if (!loading) onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700">
+              <Send className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 id="enviar-gcg-title" className="text-base font-bold text-slate-900">
+                Enviar para GCG
+              </h2>
+              <p className="text-xs text-slate-500">{revisao.tituloReferencia}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            aria-label="Fechar"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-4 px-5 py-4">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 space-y-1.5">
+            <p>
+              Ao confirmar o <strong className="text-slate-900">Envio para GCG</strong>, o processo segue para análise da assinatura do contrato e será habilitada a etapa de{" "}
+              <strong className="text-slate-900">Retorno Contrato Assinado (Iniciar Comparação)</strong>.
+            </p>
+            <p className="text-slate-500">
+              Após o envio para a GCG, não será mais possível devolver esta revisão para o setor.
+            </p>
+            {revisao.prazoRespostaSei ? (
+              <p className="text-slate-700 font-medium pt-0.5">
+                Prazo de Resposta (SEI):{" "}
+                <strong className="text-slate-900 tabular-nums">
+                  {formatDateBR(revisao.prazoRespostaSei)}
+                </strong>
+              </p>
+            ) : null}
+          </div>
+
+          <div className="space-y-1">
+            <label
+              htmlFor="enviar-gcg-data"
+              className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
+            >
+              Data de Envio para GCG
+            </label>
+            <input
+              id="enviar-gcg-data"
+              type="date"
+              value={dataEnvioGcg}
+              onChange={(e) => setDataEnvioGcg(e.target.value)}
+              disabled={loading}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
+            />
+          </div>
+
+          {error ? (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-3">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={loading}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={loading}
+              className="rounded-lg bg-indigo-700 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-indigo-800 disabled:opacity-50"
+            >
+              {loading ? "Registrando..." : "Confirmar Envio para GCG"}
             </button>
           </div>
         </form>
@@ -331,7 +508,7 @@ export function IniciarComparacaoModal({
             </div>
             <div>
               <h2 id="iniciar-comp-title" className="text-base font-bold text-slate-900">
-                Registrar Retorno (Iniciar Comparação)
+                Retorno Contrato Assinado (Iniciar Comparação)
               </h2>
               <p className="text-xs text-slate-500">{revisao.tituloReferencia}</p>
             </div>
@@ -357,7 +534,7 @@ export function IniciarComparacaoModal({
               htmlFor="retorno-data"
               className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
             >
-              Data do Retorno Oficial
+              Data do Retorno Contrato Assinado
             </label>
             <input
               id="retorno-data"
@@ -711,7 +888,11 @@ export function CorrigirPosLockModal({
   const [contratoGestao, setContratoGestao] = useState("");
   const [aditivoAlvo, setAditivoAlvo] = useState("");
   const [dataChegada, setDataChegada] = useState("");
+  const [prazoRespostaSei, setPrazoRespostaSei] = useState("");
   const [dataEnvio, setDataEnvio] = useState("");
+  const [dataEnvioCorrecao, setDataEnvioCorrecao] = useState("");
+  const [dataRetornoCorrecao, setDataRetornoCorrecao] = useState("");
+  const [dataEnvioGcg, setDataEnvioGcg] = useState("");
   const [dataRetorno, setDataRetorno] = useState("");
   const [observacaoGeral, setObservacaoGeral] = useState("");
 
@@ -753,7 +934,11 @@ export function CorrigirPosLockModal({
     setContratoGestao(revisao.contratoGestao);
     setAditivoAlvo(revisao.aditivoAlvo);
     setDataChegada(formatDateInputISO(revisao.dataChegada));
+    setPrazoRespostaSei(formatDateInputISO(revisao.prazoRespostaSei));
     setDataEnvio(formatDateInputISO(revisao.dataEnvio));
+    setDataEnvioCorrecao(formatDateInputISO(revisao.dataEnvioCorrecao));
+    setDataRetornoCorrecao(formatDateInputISO(revisao.dataRetornoCorrecao));
+    setDataEnvioGcg(formatDateInputISO(revisao.dataEnvioGcg));
     setDataRetorno(formatDateInputISO(revisao.dataRetorno));
     setObservacaoGeral(revisao.observacaoGeral ?? "");
 
@@ -923,8 +1108,20 @@ export function CorrigirPosLockModal({
       if (dataChegada !== formatDateInputISO(revisao.dataChegada)) {
         cabChanges.dataChegada = dataChegada || null;
       }
+      if (prazoRespostaSei !== formatDateInputISO(revisao.prazoRespostaSei)) {
+        cabChanges.prazoRespostaSei = prazoRespostaSei || null;
+      }
       if (dataEnvio !== formatDateInputISO(revisao.dataEnvio)) {
         cabChanges.dataEnvio = dataEnvio || null;
+      }
+      if (dataEnvioCorrecao !== formatDateInputISO(revisao.dataEnvioCorrecao)) {
+        cabChanges.dataEnvioCorrecao = dataEnvioCorrecao || null;
+      }
+      if (dataRetornoCorrecao !== formatDateInputISO(revisao.dataRetornoCorrecao)) {
+        cabChanges.dataRetornoCorrecao = dataRetornoCorrecao || null;
+      }
+      if (dataEnvioGcg !== formatDateInputISO(revisao.dataEnvioGcg)) {
+        cabChanges.dataEnvioGcg = dataEnvioGcg || null;
       }
       if (dataRetorno !== formatDateInputISO(revisao.dataRetorno)) {
         cabChanges.dataRetorno = dataRetorno || null;
@@ -1241,7 +1438,7 @@ export function CorrigirPosLockModal({
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
-                  Data de Chegada
+                  Data de Recebimento (SEI)
                 </label>
                 <input
                   type="date"
@@ -1253,7 +1450,19 @@ export function CorrigirPosLockModal({
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
-                  Data de Envio
+                  Prazo de Resposta (SEI)
+                </label>
+                <input
+                  type="date"
+                  value={prazoRespostaSei}
+                  onChange={(e) => setPrazoRespostaSei(e.target.value)}
+                  disabled={loading}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  Retorno da GTIC
                 </label>
                 <input
                   type="date"
@@ -1265,7 +1474,43 @@ export function CorrigirPosLockModal({
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
-                  Data de Retorno
+                  Envio para Correção
+                </label>
+                <input
+                  type="date"
+                  value={dataEnvioCorrecao}
+                  onChange={(e) => setDataEnvioCorrecao(e.target.value)}
+                  disabled={loading}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  Retorno da Correção
+                </label>
+                <input
+                  type="date"
+                  value={dataRetornoCorrecao}
+                  onChange={(e) => setDataRetornoCorrecao(e.target.value)}
+                  disabled={loading}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  Envio para GCG
+                </label>
+                <input
+                  type="date"
+                  value={dataEnvioGcg}
+                  onChange={(e) => setDataEnvioGcg(e.target.value)}
+                  disabled={loading}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
+                  Retorno Contrato Assinado
                 </label>
                 <input
                   type="date"
@@ -1679,6 +1924,399 @@ export function CorrigirPosLockModal({
               className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading ? "Registrando..." : "Registrar Correção"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// 5. Devolver para o Setor Modal (Seleção por Linha)
+// ============================================================
+
+export interface DevolverSetorModalProps {
+  open: boolean;
+  revisao: RevisaoCabecalho;
+  itens: ItemRevisaoDetalhe[];
+  onClose: () => void;
+  onSuccess: () => Promise<void> | void;
+}
+
+export function DevolverSetorModal({
+  open,
+  revisao,
+  itens,
+  onClose,
+  onSuccess,
+}: DevolverSetorModalProps) {
+  const [search, setSearch] = useState("");
+  const [unidadeFilter, setUnidadeFilter] = useState("");
+  const [selectedMap, setSelectedMap] = useState<Record<string, boolean>>({});
+  const [motivosMap, setMotivosMap] = useState<Record<string, string>>({});
+  const [motivoGeral, setMotivoGeral] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setSearch("");
+    setUnidadeFilter("");
+    setSelectedMap({});
+    setMotivosMap({});
+    setMotivoGeral("");
+    setError(null);
+  }, [open, revisao.id]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !loading) onClose();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, loading, onClose]);
+
+  const unidadesOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of itens) {
+      if (!map.has(item.unidadeId)) {
+        map.set(item.unidadeId, item.unidade.nome);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([id, nome]) => ({ id, nome }))
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  }, [itens]);
+
+  const filteredItens = useMemo(() => {
+    const term = search
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+
+    return itens.filter((item) => {
+      if (unidadeFilter && item.unidadeId !== unidadeFilter) return false;
+      if (!term) return true;
+      const fields = [
+        item.unidade.nome,
+        item.codigoItem ?? "",
+        item.area,
+        item.descricao,
+        item.alteracaoSolicitada,
+      ];
+      return fields.some((f) =>
+        f
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toLowerCase()
+          .includes(term)
+      );
+    });
+  }, [itens, search, unidadeFilter]);
+
+  const selectedIds = useMemo(
+    () => itens.filter((item) => Boolean(selectedMap[item.id])).map((item) => item.id),
+    [itens, selectedMap]
+  );
+
+  const missingMotivoCount = useMemo(
+    () =>
+      selectedIds.filter((itemId) => (motivosMap[itemId] ?? "").trim().length < 3).length,
+    [selectedIds, motivosMap]
+  );
+
+  if (!open) return null;
+
+  function toggleItem(itemId: string) {
+    setError(null);
+    setSelectedMap((prev) => ({
+      ...prev,
+      [itemId]: !prev[itemId],
+    }));
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    if (selectedIds.length === 0) {
+      setError("Selecione ao menos uma linha da revisão para devolução ao setor.");
+      return;
+    }
+
+    const itensDevolucao: Array<{ itemId: string; motivo: string }> = [];
+    for (const itemId of selectedIds) {
+      const motivoItem = (motivosMap[itemId] ?? "").trim();
+      if (motivoItem.length < 3) {
+        setError(
+          "Informe o motivo da devolução (mínimo 3 caracteres) para todas as linhas selecionadas."
+        );
+        return;
+      }
+      itensDevolucao.push({ itemId, motivo: motivoItem });
+    }
+
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/revisoes/${revisao.id}/devolver`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          itensDevolucao,
+          motivoGeral: motivoGeral.trim() ? motivoGeral.trim() : null,
+        }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        throw new Error(payload.error || "Não foi possível devolver a revisão para o setor.");
+      }
+      await onSuccess();
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erro ao devolver revisão.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-4 backdrop-blur-[1px]"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="devolver-setor-title"
+      onClick={() => {
+        if (!loading) onClose();
+      }}
+    >
+      <div
+        className="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-xl border border-slate-200 bg-white shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-orange-50 text-orange-700">
+              <RotateCcw className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 id="devolver-setor-title" className="text-base font-bold text-slate-900">
+                Devolver Revisão para o Setor
+              </h2>
+              <p className="text-xs text-slate-500">
+                Selecione as linhas que precisam de ajuste e informe o motivo da devolução para cada uma.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={loading}
+            className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+            aria-label="Fechar"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+          <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-3 space-y-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className="sm:col-span-7 relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Buscar linha por código, descrição ou unidade..."
+                  aria-label="Buscar linha para devolução"
+                  className="w-full rounded-lg border border-slate-300 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+                />
+              </div>
+              <div className="sm:col-span-5">
+                <select
+                  value={unidadeFilter}
+                  onChange={(e) => setUnidadeFilter(e.target.value)}
+                  aria-label="Filtrar linhas por unidade"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+                >
+                  <option value="">Todas as unidades ({itens.length})</option>
+                  {unidadesOptions.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <span>
+                <strong className="text-slate-900 tabular-nums">{selectedIds.length}</strong>{" "}
+                {selectedIds.length === 1 ? "linha selecionada" : "linhas selecionadas"} para correção
+                {missingMotivoCount > 0 ? (
+                  <span className="ml-1.5 text-orange-700 font-medium">
+                    ({missingMotivoCount} pendente(s) de motivo)
+                  </span>
+                ) : null}
+              </span>
+              {selectedIds.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedMap({});
+                    setError(null);
+                  }}
+                  disabled={loading}
+                  className="font-semibold text-slate-600 hover:text-slate-900 hover:underline"
+                >
+                  Limpar seleção
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto px-5 py-3.5 space-y-3">
+            {filteredItens.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                Nenhuma linha encontrada com os filtros atuais.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {filteredItens.map((item) => {
+                  const isSelected = Boolean(selectedMap[item.id]);
+                  const motivoVal = motivosMap[item.id] ?? "";
+                  const hasValidMotivo = motivoVal.trim().length >= 3;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className={`rounded-xl border p-3 transition-colors ${
+                        isSelected
+                          ? "border-orange-300 bg-orange-50/40"
+                          : "border-slate-200 bg-white hover:border-slate-300"
+                      }`}
+                    >
+                      <label className="flex items-start gap-3 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleItem(item.id)}
+                          disabled={loading}
+                          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-orange-600 focus:ring-orange-600"
+                        />
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-800">
+                              {item.unidade.nome}
+                            </span>
+                            {item.codigoItem ? (
+                              <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono font-semibold text-blue-800">
+                                #{item.codigoItem}
+                              </span>
+                            ) : null}
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">
+                              {CUSTEIO_LABELS[item.custeio]}
+                            </span>
+                            <span className="text-slate-500">{item.alteracaoSolicitada}</span>
+                          </div>
+
+                          <p className="text-xs sm:text-sm font-semibold text-slate-900 leading-snug">
+                            {item.descricao}
+                          </p>
+
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[11px] text-slate-500 tabular-nums">
+                            <span>Vigente: {formatCurrencyBRL(item.valorVigente)}</span>
+                            <span>
+                              Proposto:{" "}
+                              <strong className="text-slate-800">
+                                {formatCurrencyBRL(item.valorProposto)}
+                              </strong>
+                            </span>
+                          </div>
+                        </div>
+                      </label>
+
+                      {isSelected ? (
+                        <div className="mt-2.5 pl-7 space-y-1">
+                          <label
+                            htmlFor={`motivo-item-${item.id}`}
+                            className="block text-[11px] font-semibold uppercase tracking-wide text-orange-900"
+                          >
+                            Motivo da devolução <span className="text-rose-600">*</span>
+                          </label>
+                          <textarea
+                            id={`motivo-item-${item.id}`}
+                            rows={2}
+                            value={motivoVal}
+                            onChange={(e) => {
+                              setError(null);
+                              setMotivosMap((prev) => ({
+                                ...prev,
+                                [item.id]: e.target.value,
+                              }));
+                            }}
+                            disabled={loading}
+                            placeholder="Descreva o que precisa ser ajustado nesta linha (mínimo 3 caracteres)..."
+                            className={`w-full rounded-lg border px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                              hasValidMotivo
+                                ? "border-orange-300 bg-white focus:border-orange-500 focus:ring-orange-500/20"
+                                : "border-rose-300 bg-white focus:border-rose-500 focus:ring-rose-500/20"
+                            }`}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="space-y-1 pt-1">
+              <label
+                htmlFor="devolver-motivo-geral"
+                className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
+              >
+                Observação Geral da Devolução{" "}
+                <span className="font-normal normal-case text-slate-400">(opcional)</span>
+              </label>
+              <textarea
+                id="devolver-motivo-geral"
+                rows={2}
+                value={motivoGeral}
+                onChange={(e) => setMotivoGeral(e.target.value)}
+                disabled={loading}
+                placeholder="Orientação geral adicional para o Setor de Revisão e Contratos..."
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-orange-500 focus:outline-none focus:ring-2 focus:ring-orange-500/20"
+              />
+            </div>
+
+            {error ? (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                {error}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 px-5 py-3.5">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={loading}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={loading || selectedIds.length === 0 || missingMotivoCount > 0}
+              className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {loading
+                ? "Devolvendo..."
+                : `Devolver ${selectedIds.length > 0 ? `(${selectedIds.length})` : ""} para o Setor`}
             </button>
           </div>
         </form>

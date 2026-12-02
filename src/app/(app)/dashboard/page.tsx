@@ -9,6 +9,7 @@ import { DashboardFilterBar } from "@/components/dashboard-gerencial/DashboardFi
 import { ExecutiveFinancialTable } from "@/components/dashboard-gerencial/ExecutiveFinancialTable";
 import { HeroKpiSection } from "@/components/dashboard-gerencial/HeroKpiSection";
 import { ParetoConcentrationCard } from "@/components/dashboard-gerencial/ParetoConcentrationCard";
+import { RevisaoSlaMonitorCard } from "@/components/dashboard-gerencial/RevisaoSlaMonitorCard";
 import {
   EMPTY_DASHBOARD_FILTERS,
   type DashboardGerencialFilters,
@@ -193,6 +194,12 @@ export default function DashboardGerencialPage() {
               filters.tipoContrato === "INDENIZATORIO" ? "" : "INDENIZATORIO",
           })
         }
+        onFilterNaoInformado={() =>
+          handleFilterChange({
+            statusContrato:
+              filters.statusContrato === "NAO_INFORMADO" ? "" : "NAO_INFORMADO",
+          })
+        }
       />
 
       {/* Row 2: Orçamento por Tipo de Unidade (7 cols) + Governança Contratual (5 cols) */}
@@ -245,7 +252,16 @@ export default function DashboardGerencialPage() {
         />
       </div>
 
-      {/* Row 4: Matriz Executiva Financeira (12 cols) */}
+      {/* Row 4: Monitoramento SEI / GTIC / GCG (12 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <RevisaoSlaMonitorCard
+          data={data?.monitoramentoSla ?? null}
+          loading={loading}
+          className="lg:col-span-12"
+        />
+      </div>
+
+      {/* Row 5: Matriz Executiva Financeira (12 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <ExecutiveFinancialTable
           matrizContratos={data?.matrizContratos ?? []}

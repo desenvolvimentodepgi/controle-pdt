@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { parseDateBR, parseSinalizacoes, roundCurrency } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { computeRevisaoSla } from "@/lib/sla-revisao";
 import { UpdateUnidadeSchema } from "@/types/domain";
 import {
   parseJsonBody,
@@ -31,7 +32,7 @@ export async function GET(
     );
   }
 
-  const [linhasRaw, historicos, revisoesRaw] = await Promise.all([
+  const [linhasRaw, historicos, revisoesRaw, fatosRelevantes] = await Promise.all([
     prisma.linhaPdt.findMany({
       where: { unidadeId: id, archivedAt: null },
     }),
@@ -76,6 +77,10 @@ export async function GET(
           },
         },
       },
+    }),
+    prisma.fatoRelevanteUnidade.findMany({
+      where: { unidadeId: id },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     }),
   ]);
 
@@ -163,11 +168,16 @@ export async function GET(
       dataChegada: rev.dataChegada,
       dataCriacao: rev.dataCriacao,
       dataEnvio: rev.dataEnvio,
+      prazoRespostaSei: rev.prazoRespostaSei,
+      dataEnvioCorrecao: rev.dataEnvioCorrecao,
+      dataRetornoCorrecao: rev.dataRetornoCorrecao,
+      dataEnvioGcg: rev.dataEnvioGcg,
       dataRetorno: rev.dataRetorno,
       observacaoGeral: rev.observacaoGeral,
       createdAt: rev.createdAt,
       updatedAt: rev.updatedAt,
       itens,
+      sla: computeRevisaoSla(rev),
       comparativo: {
         totalItens: itens.length,
         totalVigente: roundedVigente,
@@ -219,6 +229,7 @@ export async function GET(
       linhas,
       historicos,
       revisoes,
+      fatosRelevantes,
       auditLogs,
     },
     { status: 200 }

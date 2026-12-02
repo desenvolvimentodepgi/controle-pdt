@@ -5,6 +5,7 @@ import {
   buildRadarRevisoes,
   buildRadarVigenciasFromUnidades,
 } from "@/lib/radar-acao";
+import { buildMonitoramentoSla, computeRevisaoSla } from "@/lib/sla-revisao";
 import type { StatusRevisao } from "@/types/domain";
 import { requireActiveUser } from "../auth/_session";
 import {
@@ -46,6 +47,10 @@ export async function GET(request: Request) {
         dataChegada: true,
         dataCriacao: true,
         dataEnvio: true,
+        prazoRespostaSei: true,
+        dataEnvioCorrecao: true,
+        dataRetornoCorrecao: true,
+        dataEnvioGcg: true,
         dataRetorno: true,
         createdAt: true,
         itens: {
@@ -138,12 +143,17 @@ export async function GET(request: Request) {
       dataChegada: rev.dataChegada,
       dataCriacao: rev.dataCriacao,
       dataEnvio: rev.dataEnvio,
+      prazoRespostaSei: rev.prazoRespostaSei,
+      dataEnvioCorrecao: rev.dataEnvioCorrecao,
+      dataRetornoCorrecao: rev.dataRetornoCorrecao,
+      dataEnvioGcg: rev.dataEnvioGcg,
       dataRetorno: rev.dataRetorno,
       createdAt: rev.createdAt,
       totalItens: rev.itens.length,
       totalUnidades: distinctUnits.size,
       totalVigente: roundCurrency(totalVigente),
       totalProposto: roundCurrency(totalProposto),
+      sla: computeRevisaoSla(rev),
     };
   });
 
@@ -157,6 +167,7 @@ export async function GET(request: Request) {
 
   const radarVigencias = buildRadarVigenciasFromUnidades(unidadesAtivas);
   const radarRevisoes = buildRadarRevisoes(revisoesAtivas);
+  const monitoramentoSla = buildMonitoramentoSla(revisoesAtivas);
 
   return NextResponse.json(
     {
@@ -175,6 +186,7 @@ export async function GET(request: Request) {
       unidadesResumo,
       radarVigencias,
       radarRevisoes,
+      monitoramentoSla,
     },
     { status: 200 }
   );

@@ -1,12 +1,17 @@
 import { NextResponse } from "next/server";
-import { canEditOpenRevision } from "@/lib/permissions";
+import {
+  canEditOpenRevision,
+  canEditRevisionHeader,
+  isRevisaoSetor,
+} from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { computeRevisaoSla } from "@/lib/sla-revisao";
 import { UpdateRevisaoSchema } from "@/types/domain";
 import {
   compareItensRevisao,
   computeRevisaoTotais,
   ITEM_REVISAO_INCLUDE,
-  parseOptionalDateInput,
+  parseRevisaoDateUpdates,
   readJsonBody,
   recordAuditLog,
   requireAuthenticatedUser,
@@ -79,6 +84,19 @@ export async function GET(
             observacao: true,
           },
         },
+        fatosRelevantes: {
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: {
+            id: true,
+            unidadeId: true,
+            descricao: true,
+            userId: true,
+            userName: true,
+            userRole: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        },
       },
     }),
     prisma.auditLog.findMany({
@@ -91,10 +109,21 @@ export async function GET(
     a.nome.localeCompare(b.nome, "pt-BR")
   );
 
-  const itensEnriquecidos = [...revisao.itens]
+  const totalItensRevisao = revisao.itens.length;
+  const itensParaCorrecao = revisao.itens.filter((item) => item.precisaCorrecao);
+  const itensParaCorrecaoCount = itensParaCorrecao.length;
+
+  const itensVisiveis =
+    isRevisaoSetor(auth.user) &&
+    revisao.statusRevisao === "DEVOLVIDA_SETOR" &&
+    itensParaCorrecaoCount > 0
+      ? itensParaCorrecao
+      : revisao.itens;
+
+  const itensEnriquecidos = [...itensVisiveis]
     .sort(compareItensRevisao)
     .map((item) => serializeItemWithSinalizacoes(item));
-  const { totais } = computeRevisaoTotais(revisao.itens);
+  const { totais } = computeRevisaoTotais(itensVisiveis);
 
   const { itens: _itensOmitted, ...revisaoHeader } = revisao;
   void _itensOmitted;
@@ -105,6 +134,9 @@ export async function GET(
     unidadesDoContrato,
     totais,
     auditLogs,
+    sla: computeRevisaoSla(revisaoHeader),
+    totalItensRevisao,
+    itensParaCorrecaoCount,
   });
 }
 
@@ -132,6 +164,16 @@ export async function PATCH(
     );
   }
 
+  if (!canEditRevisionHeader(user, existing.statusRevisao)) {
+    return NextResponse.json(
+      {
+        error:
+          "Acesso restrito: apenas Analista Administrativo ou Diretor podem editar o cabeçalho da revisão.",
+      },
+      { status: 403 }
+    );
+  }
+
   const bodyResult = await readJsonBody(request);
   if (bodyResult.errorResponse) return bodyResult.errorResponse;
 
@@ -145,17 +187,9 @@ export async function PATCH(
   }
 
   const data = parsed.data;
-  const chegadaResult = parseOptionalDateInput(data.dataChegada, "Data de chegada");
-  if (chegadaResult.error) {
-    return NextResponse.json({ error: chegadaResult.error }, { status: 400 });
-  }
-  const envioResult = parseOptionalDateInput(data.dataEnvio, "Data de envio");
-  if (envioResult.error) {
-    return NextResponse.json({ error: envioResult.error }, { status: 400 });
-  }
-  const retornoResult = parseOptionalDateInput(data.dataRetorno, "Data de retorno");
-  if (retornoResult.error) {
-    return NextResponse.json({ error: retornoResult.error }, { status: 400 });
+  const dateParseResult = parseRevisaoDateUpdates(data);
+  if (dateParseResult.error) {
+    return NextResponse.json({ error: dateParseResult.error }, { status: 400 });
   }
 
   const updateData: {
@@ -167,8 +201,14 @@ export async function PATCH(
     observacaoGeral?: string | null;
     dataChegada?: Date | null;
     dataEnvio?: Date | null;
+    prazoRespostaSei?: Date | null;
+    dataEnvioCorrecao?: Date | null;
+    dataRetornoCorrecao?: Date | null;
+    dataEnvioGcg?: Date | null;
     dataRetorno?: Date | null;
-  } = {};
+  } = {
+    ...dateParseResult.updates,
+  };
 
   if (data.tituloReferencia !== undefined) updateData.tituloReferencia = data.tituloReferencia;
   if (data.processoSei !== undefined) updateData.processoSei = data.processoSei;
@@ -176,9 +216,6 @@ export async function PATCH(
   if (data.aditivoAlvo !== undefined) updateData.aditivoAlvo = data.aditivoAlvo;
   if (data.tipoCusteio !== undefined) updateData.tipoCusteio = data.tipoCusteio;
   if (data.observacaoGeral !== undefined) updateData.observacaoGeral = data.observacaoGeral;
-  if (chegadaResult.provided) updateData.dataChegada = chegadaResult.date ?? null;
-  if (envioResult.provided) updateData.dataEnvio = envioResult.date ?? null;
-  if (retornoResult.provided) updateData.dataRetorno = retornoResult.date ?? null;
 
   if (Object.keys(updateData).length === 0) {
     return NextResponse.json(

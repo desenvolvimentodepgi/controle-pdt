@@ -15,8 +15,12 @@ import {
   Wallet,
 } from "lucide-react";
 import { formatCurrencyBRL, formatDateBR } from "@/lib/format";
+import { canStartRevision } from "@/lib/permissions";
+import type { MonitoramentoSlaData, RevisaoSlaInfo } from "@/lib/sla-revisao";
+import { useSessionUser } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ActionRadarCard } from "@/components/dashboard-gerencial/ActionRadarCard";
+import { RevisaoSlaMonitorCard } from "@/components/dashboard-gerencial/RevisaoSlaMonitorCard";
 import type {
   RadarRevisoesData,
   RadarVigenciasData,
@@ -49,7 +53,12 @@ interface DashboardRevisaoRecente {
   tipoCusteio: string;
   statusRevisao: string;
   dataChegada?: string | null;
+  dataCriacao?: string | null;
   dataEnvio?: string | null;
+  prazoRespostaSei?: string | null;
+  dataEnvioCorrecao?: string | null;
+  dataRetornoCorrecao?: string | null;
+  dataEnvioGcg?: string | null;
   dataRetorno?: string | null;
   createdAt?: string;
   itensCount?: number;
@@ -57,6 +66,7 @@ interface DashboardRevisaoRecente {
   unidadesCount?: number;
   totalUnidades?: number;
   _count?: { itens?: number };
+  sla?: RevisaoSlaInfo;
 }
 
 interface DashboardResponse {
@@ -64,9 +74,12 @@ interface DashboardResponse {
   revisoesRecentes: DashboardRevisaoRecente[];
   radarVigencias: RadarVigenciasData | null;
   radarRevisoes: RadarRevisoesData | null;
+  monitoramentoSla: MonitoramentoSlaData | null;
 }
 
 export default function PainelInicialPage() {
+  const user = useSessionUser();
+  const canCreateRevision = canStartRevision(user);
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +120,7 @@ export default function PainelInicialPage() {
           : [],
         radarVigencias: payload.radarVigencias ?? null,
         radarRevisoes: payload.radarRevisoes ?? null,
+        monitoramentoSla: payload.monitoramentoSla ?? null,
       });
     } catch (err) {
       setError(
@@ -151,13 +165,15 @@ export default function PainelInicialPage() {
             <span>Abrir Módulo Plano de Trabalho</span>
           </Link>
 
-          <Link
-            href="/revisoes/nova"
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-3.5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-800 transition-colors"
-          >
-            <FilePlus2 className="h-4 w-4" />
-            <span>Nova Revisão</span>
-          </Link>
+          {canCreateRevision ? (
+            <Link
+              href="/revisoes/nova"
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-3.5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-800 transition-colors"
+            >
+              <FilePlus2 className="h-4 w-4" />
+              <span>Nova Revisão</span>
+            </Link>
+          ) : null}
         </div>
       </div>
 
@@ -360,17 +376,21 @@ export default function PainelInicialPage() {
                     Nenhuma revisão registrada ainda
                   </p>
                   <p className="text-xs text-slate-500">
-                    Inicie uma nova revisão de PDT ou consulte as unidades no Plano de Trabalho.
+                    {canCreateRevision
+                      ? "Inicie uma nova revisão de PDT ou consulte as unidades no Plano de Trabalho."
+                      : "Consulte as unidades no Plano de Trabalho ou acompanhe as revisões liberadas para o setor."}
                   </p>
                 </div>
                 <div className="flex flex-wrap justify-center gap-2 pt-1">
-                  <Link
-                    href="/revisoes/nova"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
-                  >
-                    <FilePlus2 className="h-3.5 w-3.5" />
-                    Nova Revisão
-                  </Link>
+                  {canCreateRevision ? (
+                    <Link
+                      href="/revisoes/nova"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                    >
+                      <FilePlus2 className="h-3.5 w-3.5" />
+                      Nova Revisão
+                    </Link>
+                  ) : null}
                   <Link
                     href="/unidades"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
@@ -415,6 +435,13 @@ export default function PainelInicialPage() {
                             kind="tipoCusteioRevisao"
                             value={rev.tipoCusteio}
                           />
+                          {rev.sla?.envioSei ? (
+                            <StatusBadge
+                              kind="statusEnvioSei"
+                              value={rev.sla.envioSei.status}
+                              pendenteEmAtraso={rev.sla.envioSei.pendenteEmAtraso}
+                            />
+                          ) : null}
                         </div>
 
                         <div className="text-[11px] text-slate-500 tabular-nums">
@@ -427,13 +454,35 @@ export default function PainelInicialPage() {
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500">
-                        <span>Chegada: {formatDateBR(rev.dataChegada)}</span>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500 tabular-nums">
+                        <span>
+                          Recebimento (SEI): {formatDateBR(rev.dataChegada)}
+                        </span>
+                        <span>
+                          Prazo (SEI): {formatDateBR(rev.prazoRespostaSei)}
+                        </span>
                         {rev.dataEnvio ? (
-                          <span>Envio: {formatDateBR(rev.dataEnvio)}</span>
+                          <span>Retorno GTIC: {formatDateBR(rev.dataEnvio)}</span>
+                        ) : null}
+                        {rev.dataEnvioCorrecao ? (
+                          <span>
+                            Envio para Correção:{" "}
+                            {formatDateBR(rev.dataEnvioCorrecao)}
+                          </span>
+                        ) : null}
+                        {rev.dataRetornoCorrecao ? (
+                          <span>
+                            Retorno da Correção:{" "}
+                            {formatDateBR(rev.dataRetornoCorrecao)}
+                          </span>
+                        ) : null}
+                        {rev.dataEnvioGcg ? (
+                          <span>Envio GCG: {formatDateBR(rev.dataEnvioGcg)}</span>
                         ) : null}
                         {rev.dataRetorno ? (
-                          <span>Retorno: {formatDateBR(rev.dataRetorno)}</span>
+                          <span>
+                            Retorno Contrato: {formatDateBR(rev.dataRetorno)}
+                          </span>
                         ) : null}
                       </div>
                     </Link>
@@ -452,6 +501,13 @@ export default function PainelInicialPage() {
           className="lg:col-span-6"
         />
       </div>
+
+      {/* Monitoramento SEI / GTIC / GCG */}
+      <RevisaoSlaMonitorCard
+        data={data?.monitoramentoSla ?? null}
+        loading={loading}
+        compact
+      />
     </div>
   );
 }

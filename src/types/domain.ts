@@ -66,6 +66,7 @@ export const ENTITY_TYPES = [
   "LINHA_PDT",
   "REVISAO_PDT",
   "ITEM_REVISAO_PDT",
+  "FATO_RELEVANTE_UNIDADE",
   "USER",
   "BACKUP",
 ] as const;
@@ -78,6 +79,7 @@ export const AUDIT_ACTIONS = [
   "ARCHIVE",
   "RESTORE",
   "SUBMIT_REVISION",
+  "SEND_TO_GCG",
   "REGISTER_RETURN",
   "CONCLUDE_REVISION",
   "POST_LOCK_CORRECTION",
@@ -86,6 +88,15 @@ export const AUDIT_ACTIONS = [
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 export const AuditActionSchema = z.enum(AUDIT_ACTIONS);
+
+export const STATUS_ENVIO_SEI = [
+  "PENDENTE",
+  "ENVIADO_NO_PRAZO",
+  "ENVIADO_EM_ATRASO",
+  "ENVIADO_SEM_PRAZO",
+] as const;
+export type StatusEnvioSei = (typeof STATUS_ENVIO_SEI)[number];
+export const StatusEnvioSeiSchema = z.enum(STATUS_ENVIO_SEI);
 
 export const UNIDADE_CATEGORIAS = [
   "HOSPITAL",
@@ -181,6 +192,13 @@ export function hasExclusaoAlteracao(alteracoes: string[]): boolean {
   });
 }
 
+/** Returns true when at least one requested alteration is "Alterar nomenclatura". */
+export function hasAlterarNomenclatura(alteracoes: string[]): boolean {
+  return parseAlteracoesSolicitadas(alteracoes).some(
+    (item) => item.toLowerCase() === "alterar nomenclatura"
+  );
+}
+
 export const LINHA_CONTRACT_FIELDS = [
   "statusContratoAtual",
   "tipoContratoAtual",
@@ -251,6 +269,13 @@ export const CreateLinhaPdtSchema = z.object({
   ativa: z.boolean().optional().default(true),
 });
 
+export const CreateManualLinhaPdtSchema = CreateLinhaPdtSchema.extend({
+  motivoInclusao: z
+    .string()
+    .trim()
+    .min(5, "Informe o motivo de inclusão com pelo menos 5 caracteres"),
+});
+
 export const UpdateLinhaPdtSchema = CreateLinhaPdtSchema.omit({ unidadeId: true }).partial();
 
 export const UpdateLinhaContractFieldsSchema = z.object({
@@ -269,6 +294,10 @@ export const CreateRevisaoSchema = z.object({
   tipoCusteio: TipoCusteioRevisaoSchema.nullable().optional(),
   dataChegada: z.union([z.string(), z.date()]).nullable().optional(),
   dataEnvio: z.union([z.string(), z.date()]).nullable().optional(),
+  prazoRespostaSei: z.union([z.string(), z.date()]).nullable().optional(),
+  dataEnvioCorrecao: z.union([z.string(), z.date()]).nullable().optional(),
+  dataRetornoCorrecao: z.union([z.string(), z.date()]).nullable().optional(),
+  dataEnvioGcg: z.union([z.string(), z.date()]).nullable().optional(),
   observacaoGeral: z.string().trim().nullable().optional(),
 });
 
@@ -285,6 +314,7 @@ const BaseItemRevisaoSchema = z.object({
   area: z.string().trim().min(1).default("DEPGI"),
   custeio: CusteioSchema,
   descricao: z.string().trim().min(2, "Descrição obrigatória"),
+  novaNomenclatura: z.string().trim().nullable().optional(),
   quantidade: z.number().positive("Quantidade deve ser maior que zero").nullable().optional(),
   valorUnitario: z.number().min(0, "Valor unitário não pode ser negativo").nullable().optional(),
   valorVigente: z.number().min(0).nullable().optional(),
@@ -338,3 +368,27 @@ export const RegisterItemReturnSchema = z.object({
 export const PostLockActionSchema = z.object({
   motivo: z.string().trim().min(5, "Informe o motivo com pelo menos 5 caracteres"),
 });
+
+export const DevolverItemSchema = z.object({
+  itemId: z.string().trim().min(1, "Item obrigatório"),
+  motivo: z
+    .string()
+    .trim()
+    .min(3, "Informe o motivo da devolução para o item com pelo menos 3 caracteres"),
+});
+
+export const DevolverSetorSchema = z.object({
+  itensDevolucao: z
+    .array(DevolverItemSchema)
+    .min(1, "Selecione ao menos um item para devolução ao setor"),
+  motivoGeral: z.string().trim().nullable().optional(),
+});
+
+export const CreateFatoRelevanteSchema = z.object({
+  descricao: z
+    .string()
+    .trim()
+    .min(3, "A descrição do fato relevante deve ter pelo menos 3 caracteres"),
+});
+
+export const UpdateFatoRelevanteSchema = CreateFatoRelevanteSchema;

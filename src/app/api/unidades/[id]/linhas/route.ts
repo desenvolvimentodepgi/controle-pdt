@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { roundCurrency } from "@/lib/format";
 import { canCreateEditLinhaFull } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { CreateLinhaPdtSchema } from "@/types/domain";
+import { CreateManualLinhaPdtSchema } from "@/types/domain";
 import { parseJsonBody, requireActiveUser } from "../../../auth/_session";
 
 export async function POST(
@@ -47,7 +47,7 @@ export async function POST(
     );
   }
 
-  const parsed = CreateLinhaPdtSchema.safeParse({
+  const parsed = CreateManualLinhaPdtSchema.safeParse({
     ...(body as Record<string, unknown>),
     unidadeId: id,
   });
@@ -87,6 +87,7 @@ export async function POST(
         entityId: linha.id,
         unidadeId: id,
         action: "CREATE",
+        motivo: parsed.data.motivoInclusao,
         afterJson: JSON.stringify(linha),
         userId: auth.user.id,
         userName: auth.user.name,

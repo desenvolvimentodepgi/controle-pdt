@@ -10,6 +10,7 @@ import {
   FileSpreadsheet,
   History,
   Layers,
+  MessageSquarePlus,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
@@ -20,8 +21,9 @@ import {
   LinhaFormModal,
   type LinhaFormMode,
 } from "@/components/unidade/LinhaFormModal";
+import { LinhaObservacaoModal } from "@/components/unidade/LinhaObservacaoModal";
 import { UnitAuditSection } from "@/components/unidade/UnitAuditSection";
-import { UnitEditModal } from "@/components/unidade/UnitEditModal";
+import { UnitFatosRelevantesSection } from "@/components/unidade/UnitFatosRelevantesSection";
 import { UnitHeader } from "@/components/unidade/UnitHeader";
 import { UnitHistorySection } from "@/components/unidade/UnitHistorySection";
 import { UnitLinesSection } from "@/components/unidade/UnitLinesSection";
@@ -42,13 +44,9 @@ export default function UnidadeDetailPage() {
   const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Modais de Unidade
-  const [editUnitOpen, setEditUnitOpen] = useState(false);
-  const [unitArchiveModalOpen, setUnitArchiveModalOpen] = useState(false);
-  const [unitArchiveLoading, setUnitArchiveLoading] = useState(false);
-  const [unitArchiveError, setUnitArchiveError] = useState<string | null>(null);
+  // Modais de Fatos Relevantes e Linha
+  const [newFatoModalOpen, setNewFatoModalOpen] = useState(false);
 
-  // Modais de Linha
   const [linhaModal, setLinhaModal] = useState<{
     open: boolean;
     mode: LinhaFormMode;
@@ -58,6 +56,9 @@ export default function UnidadeDetailPage() {
     mode: "create",
     linha: null,
   });
+
+  const [observacaoLinhaTarget, setObservacaoLinhaTarget] =
+    useState<LinhaPdtRecord | null>(null);
 
   const [archiveLinhaTarget, setArchiveLinhaTarget] =
     useState<LinhaPdtRecord | null>(null);
@@ -110,6 +111,9 @@ export default function UnidadeDetailPage() {
             ? payload.historicos
             : [],
           revisoes: Array.isArray(payload.revisoes) ? payload.revisoes : [],
+          fatosRelevantes: Array.isArray(payload.fatosRelevantes)
+            ? payload.fatosRelevantes
+            : [],
           auditLogs: Array.isArray(payload.auditLogs) ? payload.auditLogs : [],
         });
       } catch (err) {
@@ -129,44 +133,6 @@ export default function UnidadeDetailPage() {
   useEffect(() => {
     void loadUnitDetails();
   }, [loadUnitDetails]);
-
-  async function handleConfirmUnitArchiveToggle() {
-    if (!data || unitArchiveLoading) return;
-    setUnitArchiveLoading(true);
-    setUnitArchiveError(null);
-
-    const isCurrentlyActive = data.unidade.ativa;
-    try {
-      const response = await fetch(`/api/unidades/${data.unidade.id}`, {
-        method: isCurrentlyActive ? "DELETE" : "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: isCurrentlyActive
-          ? JSON.stringify({})
-          : JSON.stringify({ ativa: true }),
-      });
-
-      const payload = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-
-      if (!response.ok) {
-        setUnitArchiveError(
-          payload.error ||
-            (isCurrentlyActive
-              ? "Não foi possível arquivar a unidade."
-              : "Não foi possível reativar a unidade.")
-        );
-        return;
-      }
-
-      setUnitArchiveModalOpen(false);
-      await loadUnitDetails({ silent: true });
-    } catch {
-      setUnitArchiveError("Erro de conexão ao atualizar o status da unidade.");
-    } finally {
-      setUnitArchiveLoading(false);
-    }
-  }
 
   async function handleConfirmArchiveLinha() {
     if (!archiveLinhaTarget || archiveLinhaLoading) return;
@@ -283,7 +249,9 @@ export default function UnidadeDetailPage() {
 
   if (!data) return null;
 
-  const { unidade, linhas, historicos, revisoes, auditLogs } = data;
+  const { unidade, linhas, historicos, revisoes, fatosRelevantes, auditLogs } =
+    data;
+  const unidadeAtiva = unidade.ativa && unidade.archivedAt === null;
 
   return (
     <div className="space-y-6">
@@ -308,11 +276,8 @@ export default function UnidadeDetailPage() {
       <UnitHeader
         unidade={unidade}
         user={user}
-        onEditUnit={() => setEditUnitOpen(true)}
-        onToggleArchiveUnit={() => {
-          setUnitArchiveError(null);
-          setUnitArchiveModalOpen(true);
-        }}
+        fatosRelevantesCount={fatosRelevantes.length}
+        onOpenFatoRelevanteModal={() => setNewFatoModalOpen(true)}
       />
 
       {/* Navegação rápida entre os blocos */}
@@ -334,6 +299,13 @@ export default function UnidadeDetailPage() {
           >
             <FileSpreadsheet className="h-3.5 w-3.5 text-blue-700" />
             <span>Revisões ({revisoes.length})</span>
+          </a>
+          <a
+            href="#fatos-relevantes"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900"
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5 text-blue-700" />
+            <span>Fatos Relevantes ({fatosRelevantes.length})</span>
           </a>
           <a
             href="#historico"
@@ -362,7 +334,7 @@ export default function UnidadeDetailPage() {
       {/* Bloco 1: Serviços / Linhas Atuais */}
       <UnitLinesSection
         linhas={linhas}
-        unidadeAtiva={unidade.ativa && unidade.archivedAt === null}
+        unidadeAtiva={unidadeAtiva}
         user={user}
         onCreateLinha={() =>
           setLinhaModal({ open: true, mode: "create", linha: null })
@@ -373,6 +345,7 @@ export default function UnidadeDetailPage() {
         onEditLinhaContract={(linha) =>
           setLinhaModal({ open: true, mode: "edit_contract", linha })
         }
+        onEditObservacao={(linha) => setObservacaoLinhaTarget(linha)}
         onArchiveLinha={(linha) => {
           setArchiveLinhaError(null);
           setArchiveLinhaTarget(linha);
@@ -384,53 +357,26 @@ export default function UnidadeDetailPage() {
         revisoes={revisoes}
         unidadeId={unidade.id}
         contratoGestao={unidade.contratoGestao}
+        user={user}
       />
 
-      {/* Bloco 3: Histórico de Versões */}
+      {/* Bloco 3: Fatos Relevantes da Unidade */}
+      <UnitFatosRelevantesSection
+        unidadeId={unidade.id}
+        unidadeAtiva={unidadeAtiva}
+        fatosRelevantes={fatosRelevantes}
+        user={user}
+        createModalOpen={newFatoModalOpen}
+        onOpenCreateModal={() => setNewFatoModalOpen(true)}
+        onCloseCreateModal={() => setNewFatoModalOpen(false)}
+        onChanged={() => loadUnitDetails({ silent: true })}
+      />
+
+      {/* Bloco 4: Histórico de Versões */}
       <UnitHistorySection historicos={historicos} />
 
-      {/* Bloco 4: Log de Auditoria */}
+      {/* Bloco 5: Log de Auditoria */}
       <UnitAuditSection auditLogs={auditLogs} />
-
-      {/* Modal Editar Unidade */}
-      <UnitEditModal
-        open={editUnitOpen}
-        unidade={unidade}
-        onClose={() => setEditUnitOpen(false)}
-        onSaved={() => loadUnitDetails({ silent: true })}
-      />
-
-      {/* Modal Arquivar / Reativar Unidade */}
-      <ConfirmModal
-        open={unitArchiveModalOpen}
-        title={unidade.ativa ? "Arquivar Unidade" : "Reativar Unidade"}
-        variant={unidade.ativa ? "danger" : "primary"}
-        confirmLabel={
-          unidade.ativa ? "Arquivar Unidade" : "Reativar Unidade"
-        }
-        description={
-          unidade.ativa ? (
-            <span>
-              Deseja realmente arquivar a unidade{" "}
-              <strong className="text-slate-900">{unidade.nome}</strong>? Ela
-              ficará marcada como inativa e deixará de aparecer nas listagens
-              padrão até ser reativada.
-            </span>
-          ) : (
-            <span>
-              Deseja reativar a unidade{" "}
-              <strong className="text-slate-900">{unidade.nome}</strong> para
-              que volte a operar normalmente no Plano de Trabalho?
-            </span>
-          )
-        }
-        loading={unitArchiveLoading}
-        error={unitArchiveError}
-        onCancel={() => {
-          if (!unitArchiveLoading) setUnitArchiveModalOpen(false);
-        }}
-        onConfirm={handleConfirmUnitArchiveToggle}
-      />
 
       {/* Modal Criar / Editar Linha do PDT / Atualizar Contratação */}
       <LinhaFormModal
@@ -439,6 +385,14 @@ export default function UnidadeDetailPage() {
         unidadeId={unidade.id}
         linha={linhaModal.linha}
         onClose={() => setLinhaModal((prev) => ({ ...prev, open: false }))}
+        onSaved={() => loadUnitDetails({ silent: true })}
+      />
+
+      {/* Modal Rápido de Observação da Linha */}
+      <LinhaObservacaoModal
+        open={observacaoLinhaTarget !== null}
+        linha={observacaoLinhaTarget}
+        onClose={() => setObservacaoLinhaTarget(null)}
         onSaved={() => loadUnitDetails({ silent: true })}
       />
 

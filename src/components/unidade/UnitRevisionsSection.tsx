@@ -17,9 +17,11 @@ import {
   formatQuantityBR,
   roundCurrency,
 } from "@/lib/format";
+import { canStartRevision } from "@/lib/permissions";
 import {
   hasExclusaoAlteracao,
   parseAlteracoesSolicitadas,
+  type SessionUser,
 } from "@/types/domain";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
@@ -32,6 +34,7 @@ export interface UnitRevisionsSectionProps {
   revisoes: UnidadeRevisaoRecord[];
   unidadeId: string;
   contratoGestao: string;
+  user: SessionUser | null;
 }
 
 function getEffectiveApprovedValue(
@@ -90,7 +93,9 @@ export function UnitRevisionsSection({
   revisoes,
   unidadeId,
   contratoGestao,
+  user,
 }: UnitRevisionsSectionProps) {
+  const allowStartRevision = canStartRevision(user);
   const [showPreviousRevisions, setShowPreviousRevisions] = useState(false);
   const [expandedRevIds, setExpandedRevIds] = useState<Record<string, boolean>>(
     () => (revisoes.length > 0 ? { [revisoes[0].id]: true } : {})
@@ -196,17 +201,20 @@ export function UnitRevisionsSection({
               Nenhuma revisão registrada para esta unidade
             </p>
             <p className="text-xs text-slate-500">
-              Inicie uma solicitação de revisão para comparar propostas de
-              reajuste, inclusão ou alteração de serviços.
+              {allowStartRevision
+                ? "Inicie uma solicitação de revisão para comparar propostas de reajuste, inclusão ou alteração de serviços."
+                : "As revisões iniciadas para esta unidade aparecerão aqui para acompanhamento."}
             </p>
           </div>
-          <Link
-            href={newRevisionHref}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-          >
-            <FilePlus2 className="h-3.5 w-3.5" />
-            <span>Iniciar Revisão</span>
-          </Link>
+          {allowStartRevision ? (
+            <Link
+              href={newRevisionHref}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+            >
+              <FilePlus2 className="h-3.5 w-3.5" />
+              <span>Iniciar Revisão</span>
+            </Link>
+          ) : null}
         </div>
       ) : (
         <div className="divide-y divide-slate-200">
@@ -264,19 +272,47 @@ export function UnitRevisionsSection({
                           </strong>
                         </span>
                         <span className="tabular-nums">
-                          Chegada:{" "}
+                          Recebimento (SEI):{" "}
                           <strong className="text-slate-800">
                             {formatDateBR(rev.dataChegada)}
                           </strong>
                         </span>
                         <span className="tabular-nums">
-                          Envio:{" "}
+                          Prazo (SEI):{" "}
+                          <strong className="text-slate-800">
+                            {formatDateBR(rev.prazoRespostaSei)}
+                          </strong>
+                        </span>
+                        <span className="tabular-nums">
+                          Retorno GTIC:{" "}
                           <strong className="text-slate-800">
                             {formatDateBR(rev.dataEnvio)}
                           </strong>
                         </span>
+                        {rev.dataEnvioCorrecao ? (
+                          <span className="tabular-nums">
+                            Envio para Correção:{" "}
+                            <strong className="text-slate-800">
+                              {formatDateBR(rev.dataEnvioCorrecao)}
+                            </strong>
+                          </span>
+                        ) : null}
+                        {rev.dataRetornoCorrecao ? (
+                          <span className="tabular-nums">
+                            Retorno da Correção:{" "}
+                            <strong className="text-slate-800">
+                              {formatDateBR(rev.dataRetornoCorrecao)}
+                            </strong>
+                          </span>
+                        ) : null}
                         <span className="tabular-nums">
-                          Retorno:{" "}
+                          Envio GCG:{" "}
+                          <strong className="text-slate-800">
+                            {formatDateBR(rev.dataEnvioGcg)}
+                          </strong>
+                        </span>
+                        <span className="tabular-nums">
+                          Retorno Contrato:{" "}
                           <strong className="text-slate-800">
                             {formatDateBR(rev.dataRetorno)}
                           </strong>
@@ -496,6 +532,12 @@ export function UnitRevisionsSection({
                                         <div className="font-medium text-slate-900 leading-snug">
                                           {item.descricao}
                                         </div>
+                                        {item.novaNomenclatura?.trim() ? (
+                                          <div className="mt-1 rounded border border-blue-200 bg-blue-50/60 px-2 py-0.5 text-[11px] text-blue-950">
+                                            <span className="font-semibold">Nova nomenclatura: </span>
+                                            <span>{item.novaNomenclatura.trim()}</span>
+                                          </div>
+                                        ) : null}
                                       </td>
 
                                       <td className="px-3 py-3">
@@ -686,6 +728,12 @@ export function UnitRevisionsSection({
                                   <h4 className="text-sm font-semibold text-slate-900 leading-snug">
                                     {item.descricao}
                                   </h4>
+                                  {item.novaNomenclatura?.trim() ? (
+                                    <div className="rounded border border-blue-200 bg-blue-50/60 px-2 py-1 text-xs text-blue-950">
+                                      <span className="font-semibold">Nova nomenclatura: </span>
+                                      <span>{item.novaNomenclatura.trim()}</span>
+                                    </div>
+                                  ) : null}
 
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     {display.alteracoes.map((alt) => (

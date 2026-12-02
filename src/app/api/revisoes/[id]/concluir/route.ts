@@ -215,7 +215,7 @@ export async function POST(
               valorAtual: novoValor,
               quantidade: item.quantidade ?? linha.quantidade,
               valorUnitario: item.valorUnitario ?? linha.valorUnitario,
-              descricao: item.descricao,
+              descricao: item.novaNomenclatura?.trim() || item.descricao,
               custeio: item.custeio,
               codigoLinha: item.codigoItem ?? linha.codigoLinha,
               area: item.area || linha.area,

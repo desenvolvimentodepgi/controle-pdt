@@ -3,6 +3,7 @@ import { roundCurrency } from "@/lib/format";
 import { canEditOpenRevision, canRegisterReturn } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
+  hasAlterarNomenclatura,
   parseAlteracoesSolicitadas,
   RegisterItemReturnSchema,
   ResultadoRetornoSchema,
@@ -208,11 +209,19 @@ export async function PATCH(
       : existing.justificativaTecnica;
   const nextMemoria =
     data.memoriaCalculo !== undefined ? data.memoriaCalculo : existing.memoriaCalculo;
+  const rawNovaNomenclatura =
+    data.novaNomenclatura !== undefined
+      ? data.novaNomenclatura
+      : existing.novaNomenclatura;
+  const nextNovaNomenclatura = hasAlterarNomenclatura(alteracoes)
+    ? rawNovaNomenclatura?.trim() || null
+    : null;
 
   const validationError = validateConditionalItemRequirements({
     alteracoes,
     justificativaTecnica: nextJustificativa,
     memoriaCalculo: nextMemoria,
+    novaNomenclatura: nextNovaNomenclatura,
     origemItem: nextOrigemItem,
     quantidade: nextQuantidade,
     valorUnitario: nextValorUnitario,
@@ -239,6 +248,7 @@ export async function PATCH(
     area?: string;
     custeio?: string;
     descricao?: string;
+    novaNomenclatura?: string | null;
     quantidade?: number | null;
     valorUnitario?: number | null;
     valorVigente?: number | null;
@@ -258,14 +268,16 @@ export async function PATCH(
     valorUnitario: nextValorUnitario,
     valorProposto: nextValorProposto,
     diferencaSolicitada: nextDiferenca,
+    novaNomenclatura: nextNovaNomenclatura,
   };
 
   if (data.unidadeId !== undefined) updatePayload.unidadeId = data.unidadeId;
   if (data.origemItem !== undefined) updatePayload.origemItem = data.origemItem;
   if (data.codigoItem !== undefined) updatePayload.codigoItem = data.codigoItem;
   if (data.area !== undefined) updatePayload.area = data.area;
-  if (data.custeio !== undefined) updatePayload.custeio = data.custeio;
-  if (data.descricao !== undefined) updatePayload.descricao = data.descricao;
+  // Custeio e Descrição são imutáveis ao editar um item da revisão.
+  updatePayload.custeio = existing.custeio;
+  updatePayload.descricao = existing.descricao;
   if (hasAlteracaoInput) {
     updatePayload.alteracaoSolicitada = nextAlteracaoSolicitada;
   }

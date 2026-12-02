@@ -12,6 +12,7 @@ import type {
 } from "@/types/domain";
 import {
   formatAlteracoesSolicitadas,
+  hasAlterarNomenclatura,
   hasExclusaoAlteracao,
   parseAlteracoesSolicitadas,
   requiresJustificativaTecnica,
@@ -162,6 +163,42 @@ export function parseOptionalDateInput(
     };
   }
   return { provided: true, date: parsed };
+}
+
+const REVISAO_DATE_FIELDS = [
+  ["dataChegada", "Data de chegada"],
+  ["dataEnvio", "Data de envio"],
+  ["prazoRespostaSei", "Prazo de resposta SEI"],
+  ["dataEnvioCorrecao", "Data de envio para correção"],
+  ["dataRetornoCorrecao", "Data de retorno da correção"],
+  ["dataEnvioGcg", "Data de envio para GCG"],
+  ["dataRetorno", "Data de retorno"],
+] as const;
+
+export type RevisaoDateFieldKey = (typeof REVISAO_DATE_FIELDS)[number][0];
+
+/**
+ * Parses and validates all supported optional header date fields for RevisaoPdt.
+ */
+export function parseRevisaoDateUpdates(
+  input: Partial<Record<RevisaoDateFieldKey, string | Date | null | undefined>>
+):
+  | {
+      updates: Partial<Record<RevisaoDateFieldKey, Date | null>>;
+      error?: never;
+    }
+  | { updates?: never; error: string } {
+  const updates: Partial<Record<RevisaoDateFieldKey, Date | null>> = {};
+  for (const [fieldKey, label] of REVISAO_DATE_FIELDS) {
+    const result = parseOptionalDateInput(input[fieldKey], label);
+    if (result.error) {
+      return { error: result.error };
+    }
+    if (result.provided) {
+      updates[fieldKey] = result.date ?? null;
+    }
+  }
+  return { updates };
 }
 
 /**
@@ -509,6 +546,7 @@ export function validateConditionalItemRequirements(params: {
   alteracoes: string[];
   justificativaTecnica?: string | null;
   memoriaCalculo?: string | null;
+  novaNomenclatura?: string | null;
   origemItem: string;
   quantidade?: number | null;
   valorUnitario?: number | null;
@@ -517,10 +555,18 @@ export function validateConditionalItemRequirements(params: {
     alteracoes,
     justificativaTecnica,
     memoriaCalculo,
+    novaNomenclatura,
     origemItem,
     quantidade,
     valorUnitario,
   } = params;
+
+  if (hasAlterarNomenclatura(alteracoes)) {
+    const trimmedNom = novaNomenclatura?.trim() ?? "";
+    if (trimmedNom.length < 2) {
+      return "Informe a nova nomenclatura (mínimo 2 caracteres) ao selecionar Alterar nomenclatura.";
+    }
+  }
 
   if (requiresJustificativaTecnica(alteracoes) && !justificativaTecnica?.trim()) {
     return "Justificativa técnica é obrigatória para: Reajustar valor, Incluir, Reduzir escopo ou Excluir.";

@@ -29,9 +29,28 @@ export async function GET(request: Request) {
       },
       linhas: {
         where: { archivedAt: null, ativa: true },
+        orderBy: [{ codigoLinha: "asc" }, { descricao: "asc" }],
         select: {
+          id: true,
+          codigoLinha: true,
+          area: true,
+          descricao: true,
           custeio: true,
           valorAtual: true,
+          observacao: true,
+        },
+      },
+      fatosRelevantes: {
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          unidadeId: true,
+          descricao: true,
+          userId: true,
+          userName: true,
+          userRole: true,
+          createdAt: true,
+          updatedAt: true,
         },
       },
     },
@@ -57,6 +76,15 @@ export async function GET(request: Request) {
         totalLinhasRegular: number;
         totalLinhasInvestimento: number;
         valorTotalVigente: number;
+        fatosRelevantes: typeof unidades[number]["fatosRelevantes"];
+        linhasComObservacao: Array<{
+          id: string;
+          codigoLinha: string | null;
+          area: string | null;
+          descricao: string;
+          custeio: string;
+          observacao: string;
+        }>;
       }>;
     }
   >();
@@ -78,6 +106,14 @@ export async function GET(request: Request) {
     let totalLinhasRegular = 0;
     let totalLinhasInvestimento = 0;
     let valorUnidade = 0;
+    const linhasComObservacao: Array<{
+      id: string;
+      codigoLinha: string | null;
+      area: string | null;
+      descricao: string;
+      custeio: string;
+      observacao: string;
+    }> = [];
 
     for (const linha of unidade.linhas) {
       valorUnidade += linha.valorAtual;
@@ -85,6 +121,17 @@ export async function GET(request: Request) {
         totalLinhasInvestimento += 1;
       } else {
         totalLinhasRegular += 1;
+      }
+      const obsTrimmed = linha.observacao?.trim();
+      if (obsTrimmed) {
+        linhasComObservacao.push({
+          id: linha.id,
+          codigoLinha: linha.codigoLinha,
+          area: linha.area,
+          descricao: linha.descricao,
+          custeio: linha.custeio,
+          observacao: obsTrimmed,
+        });
       }
     }
 
@@ -110,6 +157,8 @@ export async function GET(request: Request) {
       totalLinhasRegular,
       totalLinhasInvestimento,
       valorTotalVigente: valorUnidadeRounded,
+      fatosRelevantes: unidade.fatosRelevantes,
+      linhasComObservacao,
     });
   }
 
