@@ -206,14 +206,14 @@ export function parseSinalizacoes(raw: string | string[] | null | undefined): Si
 }
 
 export const ROLE_LABELS: Record<Role, string> = {
-  ANALISTA: "Analista Administrativo",
-  REVISAO_CONTRATOS: "Setor de Revisão e Contratos",
   DIRETOR: "Diretor",
+  ANALISTA: "Analista",
+  REVISOR: "Revisor",
 };
 
 export const ROLE_COLORS: Record<Role, string> = {
   ANALISTA: "bg-indigo-50 text-indigo-700 border-indigo-200",
-  REVISAO_CONTRATOS: "bg-sky-50 text-sky-700 border-sky-200",
+  REVISOR: "bg-sky-50 text-sky-700 border-sky-200",
   DIRETOR: "bg-slate-100 text-slate-800 border-slate-300",
 };
 

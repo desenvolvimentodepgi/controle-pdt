@@ -49,7 +49,7 @@ export async function POST(
 
   if (!canSendToGcg(user, existing.statusRevisao, existing.dataEnvioGcg)) {
     return NextResponse.json(
-      { error: "Apenas o Analista Administrativo ou Diretor podem registrar o envio para a GCG." },
+      { error: "Apenas o Analista ou Diretor podem registrar o envio para a GCG." },
       { status: 403 }
     );
   }

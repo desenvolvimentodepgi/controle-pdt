@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { hashPassword } from "@/lib/auth";
 import { canManageUsers } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { UpdateUserSchema } from "@/types/domain";
@@ -10,7 +9,9 @@ const USER_PUBLIC_SELECT = {
   name: true,
   email: true,
   role: true,
+  cargo: true,
   active: true,
+  mustChangePassword: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -24,7 +25,7 @@ export async function PATCH(
 
   if (!canManageUsers(auth.user)) {
     return NextResponse.json(
-      { error: "Acesso restrito ao Analista Administrativo." },
+      { error: "Acesso restrito ao Analista." },
       { status: 403 }
     );
   }
@@ -83,17 +84,15 @@ export async function PATCH(
     name?: string;
     email?: string;
     role?: string;
+    cargo?: string | null;
     active?: boolean;
-    passwordHash?: string;
   } = {};
 
   if (parsed.data.name !== undefined) updateData.name = parsed.data.name;
   if (parsed.data.email !== undefined) updateData.email = parsed.data.email;
   if (parsed.data.role !== undefined) updateData.role = parsed.data.role;
   if (parsed.data.active !== undefined) updateData.active = parsed.data.active;
-  if (parsed.data.password !== undefined) {
-    updateData.passwordHash = await hashPassword(parsed.data.password);
-  }
+  if (parsed.data.cargo !== undefined) updateData.cargo = parsed.data.cargo || null;
 
   const updated = await prisma.$transaction(async (tx) => {
     const user = await tx.user.update({
@@ -108,9 +107,7 @@ export async function PATCH(
         entityId: id,
         action: "UPDATE",
         beforeJson: JSON.stringify(existing),
-        afterJson: JSON.stringify(
-          parsed.data.password ? { ...user, passwordUpdated: true } : user
-        ),
+        afterJson: JSON.stringify(user),
         userId: auth.user.id,
         userName: auth.user.name,
         userRole: auth.user.role,

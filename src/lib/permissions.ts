@@ -19,9 +19,10 @@ const OPEN_REVISION_STATUSES: readonly string[] = ["EM_ELABORACAO", "DEVOLVIDA_S
 const RETURNABLE_REVISION_STATUSES: readonly string[] = ["AGUARDANDO_RESPOSTA", "EM_COMPARACAO"];
 const POST_LOCK_STATUSES: readonly string[] = ["AGUARDANDO_RESPOSTA", "EM_COMPARACAO"];
 
-/** Analista only: manages user accounts and permissions. */
+/** Analista and Diretor: create users, edit them and reset passwords. */
 export function canManageUsers(subject: RoleSubject): boolean {
-  return extractRole(subject) === "ANALISTA";
+  const role = extractRole(subject);
+  return role === "ANALISTA" || role === "DIRETOR";
 }
 
 /** Analista only: triggers and downloads manual SQLite backups. */
@@ -46,7 +47,7 @@ export function canEditLinhaContractFields(subject: RoleSubject): boolean {
   return extractRole(subject) !== null;
 }
 
-/** Analista and Diretor: initiate new PDT revisions (blocked for REVISAO_CONTRATOS). */
+/** Analista and Diretor: initiate new PDT revisions (blocked for REVISOR). */
 export function canStartRevision(subject: RoleSubject): boolean {
   const role = extractRole(subject);
   return role === "ANALISTA" || role === "DIRETOR";
@@ -54,7 +55,7 @@ export function canStartRevision(subject: RoleSubject): boolean {
 
 /** Returns true when the subject belongs to the Setor de Revisão e Contratos. */
 export function isRevisaoSetor(subject: RoleSubject): boolean {
-  return extractRole(subject) === "REVISAO_CONTRATOS";
+  return extractRole(subject) === "REVISOR";
 }
 
 /** All authenticated roles can edit revisions while open (EM_ELABORACAO or DEVOLVIDA_SETOR). */
@@ -67,7 +68,7 @@ export function canEditOpenRevision(
   return OPEN_REVISION_STATUSES.includes(statusRevisao);
 }
 
-/** Analista and Diretor: edit revision header metadata while open (blocked for REVISAO_CONTRATOS). */
+/** Analista and Diretor: edit revision header metadata while open (blocked for REVISOR). */
 export function canEditRevisionHeader(
   subject: RoleSubject,
   statusRevisao?: StatusRevisao | string

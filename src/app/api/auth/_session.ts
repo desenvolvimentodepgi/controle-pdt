@@ -9,6 +9,7 @@ export interface AuthenticatedDbUser {
   email: string;
   role: Role;
   active: boolean;
+  mustChangePassword: boolean;
 }
 
 export type AuthCheckResult =
@@ -18,7 +19,10 @@ export type AuthCheckResult =
 /**
  * Validates the JWT cookie and verifies in SQLite that the user still exists and is active.
  */
-export async function requireActiveUser(request: Request): Promise<AuthCheckResult> {
+export async function requireActiveUser(
+  request: Request,
+  options: { allowPendingPasswordChange?: boolean } = {}
+): Promise<AuthCheckResult> {
   const session = await getSessionUser(request);
   if (!session) {
     return {
@@ -35,6 +39,7 @@ export async function requireActiveUser(request: Request): Promise<AuthCheckResu
       email: true,
       role: true,
       active: true,
+      mustChangePassword: true,
     },
   });
 
@@ -44,6 +49,19 @@ export async function requireActiveUser(request: Request): Promise<AuthCheckResu
       errorResponse: NextResponse.json(
         { error: "Sessão inválida ou usuário inativo." },
         { status: 401 }
+      ),
+    };
+  }
+
+  if (dbUser.mustChangePassword && !options.allowPendingPasswordChange) {
+    return {
+      user: null,
+      errorResponse: NextResponse.json(
+        {
+          error: "Você precisa cadastrar uma nova senha antes de continuar.",
+          code: "MUST_CHANGE_PASSWORD",
+        },
+        { status: 403 }
       ),
     };
   }
@@ -66,6 +84,7 @@ export async function requireActiveUser(request: Request): Promise<AuthCheckResu
       email: dbUser.email,
       role: roleParsed.data,
       active: dbUser.active,
+      mustChangePassword: dbUser.mustChangePassword,
     },
     errorResponse: null,
   };

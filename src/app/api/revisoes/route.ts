@@ -188,7 +188,7 @@ export async function POST(request: Request) {
 
   if (!canStartRevision(user)) {
     return NextResponse.json(
-      { error: "Apenas o Analista Administrativo ou Diretor podem iniciar novas revisões." },
+      { error: "Apenas o Analista ou Diretor podem iniciar novas revisões." },
       { status: 403 }
     );
   }

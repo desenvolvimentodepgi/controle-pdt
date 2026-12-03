@@ -30,7 +30,7 @@ export async function PATCH(
     return NextResponse.json(
       {
         error:
-          "Apenas o autor do registro ou o Analista Administrativo pode editar este fato relevante.",
+          "Apenas o autor do registro ou o Analista pode editar este fato relevante.",
       },
       { status: 403 }
     );
@@ -105,7 +105,7 @@ export async function DELETE(
     return NextResponse.json(
       {
         error:
-          "Apenas o autor do registro ou o Analista Administrativo pode excluir este fato relevante.",
+          "Apenas o autor do registro ou o Analista pode excluir este fato relevante.",
       },
       { status: 403 }
     );

@@ -46,7 +46,7 @@ export async function POST(
     return NextResponse.json(
       {
         error:
-          "Acesso restrito: apenas o Analista Administrativo pode realizar correções pós-finalização.",
+          "Acesso restrito: apenas o Analista pode realizar correções pós-finalização.",
       },
       { status: 403 }
     );

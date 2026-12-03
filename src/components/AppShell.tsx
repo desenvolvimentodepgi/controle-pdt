@@ -158,10 +158,10 @@ export function AppShell({ user, children }: AppShellProps) {
                 </div>
                 <div className="min-w-0">
                   <div className="truncate text-sm sm:text-base font-bold tracking-tight text-white">
-                    Controle de PDT
+                    Controle de Planos de Trabalho
                   </div>
                   <div className="hidden sm:block truncate text-[11px] text-slate-300">
-                    Gestão de Planos de Trabalho
+                    Diretoria Executiva de Planejamento, Governança e Inovação
                   </div>
                 </div>
               </Link>
@@ -259,7 +259,7 @@ export function AppShell({ user, children }: AppShellProps) {
                     <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-700">
                       <ClipboardCheck className="h-4 w-4" />
                     </div>
-                    <span className="text-sm font-bold">Controle de PDT</span>
+                    <span className="text-sm font-bold">Controle de Planos de Trabalho</span>
                   </div>
                   <button
                     type="button"

@@ -13,8 +13,10 @@ model User {
   name            String
   email           String       @unique
   passwordHash    String
-  role            String       // ANALISTA | REVISAO_CONTRATOS | DIRETOR
+  role            String       // DIRETOR | ANALISTA | REVISOR
   active          Boolean      @default(true)
+  cargo           String?
+  mustChangePassword Boolean   @default(false)
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   revisoesCriadas RevisaoPdt[]

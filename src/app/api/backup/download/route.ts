@@ -9,7 +9,7 @@ export async function GET(request: Request) {
 
   if (!canManageBackups(auth.user)) {
     return NextResponse.json(
-      { error: "Acesso restrito ao Analista Administrativo." },
+      { error: "Acesso restrito ao Analista." },
       { status: 403 }
     );
   }

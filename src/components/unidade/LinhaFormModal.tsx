@@ -124,7 +124,7 @@ export function LinhaFormModal({
     if (isContractOnly && linha) {
       setSaving(true);
       try {
-        // Perfil REVISAO_CONTRATOS envia EXCLUSIVAMENTE os 5 campos contratuais
+        // Perfil REVISOR envia EXCLUSIVAMENTE os 5 campos contratuais
         const contractPayload = {
           statusContratoAtual: emptyToNull(statusContratoAtual),
           tipoContratoAtual: emptyToNull(tipoContratoAtual),

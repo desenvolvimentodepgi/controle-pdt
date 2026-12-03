@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const ROLES = ["ANALISTA", "REVISAO_CONTRATOS", "DIRETOR"] as const;
+export const ROLES = ["DIRETOR", "ANALISTA", "REVISOR"] as const;
 export type Role = (typeof ROLES)[number];
 export const RoleSchema = z.enum(ROLES);
 
@@ -220,10 +220,28 @@ export const LoginSchema = z.object({
   password: z.string().min(1, "Senha obrigatória"),
 });
 
+export const DEFAULT_PASSWORD = "12345678";
+
+/** Mínimo 8 caracteres, com ao menos um número e um caractere especial. */
+export const NewPasswordSchema = z
+  .string()
+  .min(8, "A nova senha deve ter no mínimo 8 caracteres.")
+  .regex(/[0-9]/, "A nova senha deve conter ao menos um número.")
+  .regex(
+    /[^A-Za-z0-9]/,
+    "A nova senha deve conter ao menos um caractere especial."
+  );
+
+export const ChangePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Informe a senha atual."),
+  newPassword: NewPasswordSchema,
+  confirmPassword: z.string().min(1, "Repita a nova senha."),
+});
+
 export const CreateUserSchema = z.object({
   name: z.string().trim().min(2, "Nome obrigatório"),
   email: z.string().trim().email("E-mail inválido").toLowerCase(),
-  password: z.string().min(6, "Senha deve ter no mínimo 6 caracteres"),
+  cargo: z.string().trim().max(120).optional(),
   role: RoleSchema,
   active: z.boolean().optional().default(true),
 });
@@ -231,11 +249,10 @@ export const CreateUserSchema = z.object({
 export const UpdateUserSchema = z.object({
   name: z.string().trim().min(2, "Nome obrigatório").optional(),
   email: z.string().trim().email("E-mail inválido").toLowerCase().optional(),
-  password: z.string().min(6, "Senha deve ter no mínimo 6 caracteres").optional(),
+  cargo: z.string().trim().max(120).optional(),
   role: RoleSchema.optional(),
   active: z.boolean().optional(),
 });
-
 export const CreateUnidadeSchema = z.object({
   nome: z.string().trim().min(2, "Nome da unidade obrigatório"),
   categoria: UnidadeCategoriaSchema,

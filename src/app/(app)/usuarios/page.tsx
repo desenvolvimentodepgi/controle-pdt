@@ -8,7 +8,7 @@ import {
   DatabaseBackup,
   Download,
   FileSpreadsheet,
-  Lock,
+  KeyRound,
   Pencil,
   Plus,
   RefreshCw,
@@ -24,8 +24,8 @@ import {
   formatDateBR,
   formatDateTimeBR,
 } from "@/lib/format";
-import { canManageUsers } from "@/lib/permissions";
-import { ROLES, type Role } from "@/types/domain";
+import { canManageBackups, canManageUsers } from "@/lib/permissions";
+import { DEFAULT_PASSWORD, ROLES, type Role } from "@/types/domain";
 import { useSessionUser } from "@/components/AppShell";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -35,7 +35,9 @@ interface UserRecord {
   name: string;
   email: string;
   role: Role;
+  cargo?: string | null;
   active: boolean;
+  mustChangePassword?: boolean;
   createdAt: string;
   updatedAt?: string;
 }
@@ -59,6 +61,7 @@ function formatBytes(bytes: number): string {
 export default function UsuariosBackupPage() {
   const currentUser = useSessionUser();
   const isAllowed = canManageUsers(currentUser);
+  const canBackup = canManageBackups(currentUser);
 
   const [activeTab, setActiveTab] = useState<"usuarios" | "backup">("usuarios");
 
@@ -72,11 +75,17 @@ export default function UsuariosBackupPage() {
   const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
-  const [formRole, setFormRole] = useState<Role>("REVISAO_CONTRATOS");
-  const [formPassword, setFormPassword] = useState("");
+  const [formRole, setFormRole] = useState<Role>("REVISOR");
+  const [formCargo, setFormCargo] = useState("");
   const [formActive, setFormActive] = useState(true);
   const [userSaving, setUserSaving] = useState(false);
   const [userModalError, setUserModalError] = useState<string | null>(null);
+
+  // ConfirmModal Resetar senha
+  const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetSuccess, setResetSuccess] = useState<string | null>(null);
 
   // ConfirmModal Ativar/Desativar
   const [toggleTarget, setToggleTarget] = useState<UserRecord | null>(null);
@@ -159,9 +168,9 @@ export default function UsuariosBackupPage() {
   useEffect(() => {
     if (isAllowed) {
       void loadUsers();
-      void loadBackups();
+      if (canBackup) void loadBackups();
     }
-  }, [isAllowed, loadUsers, loadBackups]);
+  }, [isAllowed, canBackup, loadUsers, loadBackups]);
 
   if (!isAllowed) {
     return (
@@ -175,11 +184,11 @@ export default function UsuariosBackupPage() {
               Erro 403 — Acesso Restrito
             </div>
             <h1 className="text-xl font-bold text-slate-900">
-              Área Exclusiva do Analista Administrativo
+              Área Exclusiva do Analista e do Diretor
             </h1>
             <p className="text-sm text-slate-600">
-              A gestão de contas de usuários e cópias de segurança do banco de dados é permitida apenas para usuários com perfil{" "}
-              <strong>Analista Administrativo</strong>.
+              A gestão de contas de usuários é permitida apenas para os perfis{" "}
+              <strong>Analista</strong> e <strong>Diretor</strong>.
             </p>
           </div>
           <div className="pt-2">
@@ -199,8 +208,8 @@ export default function UsuariosBackupPage() {
     setEditingUser(null);
     setFormName("");
     setFormEmail("");
-    setFormRole("REVISAO_CONTRATOS");
-    setFormPassword("");
+    setFormRole("REVISOR");
+    setFormCargo("");
     setFormActive(true);
     setUserModalError(null);
     setUserModalOpen(true);
@@ -211,7 +220,7 @@ export default function UsuariosBackupPage() {
     setFormName(target.name);
     setFormEmail(target.email);
     setFormRole(target.role);
-    setFormPassword("");
+    setFormCargo(target.cargo ?? "");
     setFormActive(target.active);
     setUserModalError(null);
     setUserModalOpen(true);
@@ -233,14 +242,6 @@ export default function UsuariosBackupPage() {
       setUserModalError("Informe um e-mail válido.");
       return;
     }
-    if (!editingUser && formPassword.length < 6) {
-      setUserModalError("A senha inicial deve ter no mínimo 6 caracteres.");
-      return;
-    }
-    if (editingUser && formPassword.length > 0 && formPassword.length < 6) {
-      setUserModalError("A nova senha deve ter no mínimo 6 caracteres.");
-      return;
-    }
 
     setUserSaving(true);
     try {
@@ -252,12 +253,10 @@ export default function UsuariosBackupPage() {
       const body: Record<string, unknown> = {
         name: trimmedName,
         email: trimmedEmail,
+        cargo: formCargo.trim(),
         role: formRole,
         active: formActive,
       };
-      if (formPassword.length > 0) {
-        body.password = formPassword;
-      }
 
       const response = await fetch(endpoint, {
         method,
@@ -282,6 +281,34 @@ export default function UsuariosBackupPage() {
       setUserModalError("Falha de conexão ao salvar usuário.");
     } finally {
       setUserSaving(false);
+    }
+  }
+
+  async function handleConfirmReset() {
+    if (!resetTarget || resetLoading) return;
+    setResetLoading(true);
+    setResetError(null);
+    try {
+      const response = await fetch(
+        `/api/users/${resetTarget.id}/reset-password`,
+        { method: "POST" }
+      );
+      const payload = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
+      if (!response.ok) {
+        setResetError(payload.error || "Não foi possível resetar a senha.");
+        return;
+      }
+      setResetSuccess(
+        `Senha de ${resetTarget.name} redefinida para a senha padrão (${DEFAULT_PASSWORD}). O usuário deverá cadastrar uma nova senha no próximo acesso.`
+      );
+      setResetTarget(null);
+      await loadUsers();
+    } catch {
+      setResetError("Erro de conexão ao resetar a senha.");
+    } finally {
+      setResetLoading(false);
     }
   }
 
@@ -354,14 +381,14 @@ export default function UsuariosBackupPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-            Usuários e Backup
+            {canBackup ? "Usuários e Backup" : "Usuários"}
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Gerencie perfis de acesso internos, exportações CSV e snapshots de segurança do banco PostgreSQL.
+            Cadastre usuários, defina perfis de acesso e redefina senhas para a senha padrão.
           </p>
         </div>
 
-        {activeTab === "usuarios" ? (
+        {activeTab === "usuarios" || !canBackup ? (
           <button
             type="button"
             onClick={openCreateUserModal}
@@ -396,7 +423,7 @@ export default function UsuariosBackupPage() {
       </div>
 
       {/* Abas */}
-      <div className="border-b border-slate-200">
+      <div className={canBackup ? "border-b border-slate-200" : "hidden"}>
         <nav className="-mb-px flex gap-6" aria-label="Seções de administração">
           <button
             type="button"
@@ -427,8 +454,25 @@ export default function UsuariosBackupPage() {
       </div>
 
       {/* Conteúdo Aba 1: Usuários */}
-      {activeTab === "usuarios" ? (
+      {activeTab === "usuarios" || !canBackup ? (
         <section className="space-y-4">
+          {resetSuccess ? (
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
+              <div className="flex items-start gap-2">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <span>{resetSuccess}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetSuccess(null)}
+                className="text-emerald-700 hover:text-emerald-900"
+                aria-label="Fechar aviso"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          ) : null}
+
           {usersError ? (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
               <div className="flex items-center gap-2">
@@ -469,6 +513,9 @@ export default function UsuariosBackupPage() {
                           E-mail
                         </th>
                         <th scope="col" className="px-4 py-3.5">
+                          Cargo
+                        </th>
+                        <th scope="col" className="px-4 py-3.5">
                           Perfil
                         </th>
                         <th scope="col" className="px-4 py-3.5">
@@ -498,18 +545,29 @@ export default function UsuariosBackupPage() {
                             <td className="px-4 py-3.5 text-slate-600">
                               {u.email}
                             </td>
+                            <td className="px-4 py-3.5 text-slate-600">
+                              {u.cargo || "—"}
+                            </td>
                             <td className="px-4 py-3.5">
                               <StatusBadge kind="role" value={u.role} />
                             </td>
                             <td className="px-4 py-3.5">
-                              <StatusBadge
-                                label={u.active ? "Ativo" : "Inativo"}
-                                colorClass={
-                                  u.active
-                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                    : "bg-slate-100 text-slate-600 border-slate-300"
-                                }
-                              />
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <StatusBadge
+                                  label={u.active ? "Ativo" : "Inativo"}
+                                  colorClass={
+                                    u.active
+                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                      : "bg-slate-100 text-slate-600 border-slate-300"
+                                  }
+                                />
+                                {u.mustChangePassword ? (
+                                  <StatusBadge
+                                    label="Senha padrão"
+                                    colorClass="bg-amber-50 text-amber-700 border-amber-200"
+                                  />
+                                ) : null}
+                              </div>
                             </td>
                             <td className="px-4 py-3.5 text-xs text-slate-500 tabular-nums">
                               {formatDateBR(u.createdAt)}
@@ -523,6 +581,19 @@ export default function UsuariosBackupPage() {
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                   <span>Editar</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  title="Redefinir para a senha padrão"
+                                  onClick={() => {
+                                    setResetError(null);
+                                    setResetTarget(u);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+                                >
+                                  <KeyRound className="h-3.5 w-3.5" />
+                                  <span>Resetar senha</span>
                                 </button>
 
                                 <button
@@ -610,6 +681,17 @@ export default function UsuariosBackupPage() {
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           <span>Editar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetError(null);
+                            setResetTarget(u);
+                          }}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800"
+                        >
+                          <KeyRound className="h-3.5 w-3.5" />
+                          <span>Resetar</span>
                         </button>
                         <button
                           type="button"
@@ -869,7 +951,7 @@ export default function UsuariosBackupPage() {
                   value={formEmail}
                   onChange={(e) => setFormEmail(e.target.value)}
                   disabled={userSaving}
-                  placeholder="nome@pdt.gov.br"
+                  placeholder="usuario@emserh.ma.gov.br"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
                 />
               </div>
@@ -898,30 +980,29 @@ export default function UsuariosBackupPage() {
 
               <div className="space-y-1.5">
                 <label
-                  htmlFor="user-password"
+                  htmlFor="user-cargo"
                   className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
                 >
-                  {editingUser ? "Redefinir senha (opcional)" : "Senha inicial"}{" "}
-                  {!editingUser ? <span className="text-rose-600">*</span> : null}
+                  Cargo
                 </label>
-                <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id="user-password"
-                    type="password"
-                    required={!editingUser}
-                    value={formPassword}
-                    onChange={(e) => setFormPassword(e.target.value)}
-                    disabled={userSaving}
-                    placeholder={
-                      editingUser
-                        ? "Deixe em branco para manter a senha atual"
-                        : "Mínimo de 6 caracteres"
-                    }
-                    className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
-                  />
-                </div>
+                <input
+                  id="user-cargo"
+                  type="text"
+                  value={formCargo}
+                  onChange={(e) => setFormCargo(e.target.value)}
+                  disabled={userSaving}
+                  placeholder="Ex.: Gerente de Planejamento"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
+                />
               </div>
+
+              {!editingUser ? (
+                <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  A senha inicial será a senha padrão{" "}
+                  <strong>{DEFAULT_PASSWORD}</strong>. No primeiro acesso, o
+                  usuário será obrigado a cadastrar uma nova senha.
+                </p>
+              ) : null}
 
               {editingUser && currentUser?.id === editingUser.id ? null : (
                 <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none">
@@ -963,6 +1044,27 @@ export default function UsuariosBackupPage() {
           </div>
         </div>
       ) : null}
+
+      {/* Modal Confirmar Resetar Senha */}
+      <ConfirmModal
+        open={Boolean(resetTarget)}
+        title="Resetar senha"
+        description={
+          resetTarget ? (
+            <p>
+              A senha de <strong>{resetTarget.name}</strong> ({resetTarget.email})
+              voltará para a senha padrão <strong>{DEFAULT_PASSWORD}</strong> e
+              o usuário precisará cadastrar uma nova senha no próximo acesso.
+            </p>
+          ) : null
+        }
+        confirmLabel="Resetar senha"
+        variant="primary"
+        loading={resetLoading}
+        error={resetError}
+        onCancel={() => setResetTarget(null)}
+        onConfirm={() => void handleConfirmReset()}
+      />
 
       {/* Modal Confirmar Ativar/Desativar */}
       <ConfirmModal

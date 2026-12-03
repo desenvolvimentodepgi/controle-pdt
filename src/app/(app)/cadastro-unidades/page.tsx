@@ -273,7 +273,7 @@ export default function CadastroUnidadesPage() {
             <p className="text-sm text-slate-600">
               O gerenciamento cadastral de unidades de saúde (criação, edição e
               ativação/inativação) é permitido apenas para usuários com perfil{" "}
-              <strong>Analista Administrativo</strong> ou{" "}
+              <strong>Analista</strong> ou{" "}
               <strong>Diretor</strong>.
             </p>
           </div>

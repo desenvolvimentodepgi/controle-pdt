@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Controle de PDT — Gestão de Planos de Trabalho",
+  title: "Controle de Planos de Trabalho",
   description:
-    "Sistema corporativo interno para gestão de Planos de Trabalho (PDT), revisões e contratos.",
+    "Gestão Corporativa de Planos de Trabalho, Revisões e Contratos — Diretoria Executiva de Planejamento, Governança e Inovação.",
 };
 
 export default function RootLayout({

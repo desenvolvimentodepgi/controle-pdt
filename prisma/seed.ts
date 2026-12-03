@@ -17,14 +17,14 @@ const INITIAL_USERS: InitialUserSeed[] = [
   {
     email: "analista@pdt.gov.br",
     password: "Analista@123",
-    name: "Lucas (Analista Administrativo)",
+    name: "Lucas (Analista)",
     role: "ANALISTA",
   },
   {
     email: "revisao@pdt.gov.br",
     password: "Revisao@123",
-    name: "Mariana (Setor de Revisão e Contratos)",
-    role: "REVISAO_CONTRATOS",
+    name: "Mariana (Revisor)",
+    role: "REVISOR",
   },
   {
     email: "diretor@pdt.gov.br",
@@ -44,6 +44,7 @@ async function seedUsers(): Promise<void> {
         role: user.role,
         passwordHash,
         active: true,
+        mustChangePassword: false,
       },
       create: {
         email: user.email,

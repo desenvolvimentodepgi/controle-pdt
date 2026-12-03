@@ -25,11 +25,16 @@ export default async function AuthenticatedLayout({
       email: true,
       role: true,
       active: true,
+      mustChangePassword: true,
     },
   });
 
   if (!dbUser || !dbUser.active) {
     redirect("/login?session=invalid");
+  }
+
+  if (dbUser.mustChangePassword) {
+    redirect("/trocar-senha");
   }
 
   const parsedRole = RoleSchema.safeParse(dbUser.role);

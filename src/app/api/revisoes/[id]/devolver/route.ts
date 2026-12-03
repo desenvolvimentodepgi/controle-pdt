@@ -20,7 +20,7 @@ export async function POST(
     return NextResponse.json(
       {
         error:
-          "Acesso restrito: apenas o Analista Administrativo pode devolver uma revisão travada para o setor.",
+          "Acesso restrito: apenas o Analista pode devolver uma revisão travada para o setor.",
       },
       { status: 403 }
     );

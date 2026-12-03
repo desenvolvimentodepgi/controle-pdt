@@ -46,7 +46,7 @@ export async function POST(request: Request) {
 
   if (!user.active) {
     return NextResponse.json(
-      { error: "Usuário inativo. Contate o Analista Administrativo." },
+      { error: "Usuário inativo. Contate o Analista." },
       { status: 401 }
     );
   }
@@ -67,7 +67,10 @@ export async function POST(request: Request) {
   };
 
   const token = await signSessionToken(sessionUser);
-  const response = NextResponse.json({ user: sessionUser }, { status: 200 });
+  const response = NextResponse.json(
+    { user: sessionUser, mustChangePassword: user.mustChangePassword },
+    { status: 200 }
+  );
   response.cookies.set(COOKIE_NAME, token, getSessionCookieOptions());
   return response;
 }

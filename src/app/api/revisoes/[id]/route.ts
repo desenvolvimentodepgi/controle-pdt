@@ -168,7 +168,7 @@ export async function PATCH(
     return NextResponse.json(
       {
         error:
-          "Acesso restrito: apenas Analista Administrativo ou Diretor podem editar o cabeçalho da revisão.",
+          "Acesso restrito: apenas Analista ou Diretor podem editar o cabeçalho da revisão.",
       },
       { status: 403 }
     );

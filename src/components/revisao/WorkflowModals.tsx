@@ -207,7 +207,7 @@ export function EnviarRevisaoModal({
               <strong className="text-slate-900">Aguardando Resposta</strong>.
             </p>
             <p className="text-slate-500">
-              Após o envio, somente o Analista Administrativo poderá realizar correções pós-finalização ou devolver para o setor com motivo registrado.
+              Após o envio, somente o Analista poderá realizar correções pós-finalização ou devolver para o setor com motivo registrado.
             </p>
           </div>
 

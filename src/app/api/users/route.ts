@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { hashPassword } from "@/lib/auth";
 import { canManageUsers } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { CreateUserSchema } from "@/types/domain";
+import { CreateUserSchema, DEFAULT_PASSWORD } from "@/types/domain";
 import { parseJsonBody, requireActiveUser } from "../auth/_session";
 
 const USER_PUBLIC_SELECT = {
@@ -10,7 +10,9 @@ const USER_PUBLIC_SELECT = {
   name: true,
   email: true,
   role: true,
+  cargo: true,
   active: true,
+  mustChangePassword: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -21,7 +23,7 @@ export async function GET(request: Request) {
 
   if (!canManageUsers(auth.user)) {
     return NextResponse.json(
-      { error: "Acesso restrito ao Analista Administrativo." },
+      { error: "Acesso restrito ao Analista." },
       { status: 403 }
     );
   }
@@ -40,7 +42,7 @@ export async function POST(request: Request) {
 
   if (!canManageUsers(auth.user)) {
     return NextResponse.json(
-      { error: "Acesso restrito ao Analista Administrativo." },
+      { error: "Acesso restrito ao Analista." },
       { status: 403 }
     );
   }
@@ -73,7 +75,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const passwordHash = await hashPassword(parsed.data.password);
+  const passwordHash = await hashPassword(DEFAULT_PASSWORD);
 
   const created = await prisma.$transaction(async (tx) => {
     const user = await tx.user.create({
@@ -81,8 +83,10 @@ export async function POST(request: Request) {
         name: parsed.data.name,
         email: parsed.data.email,
         passwordHash,
+        cargo: parsed.data.cargo || null,
         role: parsed.data.role,
         active: parsed.data.active,
+        mustChangePassword: true,
       },
       select: USER_PUBLIC_SELECT,
     });
