@@ -14,6 +14,7 @@ import {
   BarChart3,
   Building2,
   ClipboardCheck,
+  FileText,
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
@@ -23,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { canManageUnit, canManageUsers } from "@/lib/permissions";
+import { contratosHabilitados } from "@/lib/contratos/ambiente";
 import type { SessionUser } from "@/types/domain";
 import { StatusBadge } from "@/components/StatusBadge";
 
@@ -40,6 +42,7 @@ interface NavItem {
   exact?: boolean;
   adminOnly?: boolean;
   unitManagerOnly?: boolean;
+  homologacaoOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -68,6 +71,13 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: "Cadastro",
     icon: SlidersHorizontal,
     unitManagerOnly: true,
+  },
+  {
+    href: "/contratos",
+    label: "Gestão de Contratos",
+    shortLabel: "Contratos",
+    icon: FileText,
+    homologacaoOnly: true,
   },
   {
     href: "/revisoes",
@@ -114,6 +124,7 @@ export function AppShell({ user, children }: AppShellProps) {
   }, []);
 
   const visibleNavItems = NAV_ITEMS.filter((item) => {
+    if (item.homologacaoOnly && !contratosHabilitados) return false;
     if (item.adminOnly && !canManageUsers(user)) return false;
     if (item.unitManagerOnly && !canManageUnit(user)) return false;
     return true;

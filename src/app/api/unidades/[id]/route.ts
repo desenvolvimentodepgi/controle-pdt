@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { parseDateBR, parseSinalizacoes, roundCurrency } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
+import { contratosHabilitados } from "@/lib/contratos/ambiente";
+import { situacaoContratualLinhas } from "@/lib/contratos/consultas";
 import { computeRevisaoSla } from "@/lib/sla-revisao";
 import { UpdateUnidadeSchema } from "@/types/domain";
 import {
@@ -86,6 +88,7 @@ export async function GET(
 
   const linhas = [...linhasRaw].sort(compareLinhas);
   const totals = computeLinhaTotals(linhas);
+  const situacoes = contratosHabilitados ? await situacaoContratualLinhas(linhas) : null;
 
   const revisoes = revisoesRaw.map((rev) => {
     const sortedItems = [...rev.itens].sort((a, b) => {
@@ -226,7 +229,7 @@ export async function GET(
         ultimaRevisaoId: latestRevision?.id ?? null,
         ultimaRevisaoTitulo: latestRevision?.tituloReferencia ?? null,
       },
-      linhas,
+      linhas: situacoes ? linhas.map((linha) => ({ ...linha, contratacao: situacoes.get(linha.id) })) : linhas,
       historicos,
       revisoes,
       fatosRelevantes,

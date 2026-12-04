@@ -1,4 +1,5 @@
 import { roundCurrency } from "@/lib/format";
+import type { SituacaoContratualLinha } from "@/lib/contratos/consultas";
 import type { RevisaoSlaInfo } from "@/lib/sla-revisao";
 import type {
   AuditAction,
@@ -48,6 +49,7 @@ export interface LinhaPdtRecord {
   tipoContratoAtual: TipoContrato | string | null;
   processoSeiContratacao: string | null;
   fornecedorNome: string | null;
+  contratacao?: SituacaoContratualLinha;
   observacao: string | null;
   ativa: boolean;
   archivedAt: string | null;

@@ -29,6 +29,7 @@ import {
 } from "@/types/domain";
 import { RoleGuard } from "@/components/RoleGuard";
 import { StatusBadge } from "@/components/StatusBadge";
+import { LinhaContratacao, camposContratuais } from "@/components/contratos/LinhaContratacao";
 import { normalizeSearchText, type LinhaPdtRecord } from "./types";
 
 export interface UnitLinesSectionProps {
@@ -67,15 +68,15 @@ export function UnitLinesSection({
   const filteredLinhas = useMemo(() => {
     const query = normalizeSearchText(search);
 
-    return linhas.filter((linha) => {
+    return linhas.map((linha) => ({ linha, campos: camposContratuais(linha) })).filter(({ linha, campos }) => {
       if (custeioFilter !== "TODOS" && linha.custeio !== custeioFilter) {
         return false;
       }
 
       if (statusFilter !== "TODOS") {
         if (statusFilter === "__SEM_STATUS__") {
-          if (linha.statusContratoAtual) return false;
-        } else if (linha.statusContratoAtual !== statusFilter) {
+          if (campos.statusContratoAtual) return false;
+        } else if (campos.statusContratoAtual !== statusFilter) {
           return false;
         }
       }
@@ -84,9 +85,11 @@ export function UnitLinesSection({
         const matches =
           normalizeSearchText(linha.descricao).includes(query) ||
           normalizeSearchText(linha.codigoLinha).includes(query) ||
-          normalizeSearchText(linha.fornecedorNome).includes(query) ||
+          normalizeSearchText(campos.fornecedorNome).includes(query) ||
+          normalizeSearchText(linha.contratacao?.sucessor?.nome).includes(query) ||
+          normalizeSearchText(linha.contratacao?.sucessor?.sei).includes(query) ||
           normalizeSearchText(linha.area).includes(query) ||
-          normalizeSearchText(linha.processoSeiContratacao).includes(query);
+          normalizeSearchText(campos.processoSeiContratacao).includes(query);
         if (!matches) return false;
       }
 
@@ -96,7 +99,7 @@ export function UnitLinesSection({
 
   const filteredTotal = useMemo(() => {
     const sum = filteredLinhas.reduce(
-      (acc, item) => acc + (item.ativa ? Number(item.valorAtual) || 0 : 0),
+      (acc, { linha }) => acc + (linha.ativa ? Number(linha.valorAtual) || 0 : 0),
       0
     );
     return roundCurrency(sum);
@@ -296,7 +299,7 @@ export function UnitLinesSection({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
-                {filteredLinhas.map((linha) => {
+                {filteredLinhas.map(({ linha, campos }) => {
                   const obsExpanded = Boolean(expandedObsIds[linha.id]);
                   const hasLongObs =
                     Boolean(linha.observacao) &&
@@ -326,6 +329,7 @@ export function UnitLinesSection({
                             />
                           ) : null}
                         </div>
+                        <LinhaContratacao linha={linha} />
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
                         <StatusBadge
@@ -338,10 +342,10 @@ export function UnitLinesSection({
                         {formatCurrencyBRL(linha.valorAtual)}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
-                        {linha.statusContratoAtual ? (
+                        {campos.statusContratoAtual ? (
                           <StatusBadge
                             kind="statusContrato"
-                            value={linha.statusContratoAtual}
+                            value={campos.statusContratoAtual}
                             size="sm"
                           />
                         ) : (
@@ -349,10 +353,10 @@ export function UnitLinesSection({
                         )}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap">
-                        {linha.tipoContratoAtual ? (
+                        {campos.tipoContratoAtual ? (
                           <StatusBadge
                             kind="tipoContrato"
-                            value={linha.tipoContratoAtual}
+                            value={campos.tipoContratoAtual}
                             size="sm"
                           />
                         ) : (
@@ -360,12 +364,12 @@ export function UnitLinesSection({
                         )}
                       </td>
                       <td className="px-3 py-3 whitespace-nowrap font-mono text-[11px] text-slate-700">
-                        {linha.processoSeiContratacao || (
+                        {campos.processoSeiContratacao || (
                           <span className="font-sans text-slate-400">—</span>
                         )}
                       </td>
                       <td className="px-3 py-3 text-slate-700">
-                        {linha.fornecedorNome || (
+                        {campos.fornecedorNome || (
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
@@ -474,7 +478,7 @@ export function UnitLinesSection({
 
           {/* Cards Mobile */}
           <div className="divide-y divide-slate-200 md:hidden">
-            {filteredLinhas.map((linha) => (
+            {filteredLinhas.map(({ linha, campos }) => (
               <article key={linha.id} className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">
@@ -515,16 +519,17 @@ export function UnitLinesSection({
                   </div>
                 </div>
 
+                <LinhaContratacao linha={linha} />
                 <div className="grid grid-cols-2 gap-2.5 rounded-lg bg-slate-50 p-3 text-xs">
                   <div>
                     <div className="text-[11px] text-slate-500">
                       Status Contrato
                     </div>
                     <div className="mt-1">
-                      {linha.statusContratoAtual ? (
+                      {campos.statusContratoAtual ? (
                         <StatusBadge
                           kind="statusContrato"
-                          value={linha.statusContratoAtual}
+                          value={campos.statusContratoAtual}
                           size="sm"
                         />
                       ) : (
@@ -538,10 +543,10 @@ export function UnitLinesSection({
                       Tipo Contrato
                     </div>
                     <div className="mt-1">
-                      {linha.tipoContratoAtual ? (
+                      {campos.tipoContratoAtual ? (
                         <StatusBadge
                           kind="tipoContrato"
-                          value={linha.tipoContratoAtual}
+                          value={campos.tipoContratoAtual}
                           size="sm"
                         />
                       ) : (
@@ -555,14 +560,14 @@ export function UnitLinesSection({
                       Processo SEI Contratação
                     </div>
                     <div className="mt-0.5 font-mono text-[11px] font-medium text-slate-800 break-all">
-                      {linha.processoSeiContratacao || "—"}
+                      {campos.processoSeiContratacao || "—"}
                     </div>
                   </div>
 
                   <div>
                     <div className="text-[11px] text-slate-500">Fornecedor</div>
                     <div className="mt-0.5 font-medium text-slate-800 break-words">
-                      {linha.fornecedorNome || "—"}
+                      {campos.fornecedorNome || "—"}
                     </div>
                   </div>
 

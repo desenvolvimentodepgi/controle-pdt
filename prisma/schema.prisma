@@ -66,6 +66,9 @@ model LinhaPdt {
   updatedAt              DateTime            @updatedAt
   historicos             HistoricoLinhaPdt[]
   itensRevisao           ItemRevisaoPdt[]
+  itensContratacao       ItemDisputa[]
+  coberturasContratuais  CoberturaInstrumento[]
+  indenizatorios         AtendimentoIndenizatorio[]
 
   @@index([unidadeId])
   @@index([custeio])
@@ -207,4 +210,143 @@ model BackupSnapshot {
   createdAt   DateTime @default(now())
 
   @@index([createdAt])
+}
+
+
+model ProcessoContratacao {
+  id                String                    @id @default(cuid())
+  modalidade        String
+  agrupamento       String
+  objeto            String
+  sei               String?
+  legado            Boolean                   @default(false)
+  dataAbertura      DateTime?                  @db.Date
+  dataAutorizacao   DateTime?                  @db.Date
+  origemTentativaId String?
+  origemTentativa   TentativaDisputa?          @relation(fields: [origemTentativaId], references: [id])
+  archivedAt        DateTime?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+  disputas          DisputaContratacao[]
+  contratos         InstrumentoFornecedor[]
+  indenizatorios    AtendimentoIndenizatorio[]
+
+  @@index([sei])
+  @@index([origemTentativaId])
+  @@index([archivedAt])
+}
+
+model DisputaContratacao {
+  id          String                  @id @default(cuid())
+  processoId  String
+  processo    ProcessoContratacao     @relation(fields: [processoId], references: [id])
+  codigo      String
+  objeto      String
+  itens       ItemDisputa[]
+  tentativas  TentativaDisputa[]
+
+  @@unique([processoId, codigo])
+}
+
+model ItemDisputa {
+  id          String                 @id @default(cuid())
+  disputaId   String
+  disputa     DisputaContratacao     @relation(fields: [disputaId], references: [id])
+  linhaId     String
+  linha       LinhaPdt               @relation(fields: [linhaId], references: [id])
+  objeto      String
+  coberturas  CoberturaInstrumento[]
+
+  @@unique([disputaId, linhaId, objeto])
+  @@index([linhaId])
+}
+
+model TentativaDisputa {
+  id           String                  @id @default(cuid())
+  disputaId    String
+  disputa      DisputaContratacao      @relation(fields: [disputaId], references: [id])
+  rodada       Int
+  resultado    String                  @default("PENDENTE")
+  data         DateTime?               @db.Date
+  observacao   String?
+  createdAt    DateTime                @default(now())
+  sucessores   ProcessoContratacao[]
+  coberturas   CoberturaInstrumento[]
+
+  @@unique([disputaId, rodada])
+}
+
+model InstrumentoFornecedor {
+  id              String                 @id @default(cuid())
+  processoId      String
+  processo        ProcessoContratacao    @relation(fields: [processoId], references: [id])
+  numero          String
+  fornecedor      String
+  cnpj            String
+  assinatura      DateTime               @db.Date
+  inicioVigencia  DateTime               @db.Date
+  fimVigencia     DateTime               @db.Date
+  valorGlobal     Decimal                @db.Decimal(16, 2)
+  archivedAt      DateTime?
+  createdAt       DateTime               @default(now())
+  coberturas      CoberturaInstrumento[]
+  ordens          OrdemInstrumento[]
+
+  @@unique([numero, cnpj])
+  @@index([processoId])
+}
+
+model CoberturaInstrumento {
+  id            String                 @id @default(cuid())
+  contratoId    String
+  contrato      InstrumentoFornecedor  @relation(fields: [contratoId], references: [id])
+  itemId        String?
+  item          ItemDisputa?           @relation(fields: [itemId], references: [id])
+  tentativaId   String?
+  tentativa     TentativaDisputa?      @relation(fields: [tentativaId], references: [id])
+  linhaId       String
+  linha         LinhaPdt               @relation(fields: [linhaId], references: [id])
+  ordemId       String?
+  ordem         OrdemInstrumento?      @relation(fields: [ordemId], references: [id])
+  base          String
+  quantidade    Decimal                @db.Decimal(12, 4)
+  valorUnitario Decimal                @db.Decimal(16, 2)
+
+  @@index([contratoId])
+  @@index([itemId])
+  @@index([tentativaId])
+  @@index([linhaId])
+  @@index([ordemId])
+}
+
+model OrdemInstrumento {
+  id          String                 @id @default(cuid())
+  contratoId  String
+  contrato    InstrumentoFornecedor  @relation(fields: [contratoId], references: [id])
+  tipo        String
+  numero      String
+  inicio      DateTime               @db.Date
+  createdAt   DateTime               @default(now())
+  coberturas  CoberturaInstrumento[]
+
+  @@unique([contratoId, tipo, numero])
+}
+
+model AtendimentoIndenizatorio {
+  id            String              @id @default(cuid())
+  processoId    String
+  processo      ProcessoContratacao @relation(fields: [processoId], references: [id])
+  linhaId       String
+  linha         LinhaPdt            @relation(fields: [linhaId], references: [id])
+  fornecedor    String
+  quantidade    Decimal             @db.Decimal(12, 4)
+  valorUnitario Decimal             @db.Decimal(16, 2)
+  inicio        DateTime            @db.Date
+  tipoOrdem     String
+  numeroOrdem   String
+  archivedAt    DateTime?
+  createdAt     DateTime            @default(now())
+
+  @@unique([linhaId, tipoOrdem, numeroOrdem])
+  @@index([processoId])
 }
