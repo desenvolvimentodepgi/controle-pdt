@@ -25,6 +25,7 @@ import {
 import { canManageUnit, canManageUsers } from "@/lib/permissions";
 import type { SessionUser } from "@/types/domain";
 import { StatusBadge } from "@/components/StatusBadge";
+import { EnvBanner, EnvChip } from "@/components/EnvBanner";
 
 const SessionUserContext = createContext<SessionUser | null>(null);
 
@@ -136,6 +137,7 @@ export function AppShell({ user, children }: AppShellProps) {
   return (
     <SessionUserContext.Provider value={user}>
       <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+        <EnvBanner />
         {/* Topbar fixa institucional */}
         <header className="sticky top-0 z-40 h-16 bg-slate-900 text-white border-b border-slate-800 shadow-xs">
           <div className="flex h-full items-center justify-between gap-3 px-4 lg:px-6">
@@ -157,8 +159,11 @@ export function AppShell({ user, children }: AppShellProps) {
                   <ClipboardCheck className="h-5 w-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="truncate text-sm sm:text-base font-bold tracking-tight text-white">
-                    Controle de Planos de Trabalho
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm sm:text-base font-bold tracking-tight text-white">
+                      Controle de Planos de Trabalho
+                    </span>
+                    <EnvChip />
                   </div>
                   <div className="hidden sm:block truncate text-[11px] text-slate-300">
                     Diretoria Executiva de Planejamento, Governança e Inovação

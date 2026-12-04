@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Image from "next/image";
+import { EnvBanner } from "@/components/EnvBanner";
 
 export const APP_NAME = "Controle de Planos de Trabalho";
 export const APP_SUBTITLE =
@@ -10,7 +11,9 @@ export const APP_DIRECTORATE =
 /** Layout em duas colunas: painel institucional (azul EMSERH) + formulário. */
 export function AuthShell({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-screen bg-[#e9eff5] sm:flex sm:items-center sm:justify-center sm:p-6">
+    <div className="min-h-screen bg-[#e9eff5]">
+      <EnvBanner />
+      <div className="sm:flex sm:min-h-[calc(100vh-2rem)] sm:items-center sm:justify-center sm:p-6">
       <div className="mx-auto flex w-full max-w-4xl flex-col overflow-hidden bg-white shadow-[0_12px_40px_rgba(6,59,104,0.18)] sm:rounded-2xl md:min-h-[520px] md:flex-row">
         {/* Painel institucional */}
         <aside className="relative flex flex-col justify-between overflow-hidden bg-[#063b68] px-8 py-9 text-white md:w-[46%] md:px-10 md:py-12">
@@ -57,6 +60,7 @@ export function AuthShell({ children }: { children: ReactNode }) {
             {children}
           </div>
         </main>
+      </div>
       </div>
     </div>
   );
