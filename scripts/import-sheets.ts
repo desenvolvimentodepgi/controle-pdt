@@ -107,8 +107,19 @@ function mapTipoContrato(value: unknown): TipoContrato | null {
   if (normalized === "INDENIZATÓRIO" || normalized === "INDENIZATORIO") {
     return "INDENIZATORIO";
   }
-  if (normalized === "DISPENSA LICITAÇÃO" || normalized === "DISPENSA LICITACAO") {
-    return "DISPENSA_LICITACAO";
+  if (
+    normalized === "EMERGENCIAL" ||
+    normalized === "DISPENSA LICITAÇÃO" ||
+    normalized === "DISPENSA LICITACAO"
+  ) {
+    return "EMERGENCIAL";
+  }
+  if (
+    normalized === "ATA DE REGISTRO DE PREÇO" ||
+    normalized === "ATA DE REGISTRO DE PRECO" ||
+    normalized === "ATA_REGISTRO_PRECO"
+  ) {
+    return "ATA_REGISTRO_PRECO";
   }
   if (normalized === "N/A") return "N_A";
   return null;

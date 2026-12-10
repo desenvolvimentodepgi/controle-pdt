@@ -21,6 +21,7 @@ interface ParetoConcentrationCardProps {
   loading?: boolean;
   onSelectSubcategoria: (subcategoria: string) => void;
   onSelectServico: (servico: string) => void;
+  className?: string;
 }
 
 type ParetoView = "grupo" | "objeto" | "servico";
@@ -48,6 +49,7 @@ export function ParetoConcentrationCard({
   loading = false,
   onSelectSubcategoria,
   onSelectServico,
+  className = "lg:col-span-6",
 }: ParetoConcentrationCardProps) {
   const [view, setView] = useState<ParetoView>("grupo");
 
@@ -108,7 +110,7 @@ export function ParetoConcentrationCard({
     highlightCount > 0 ? rows[highlightCount - 1]?.pctAcumulado ?? 0 : 0;
 
   return (
-    <section className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs flex flex-col gap-3.5">
+    <section className={`${className} rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs flex flex-col gap-3.5`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
           <h2 className="text-sm sm:text-base font-semibold text-slate-900">

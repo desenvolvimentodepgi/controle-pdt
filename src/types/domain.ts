@@ -19,8 +19,9 @@ export const StatusContratoSchema = z.enum(STATUS_CONTRATO);
 
 export const TIPO_CONTRATO = [
   "LICITATORIO",
+  "EMERGENCIAL",
   "INDENIZATORIO",
-  "DISPENSA_LICITACAO",
+  "ATA_REGISTRO_PRECO",
   "N_A",
 ] as const;
 export type TipoContrato = (typeof TIPO_CONTRATO)[number];

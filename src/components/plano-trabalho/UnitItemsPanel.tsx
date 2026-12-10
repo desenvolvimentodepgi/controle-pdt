@@ -1,12 +1,29 @@
 "use client";
 
+import Link from "next/link";
 import {
   formatCurrencyBRL,
   formatQuantityBR,
   roundCurrency,
 } from "@/lib/format";
+import { labels } from "@/lib/contratos/domain";
+import type { ReferenciaAtendimento } from "@/lib/contratos/consultas";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { PlanoUnidadeItem } from "./types";
+
+function hrefAtendimento(atendimento: ReferenciaAtendimento): string {
+  const base =
+    atendimento.rota ?? (atendimento.ancora ? "/contratos" : "/licitacoes");
+  return `${base}/${atendimento.processoId}${atendimento.ancora ? `#${atendimento.ancora}` : ""}`;
+}
+
+function rotuloSucessor(atendimento: ReferenciaAtendimento): string {
+  return labels[atendimento.tipo] ?? "Licitação";
+}
+
+function textoSucessor(atendimento: ReferenciaAtendimento): string {
+  return atendimento.sei?.trim() || atendimento.nome;
+}
 
 interface UnitItemsPanelProps {
   unidade: PlanoUnidadeItem;
@@ -147,21 +164,63 @@ export function UnitItemsPanel({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                  <div className="min-w-0 text-[11px] text-slate-600">
-                    <span className="font-medium text-slate-700">
-                      {linha.fornecedorNome || "Sem fornecedor"}
-                    </span>
-                    {linha.processoSeiContratacao ? (
+                  <div className="min-w-0 text-[11px] text-slate-600 space-y-0.5">
+                    {linha.fornecedorNome ? (
+                      <span className="block font-medium text-slate-700">
+                        {linha.fornecedorNome}
+                      </span>
+                    ) : !linha.contratacao?.sucessor ? (
+                      <span className="block font-medium text-slate-500">
+                        Sem fornecedor
+                      </span>
+                    ) : null}
+                    {linha.contratacao?.vigente ? (
+                      <div className="text-[10px] text-slate-600">
+                        Vigente ·{" "}
+                        <Link
+                          href={hrefAtendimento(linha.contratacao.vigente)}
+                          className="font-semibold text-blue-700 hover:underline"
+                        >
+                          {linha.contratacao.vigente.nome}
+                        </Link>
+                        {linha.contratacao.vigente.sei
+                          ? ` · SEI ${linha.contratacao.vigente.sei}`
+                          : ""}
+                      </div>
+                    ) : null}
+                    {linha.contratacao?.sucessor ? (
+                      <div className="text-[10px] text-slate-600">
+                        <Link
+                          href={hrefAtendimento(linha.contratacao.sucessor)}
+                          className="font-semibold text-blue-700 hover:underline"
+                        >
+                          {rotuloSucessor(linha.contratacao.sucessor)}:{" "}
+                          {textoSucessor(linha.contratacao.sucessor)}
+                        </Link>
+                      </div>
+                    ) : null}
+                    {!linha.contratacao?.vigente &&
+                    !linha.contratacao?.sucessor &&
+                    linha.processoSeiContratacao ? (
                       <span className="block text-[10px] text-slate-500">
                         SEI: {linha.processoSeiContratacao}
                       </span>
                     ) : null}
                   </div>
-                  <StatusBadge
-                    kind="statusContrato"
-                    value={linha.statusContratoAtual}
-                    fallbackLabel="Não informado"
-                  />
+                  <div className="flex flex-wrap items-center gap-1">
+                    <StatusBadge
+                      kind="statusContrato"
+                      value={linha.statusContratoAtual}
+                      fallbackLabel="Não informado"
+                    />
+                    {linha.tipoContratoAtual &&
+                    linha.tipoContratoAtual !== "N_A" ? (
+                      <StatusBadge
+                        kind="tipoContrato"
+                        value={linha.tipoContratoAtual}
+                      />
+                    ) : null}
+                  </div>
                 </div>
               </div>
             );
@@ -240,7 +299,34 @@ export function UnitItemsPanel({
                           </span>
                         ) : null}
                       </div>
-                      {linha.processoSeiContratacao ? (
+                      {linha.contratacao?.vigente ? (
+                        <div className="mt-0.5 text-[11px] text-slate-600">
+                          Vigente ·{" "}
+                          <Link
+                            href={hrefAtendimento(linha.contratacao.vigente)}
+                            className="font-semibold text-blue-700 hover:underline"
+                          >
+                            {linha.contratacao.vigente.nome}
+                          </Link>
+                          {linha.contratacao.vigente.sei
+                            ? ` · SEI ${linha.contratacao.vigente.sei}`
+                            : ""}
+                        </div>
+                      ) : null}
+                      {linha.contratacao?.sucessor ? (
+                        <div className="mt-0.5 text-[11px] text-slate-600">
+                          <Link
+                            href={hrefAtendimento(linha.contratacao.sucessor)}
+                            className="font-semibold text-blue-700 hover:underline"
+                          >
+                            {rotuloSucessor(linha.contratacao.sucessor)}:{" "}
+                            {textoSucessor(linha.contratacao.sucessor)}
+                          </Link>
+                        </div>
+                      ) : null}
+                      {!linha.contratacao?.vigente &&
+                      !linha.contratacao?.sucessor &&
+                      linha.processoSeiContratacao ? (
                         <div className="mt-0.5 text-[10px] text-slate-500">
                           SEI: {linha.processoSeiContratacao}
                         </div>
@@ -285,13 +371,15 @@ export function UnitItemsPanel({
 
                     <td className="px-3 py-2.5 align-top">
                       <div className="flex flex-col items-start gap-1">
-                        <span className="font-medium text-slate-800 leading-snug">
-                          {linha.fornecedorNome || (
-                            <span className="font-normal text-slate-400">
-                              Sem fornecedor
-                            </span>
-                          )}
-                        </span>
+                        {linha.fornecedorNome ? (
+                          <span className="font-medium text-slate-800 leading-snug">
+                            {linha.fornecedorNome}
+                          </span>
+                        ) : !linha.contratacao?.sucessor ? (
+                          <span className="font-normal text-slate-400">
+                            Sem fornecedor
+                          </span>
+                        ) : null}
                         <div className="flex flex-wrap items-center gap-1">
                           <StatusBadge
                             kind="statusContrato"

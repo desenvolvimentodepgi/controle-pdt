@@ -243,15 +243,17 @@ export const STATUS_CONTRATO_COLORS: Record<StatusContrato, string> = {
 
 export const TIPO_CONTRATO_LABELS: Record<TipoContrato, string> = {
   LICITATORIO: "Licitatório",
+  EMERGENCIAL: "Emergencial",
   INDENIZATORIO: "Indenizatório",
-  DISPENSA_LICITACAO: "Dispensa de Licitação",
+  ATA_REGISTRO_PRECO: "Ata de Registro de Preço",
   N_A: "N/A",
 };
 
 export const TIPO_CONTRATO_COLORS: Record<TipoContrato, string> = {
   LICITATORIO: "bg-blue-50 text-blue-700 border-blue-200",
+  EMERGENCIAL: "bg-purple-50 text-purple-700 border-purple-200",
   INDENIZATORIO: "bg-orange-50 text-orange-700 border-orange-200",
-  DISPENSA_LICITACAO: "bg-purple-50 text-purple-700 border-purple-200",
+  ATA_REGISTRO_PRECO: "bg-teal-50 text-teal-700 border-teal-200",
   N_A: "bg-slate-100 text-slate-600 border-slate-200",
 };
 
@@ -345,6 +347,10 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   BACKUP_CREATE: "Backup Manual",
 };
 
+const LEGACY_ENUM_ALIASES: Record<string, string> = {
+  DISPENSA_LICITACAO: "EMERGENCIAL",
+};
+
 /** Safe lookup helper returning the localized label or the raw code as fallback. */
 export function getEnumLabel(
   labels: Record<string, string>,
@@ -352,7 +358,8 @@ export function getEnumLabel(
   fallback = "—"
 ): string {
   if (!value) return fallback;
-  return labels[value] ?? value;
+  const alias = LEGACY_ENUM_ALIASES[value];
+  return labels[value] ?? (alias ? labels[alias] : undefined) ?? value;
 }
 
 /** Safe lookup helper returning the badge CSS classes or neutral default classes. */
@@ -362,5 +369,6 @@ export function getEnumColor(
   fallback = "bg-slate-100 text-slate-600 border-slate-200"
 ): string {
   if (!value) return fallback;
-  return colors[value] ?? fallback;
+  const alias = LEGACY_ENUM_ALIASES[value];
+  return colors[value] ?? (alias ? colors[alias] : undefined) ?? fallback;
 }

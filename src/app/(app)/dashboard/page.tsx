@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, BarChart3, RefreshCw } from "lucide-react";
-import { ActionRadarCard } from "@/components/dashboard-gerencial/ActionRadarCard";
 import { BudgetByUnitTypeChart } from "@/components/dashboard-gerencial/BudgetByUnitTypeChart";
 import { ContractGovernanceCard } from "@/components/dashboard-gerencial/ContractGovernanceCard";
 import { DashboardFilterBar } from "@/components/dashboard-gerencial/DashboardFilterBar";
@@ -114,7 +113,7 @@ export default function DashboardGerencialPage() {
             </h1>
           </div>
           <p className="mt-1 text-xs sm:text-sm text-slate-600">
-            Visão executiva anualizada dos Planos de Trabalho, governança contratual e radar de vencimentos.
+            Visão executiva anualizada dos Planos de Trabalho e governança contratual.
           </p>
         </div>
 
@@ -226,7 +225,7 @@ export default function DashboardGerencialPage() {
         />
       </div>
 
-      {/* Row 3: Concentração de Gastos Pareto (6 cols) + Radar de Ação (6 cols) */}
+      {/* Row 3: Concentração de Gastos Pareto (12 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <ParetoConcentrationCard
           paretoGrupos={data?.paretoGrupos ?? []}
@@ -239,16 +238,7 @@ export default function DashboardGerencialPage() {
             handleFilterChange({ subcategoria })
           }
           onSelectServico={(servico) => handleFilterChange({ servico })}
-        />
-
-        <ActionRadarCard
-          radarVigencias={data?.radarVigencias ?? null}
-          radarRevisoes={data?.radarRevisoes ?? null}
-          selectedContrato={filters.contratoGestao}
-          loading={loading}
-          onSelectContrato={(contratoGestao) =>
-            handleFilterChange({ contratoGestao })
-          }
+          className="lg:col-span-12"
         />
       </div>
 

@@ -32,8 +32,10 @@ const STATUS_COLORS: Record<string, string> = {
 
 const TIPO_COLORS: Record<string, string> = {
   LICITATORIO: "#1d4ed8", // blue-700
+  EMERGENCIAL: "#7c3aed", // violet-600
   INDENIZATORIO: "#ea580c", // orange-600
-  DISPENSA_LICITACAO: "#7c3aed", // violet-600
+  ATA_REGISTRO_PRECO: "#0891b2", // cyan-600
+  DISPENSA_LICITACAO: "#7c3aed", // violet-600 (legado)
   N_A: "#94a3b8", // slate-400
   NAO_INFORMADO: "#cbd5e1", // slate-300
 };

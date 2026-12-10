@@ -1,18 +1,36 @@
 import { z } from "zod";
 
-export const modalidades = ["LICITATORIO", "DISPENSA_LICITACAO"] as const;
+export const modalidades = [
+  "LICITATORIO",
+  "EMERGENCIAL",
+  "INDENIZATORIO",
+  "ATA_REGISTRO_PRECO",
+] as const;
+export type ModalidadeContratacao = (typeof modalidades)[number];
+
 export const agrupamentos = ["LOTE_UNICO", "POR_ITEM", "POR_LOTE"] as const;
+export type AgrupamentoContratacao = (typeof agrupamentos)[number];
+
 export const resultados = ["HOMOLOGADA", "FRACASSADA"] as const;
 export const bases = ["MENSAL", "PONTUAL"] as const;
 export const tiposOrdem = ["SERVICO", "FORNECIMENTO"] as const;
+export const custeiosItem = ["REGULAR", "INVESTIMENTO"] as const;
+
+export function modalidadeComDisputa(modalidade: string): boolean {
+  return modalidade === "LICITATORIO" || modalidade === "ATA_REGISTRO_PRECO";
+}
 
 export const labels: Record<string, string> = {
   LICITATORIO: "Licitação",
-  DISPENSA_LICITACAO: "Dispensa de licitação",
+  EMERGENCIAL: "Emergencial",
+  DISPENSA_LICITACAO: "Emergencial",
   INDENIZATORIO: "Indenizatório",
+  ATA_REGISTRO_PRECO: "Ata de Registro de Preço",
   LOTE_UNICO: "Lote único",
   POR_ITEM: "Por item",
   POR_LOTE: "Por lote",
+  REGULAR: "Regular (Mensal)",
+  INVESTIMENTO: "Investimento (Pontual)",
   PENDENTE: "Pendente",
   HOMOLOGADA: "Homologado",
   FRACASSADA: "Fracassado",
@@ -22,7 +40,10 @@ export const labels: Record<string, string> = {
   FORNECIMENTO: "Ordem de Fornecimento",
   NAO_INICIADO: "Não Iniciado",
   ABERTA_LICITACAO: "Abertura do Processo Licitatório",
-  ABERTA_DISPENSA: "Abertura do Processo de Dispensa",
+  ABERTA_ATA: "Abertura de Ata de Registro de Preço",
+  ABERTA_EMERGENCIAL: "Abertura de Processo Emergencial",
+  ABERTA_INDENIZATORIO: "Abertura de Processo Indenizatório",
+  ABERTA_DISPENSA: "Abertura de Processo Emergencial",
   AUTORIZADA: "Autorizada",
   PARCIAL: "Resultado parcial",
   ASSINADO: "Contrato assinado",
@@ -32,8 +53,19 @@ export const labels: Record<string, string> = {
 };
 
 const id = z.string().trim().min(1).max(100);
+const optionalId = z.union([id, z.literal("").transform(() => null)]).nullable().optional();
 const shortText = z.string().trim().min(1).max(120);
+const optionalShortText = z
+  .union([shortText, z.literal("").transform(() => undefined)])
+  .nullable()
+  .optional()
+  .transform((value) => value ?? undefined);
 const longText = z.string().trim().min(1).max(1500);
+const optionalLongText = z
+  .union([longText, z.literal("").transform(() => undefined)])
+  .nullable()
+  .optional()
+  .transform((value) => value ?? undefined);
 const money = z.number().nonnegative().max(999999999999).finite().multipleOf(0.01);
 const quantity = z.number().positive().max(99999999).finite().multipleOf(0.0001);
 const date = z.string().refine((value) => {
@@ -41,23 +73,30 @@ const date = z.string().refine((value) => {
   const parsed = new Date(value);
   return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
 }, "Informe uma data válida no formato AAAA-MM-DD.");
-const cnpj = shortText.transform((value) => value.replace(/[./\s-]/g, "").toUpperCase())
+const optionalDate = z
+  .union([date, z.literal("").transform(() => undefined)])
+  .nullable()
+  .optional()
+  .transform((value) => value ?? undefined);
+const cnpj = shortText
+  .transform((value) => value.replace(/[./\s-]/g, "").toUpperCase())
   .refine((value) => /^[A-Z0-9]{12}\d{2}$/.test(value), "Informe um CNPJ com 14 caracteres.");
 
 const processFields = {
   modalidade: z.enum(modalidades),
-  agrupamento: z.enum(agrupamentos),
+  agrupamento: z.enum(agrupamentos).default("LOTE_UNICO"),
   objeto: longText,
-  sei: shortText.optional(),
+  sei: optionalShortText,
   origemTentativaId: id.optional(),
   legado: z.boolean().default(false),
 };
 
 export const contractSchema = z.object({
   numero: shortText,
+  numeroAditivo: optionalShortText,
   fornecedor: shortText,
   cnpj,
-  assinatura: date,
+  assinatura: optionalDate,
   inicioVigencia: date,
   fimVigencia: date,
   valorGlobal: money,
@@ -65,8 +104,9 @@ export const contractSchema = z.object({
     itemId: id,
     tentativaId: id,
     quantidade: quantity,
-    valorUnitario: money,
-    base: z.enum(bases),
+    valorContrato: money.nullable().optional(),
+    valorUnitario: money.nullable().optional(),
+    base: z.enum(bases).optional(),
   })).min(1).max(2000),
 });
 
@@ -89,35 +129,101 @@ export const indemnitySchema = z.object({
   numeroOrdem: shortText,
 });
 
-const groupItem = z.object({ linhaId: id, objeto: longText });
+const groupItem = z.object({
+  sedeEmserh: z.boolean().default(false),
+  unidadeId: optionalId,
+  linhaId: optionalId,
+  foraDoPlano: z.boolean().default(false),
+  objeto: optionalLongText,
+  custeio: z.enum(custeiosItem).optional(),
+  quantidade: quantity.default(1),
+  valorMapaApuracao: money.nullable().optional(),
+  valorLicitado: money.nullable().optional(),
+});
+
+const legacyItem = z.object({
+  sedeEmserh: z.boolean().default(false),
+  unidadeId: optionalId,
+  linhaId: optionalId,
+  foraDoPlano: z.boolean().default(false),
+  descricaoObjeto: optionalLongText,
+  custeio: z.enum(custeiosItem).optional(),
+  quantidade: quantity,
+  valorContrato: money.nullable().optional(),
+  valorUnitario: money.nullable().optional(),
+  base: z.enum(bases).optional(),
+});
+
 const referenceInput = z.object({
   numero: shortText,
+  numeroAditivo: optionalShortText,
   fornecedor: shortText,
   cnpj,
-  assinatura: date,
+  assinatura: optionalDate,
   inicioVigencia: date,
   fimVigencia: date,
   valorGlobal: money,
-  linhas: z.array(z.object({ linhaId: id, quantidade: quantity, valorUnitario: money, base: z.enum(bases) })).min(1).max(2000),
+  linhas: z.array(legacyItem).min(1).max(2000),
   ordens: z.array(z.object({
-    tipo: z.enum(tiposOrdem), numero: shortText, inicio: date, linhaIds: z.array(id).min(1),
+    tipo: z.enum(tiposOrdem),
+    numero: shortText,
+    inicio: date,
+    linhaIds: z.array(id).min(1),
   })).max(2000).default([]),
 });
 
 export const actionSchema = z.discriminatedUnion("acao", [
   z.object({ acao: z.literal("criar"), ...processFields }),
-  z.object({ acao: z.literal("editar"), objeto: longText }),
+  z.object({ acao: z.literal("editar"), objeto: longText, agrupamento: z.enum(agrupamentos).optional() }),
   z.object({ acao: z.literal("abrir"), sei: shortText, data: date }),
   z.object({ acao: z.literal("autorizar"), data: date }),
-  z.object({ acao: z.literal("incluirDisputa"), codigo: shortText, objeto: longText, itens: z.array(groupItem).min(1).max(2000) }),
-  z.object({ acao: z.literal("editarDisputa"), disputaId: id, codigo: shortText, objeto: longText, itens: z.array(groupItem).min(1).max(2000) }),
-  z.object({ acao: z.literal("registrarResultado"), tentativaId: id, resultado: z.enum(resultados), data: date, observacao: longText.optional() }),
+  z.object({
+    acao: z.literal("incluirDisputa"),
+    codigo: optionalShortText,
+    objeto: optionalLongText,
+    itens: z.array(groupItem).min(1).max(2000),
+  }),
+  z.object({
+    acao: z.literal("editarDisputa"),
+    disputaId: id,
+    codigo: shortText,
+    objeto: optionalLongText,
+    itens: z.array(groupItem).min(1).max(2000),
+  }),
+  z.object({
+    acao: z.literal("atualizarValoresItem"),
+    itemId: id,
+    valorMapaApuracao: money.nullable().optional(),
+    valorLicitado: money.nullable().optional(),
+  }),
+  z.object({
+    acao: z.literal("atualizarValorCobertura"),
+    contratoId: id,
+    coberturaId: id,
+    valorContrato: money.nullable(),
+  }),
+  z.object({
+    acao: z.literal("registrarResultado"),
+    tentativaId: id,
+    resultado: z.enum(resultados),
+    data: date,
+    observacao: optionalLongText,
+  }),
   z.object({ acao: z.literal("repetir"), disputaId: id }),
   z.object({ acao: z.literal("assinar"), ...contractSchema.shape }),
   z.object({ acao: z.literal("ordinacao"), ...orderSchema.shape }),
   z.object({ acao: z.literal("indenizatorio"), ...indemnitySchema.shape }),
   z.object({ acao: z.literal("arquivar"), contratoId: id.optional(), motivo: longText }),
-  z.object({ acao: z.literal("legado"), ...processFields, contrato: referenceInput }),
+  z.object({
+    acao: z.literal("legado"),
+    modalidade: z.enum(modalidades),
+    agrupamento: z.enum(agrupamentos).default("LOTE_UNICO"),
+    objeto: optionalLongText,
+    sei: optionalShortText,
+    origemTentativaId: id.optional(),
+    legado: z.boolean().default(true),
+    contrato: referenceInput,
+  }),
 ]);
 
 export type ContractAction = z.infer<typeof actionSchema>;
@@ -153,12 +259,15 @@ export function estadoProcesso(
   arquivado = false,
 ) {
   if (arquivado) return "ARQUIVADO";
-  if (modalidade === "DISPENSA_LICITACAO" && autorizado) return "AUTORIZADA";
+  if (!modalidadeComDisputa(modalidade) && autorizado) return "AUTORIZADA";
   if (homologados && fracassados) return "PARCIAL";
   if (fracassados && !homologados && !pendentes) return "FRACASSADA";
   if (homologados && !pendentes) return "HOMOLOGADA";
   if (!aberto) return "NAO_INICIADO";
-  return modalidade === "LICITATORIO" ? "ABERTA_LICITACAO" : "ABERTA_DISPENSA";
+  if (modalidade === "LICITATORIO") return "ABERTA_LICITACAO";
+  if (modalidade === "ATA_REGISTRO_PRECO") return "ABERTA_ATA";
+  if (modalidade === "INDENIZATORIO") return "ABERTA_INDENIZATORIO";
+  return "ABERTA_EMERGENCIAL";
 }
 
 export function rotuloEtapaProcesso(value: string) {
@@ -167,13 +276,20 @@ export function rotuloEtapaProcesso(value: string) {
   return labels[value] ?? value;
 }
 
+export type StatusInstrumento = "ARQUIVADO" | "ENCERRADO" | "EM_EXECUCAO" | "ASSINADO";
+
 export function statusInstrumento(
   hoje: string,
+  inicioVigencia: string,
   fimVigencia: string,
-  inicios: string[],
+  iniciosOrdens: string[],
   arquivado = false,
-) {
+  legado = false,
+): StatusInstrumento {
   if (arquivado) return "ARQUIVADO";
   if (fimVigencia < hoje) return "ENCERRADO";
-  return inicios.some((inicio) => inicio <= hoje) ? "EM_EXECUCAO" : "ASSINADO";
+  if (legado) {
+    return inicioVigencia <= hoje ? "EM_EXECUCAO" : "ASSINADO";
+  }
+  return iniciosOrdens.some((inicio) => inicio <= hoje) ? "EM_EXECUCAO" : "ASSINADO";
 }

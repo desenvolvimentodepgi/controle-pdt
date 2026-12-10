@@ -16,6 +16,7 @@ import {
   ClipboardCheck,
   FileText,
   FileSpreadsheet,
+  Gavel,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -71,6 +72,13 @@ const NAV_ITEMS: NavItem[] = [
     shortLabel: "Cadastro",
     icon: SlidersHorizontal,
     unitManagerOnly: true,
+  },
+  {
+    href: "/licitacoes",
+    label: "Gestão de Licitações",
+    shortLabel: "Licitações",
+    icon: Gavel,
+    homologacaoOnly: true,
   },
   {
     href: "/contratos",

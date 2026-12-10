@@ -2,7 +2,12 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { canManageUnit } from "@/lib/permissions";
 import {
-  diaBanco, diaISO, hojeSaoPaulo, type ContractAction, type ContractActor,
+  diaBanco,
+  diaISO,
+  hojeSaoPaulo,
+  modalidadeComDisputa,
+  type ContractAction,
+  type ContractActor,
 } from "./domain";
 
 export class ErroContratacao extends Error {
@@ -16,6 +21,10 @@ export type DbContrato = Prisma.TransactionClient;
 
 function exigir(value: unknown, message: string, status = 400): asserts value {
   if (!value) throw new ErroContratacao(message, status);
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 export async function transacaoContratos<T>(run: (db: DbContrato) => Promise<T>, timeout = 30000) {
@@ -34,7 +43,11 @@ export async function transacaoContratos<T>(run: (db: DbContrato) => Promise<T>,
 }
 
 async function auditar(
-  db: DbContrato, processoId: string, actor: ContractActor, action: string, data: unknown,
+  db: DbContrato,
+  processoId: string,
+  actor: ContractActor,
+  action: string,
+  data: unknown,
   motivo?: string,
 ) {
   await db.auditLog.create({
@@ -52,20 +65,53 @@ async function auditar(
 }
 
 export async function linhasAtivas(db: DbContrato, ids: string[]) {
-  const distinct = [...new Set(ids)];
+  const distinct = [...new Set(ids.filter(Boolean))];
+  if (!distinct.length) {
+    return new Map<string, { id: string; unidadeId: string; descricao: string; custeio: string; valorAtual: number }>();
+  }
   const linhas = await db.linhaPdt.findMany({
     where: { id: { in: distinct }, ativa: true, archivedAt: null, unidade: { ativa: true, archivedAt: null } },
-    select: { id: true, descricao: true, custeio: true },
+    select: { id: true, unidadeId: true, descricao: true, custeio: true, valorAtual: true },
   });
   exigir(linhas.length === distinct.length, "Uma das linhas do PDT está inativa, arquivada ou não existe.");
   return new Map(linhas.map((linha) => [linha.id, linha]));
 }
 
+async function unidadesAtivas(db: DbContrato, ids: string[]) {
+  const distinct = [...new Set(ids.filter(Boolean))];
+  if (!distinct.length) {
+    return new Map<string, { id: string; nome: string }>();
+  }
+  const unidades = await db.unidade.findMany({
+    where: { id: { in: distinct }, ativa: true, archivedAt: null },
+    select: { id: true, nome: true },
+  });
+  exigir(unidades.length === distinct.length, "Uma das unidades selecionadas está inativa, arquivada ou não existe.");
+  return new Map(unidades.map((u) => [u.id, u]));
+}
+
+function coberturaPendenteWhere(hojeDate: Date): Prisma.CoberturaInstrumentoWhereInput {
+  return {
+    OR: [
+      {
+        contrato: { processo: { legado: true }, inicioVigencia: { gt: hojeDate } },
+      },
+      {
+        contrato: { processo: { legado: false } },
+        OR: [{ ordemId: null }, { ordem: { inicio: { gt: hojeDate } } }],
+      },
+    ],
+  };
+}
+
 async function conferirSucessor(db: DbContrato, processoId: string, ids: string[], hoje: string) {
+  const distinct = [...new Set(ids.filter(Boolean))];
+  if (!distinct.length) return;
+  const hojeDate = diaBanco(hoje);
   const [itens, contratos] = await Promise.all([
     db.itemDisputa.findMany({
       where: {
-        linhaId: { in: ids },
+        linhaId: { in: distinct },
         disputa: { processoId: { not: processoId }, processo: { archivedAt: null, legado: false } },
       },
       select: {
@@ -76,16 +122,16 @@ async function conferirSucessor(db: DbContrato, processoId: string, ids: string[
           },
         },
         coberturas: {
-          where: { ordem: { inicio: { lte: diaBanco(hoje) } } },
+          where: { ordem: { inicio: { lte: hojeDate } } },
           select: { id: true },
         },
       },
     }),
     db.coberturaInstrumento.findFirst({
       where: {
-        linhaId: { in: ids },
-        contrato: { processoId: { not: processoId }, archivedAt: null, fimVigencia: { gte: diaBanco(hoje) } },
-        OR: [{ ordemId: null }, { ordem: { inicio: { gt: diaBanco(hoje) } } }],
+        linhaId: { in: distinct },
+        contrato: { processoId: { not: processoId }, archivedAt: null, fimVigencia: { gte: hojeDate } },
+        ...coberturaPendenteWhere(hojeDate),
       },
       select: { id: true },
     }),
@@ -99,10 +145,14 @@ async function conferirSucessor(db: DbContrato, processoId: string, ids: string[
 type CadastroProcesso = Extract<ContractAction, { acao: "criar" | "legado" }>;
 
 async function criarProcesso(db: DbContrato, data: CadastroProcesso, hoje: string) {
-  exigir(
-    data.modalidade === "LICITATORIO" || data.agrupamento === "LOTE_UNICO",
-    "Para dispensa, use um único conjunto de itens.",
-  );
+  const isLegado = data.acao === "legado";
+  const agrupamento = isLegado || !modalidadeComDisputa(data.modalidade)
+    ? "LOTE_UNICO"
+    : data.agrupamento;
+  const objeto = isLegado
+    ? (data.objeto?.trim() || `Contrato ${data.contrato.numero} · ${data.contrato.fornecedor}`)
+    : data.objeto;
+
   const origem = data.origemTentativaId && await db.tentativaDisputa.findUnique({
     where: { id: data.origemTentativaId },
     include: { disputa: { include: { itens: true, tentativas: { orderBy: { rodada: "desc" }, take: 1 } } } },
@@ -113,13 +163,27 @@ async function criarProcesso(db: DbContrato, data: CadastroProcesso, hoje: strin
   }
   const processo = await db.processoContratacao.create({
     data: {
-      modalidade: data.modalidade, agrupamento: data.agrupamento, objeto: data.objeto,
-      sei: data.sei, origemTentativaId: data.origemTentativaId, legado: data.acao === "legado",
+      modalidade: data.modalidade,
+      agrupamento,
+      objeto,
+      sei: data.sei,
+      origemTentativaId: data.origemTentativaId,
+      legado: isLegado,
     },
   });
   if (origem) {
-    const itens = origem.disputa.itens.map(({ linhaId, objeto }) => ({ linhaId, objeto }));
-    if (data.agrupamento === "POR_ITEM") {
+    const itens = origem.disputa.itens.map((item) => ({
+      sedeEmserh: item.sedeEmserh,
+      unidadeId: item.unidadeId,
+      linhaId: item.linhaId,
+      foraDoPlano: item.foraDoPlano,
+      objeto: item.objeto,
+      custeio: (item.custeio === "INVESTIMENTO" ? "INVESTIMENTO" : "REGULAR") as "REGULAR" | "INVESTIMENTO",
+      quantidade: item.quantidade.toNumber(),
+      valorMapaApuracao: item.valorMapaApuracao ? item.valorMapaApuracao.toNumber() : null,
+      valorLicitado: item.valorLicitado ? item.valorLicitado.toNumber() : null,
+    }));
+    if (agrupamento === "POR_ITEM") {
       const porObjeto = new Map<string, typeof itens>();
       for (const item of itens) {
         const key = item.objeto.toLowerCase();
@@ -139,20 +203,126 @@ async function criarProcesso(db: DbContrato, data: CadastroProcesso, hoje: strin
 
 type DisputaInput = Pick<Extract<ContractAction, { acao: "incluirDisputa" }>, "codigo" | "objeto" | "itens">;
 
+async function resolverItensDisputa(db: DbContrato, rawItens: DisputaInput["itens"]) {
+  const linhaIds: string[] = [];
+  const unidadeIds: string[] = [];
+
+  for (const item of rawItens) {
+    if (item.sedeEmserh) {
+      exigir(!item.unidadeId && !item.linhaId, "Item da Sede EMSERH não deve ser vinculado a unidade nem linha do PDT.");
+      exigir(item.objeto?.trim(), "Informe a descrição do item para a Sede EMSERH.");
+      exigir(item.custeio, "Selecione o custeio do item.");
+    } else if (item.foraDoPlano) {
+      exigir(item.unidadeId, "Selecione a unidade para o item fora do PDT.");
+      exigir(!item.linhaId, "Item fora do PDT (OUTRO) não deve ter linha do PDT vinculada.");
+      exigir(item.objeto?.trim(), "Informe a descrição do item fora do PDT.");
+      exigir(item.custeio, "Selecione o custeio do item.");
+      unidadeIds.push(item.unidadeId);
+    } else {
+      exigir(item.linhaId, "Selecione uma linha do PDT, marque OUTRO ou selecione Sede EMSERH.");
+      linhaIds.push(item.linhaId);
+    }
+  }
+
+  const [linhasMap, unidadesMap] = await Promise.all([
+    linhasAtivas(db, linhaIds),
+    unidadesAtivas(db, unidadeIds),
+  ]);
+
+  const resolvidos = rawItens.map((item) => {
+    if (item.sedeEmserh) {
+      return {
+        sedeEmserh: true,
+        unidadeId: null as string | null,
+        linhaId: null as string | null,
+        foraDoPlano: false,
+        objeto: item.objeto!.trim(),
+        custeio: item.custeio!,
+        quantidade: item.quantidade,
+        valorPdt: null as number | null,
+        valorMapaApuracao: item.valorMapaApuracao ?? null,
+        valorLicitado: item.valorLicitado ?? null,
+      };
+    }
+    if (item.foraDoPlano) {
+      exigir(unidadesMap.has(item.unidadeId!), "Unidade não encontrada.");
+      return {
+        sedeEmserh: false,
+        unidadeId: item.unidadeId!,
+        linhaId: null as string | null,
+        foraDoPlano: true,
+        objeto: item.objeto!.trim(),
+        custeio: item.custeio!,
+        quantidade: item.quantidade,
+        valorPdt: null as number | null,
+        valorMapaApuracao: item.valorMapaApuracao ?? null,
+        valorLicitado: item.valorLicitado ?? null,
+      };
+    }
+    const linha = linhasMap.get(item.linhaId!)!;
+    if (item.unidadeId) {
+      exigir(linha.unidadeId === item.unidadeId, "A linha do PDT selecionada não pertence à unidade informada.");
+    }
+    return {
+      sedeEmserh: false,
+      unidadeId: linha.unidadeId,
+      linhaId: linha.id,
+      foraDoPlano: false,
+      objeto: linha.descricao,
+      custeio: linha.custeio,
+      quantidade: item.quantidade,
+      valorPdt: linha.valorAtual,
+      valorMapaApuracao: item.valorMapaApuracao ?? null,
+      valorLicitado: item.valorLicitado ?? null,
+    };
+  });
+
+  return { resolvidos, linhaIds };
+}
+
+async function proximoCodigoDisputa(db: DbContrato, processoId: string): Promise<string> {
+  const existentes = await db.disputaContratacao.findMany({
+    where: { processoId },
+    select: { codigo: true },
+  });
+  let maxNumeric = 0;
+  for (const row of existentes) {
+    const trimmed = row.codigo.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (parsed > maxNumeric) maxNumeric = parsed;
+    }
+  }
+  return String(maxNumeric + 1);
+}
+
 async function gravarDisputa(
-  db: DbContrato, processo: { id: string; agrupamento: string; legado: boolean },
-  data: DisputaInput, hoje: string, disputaId?: string,
+  db: DbContrato,
+  processo: { id: string; agrupamento: string; legado: boolean },
+  data: DisputaInput,
+  hoje: string,
+  disputaId?: string,
 ) {
   exigir(!processo.legado, "Contratos cadastrados diretamente usam as linhas do instrumento.");
-  if (processo.agrupamento === "POR_ITEM") {
-    exigir(new Set(data.itens.map(({ objeto }) => objeto.toLowerCase())).size === 1,
-      "Cada disputa por item deve conter um único item, que pode atender várias linhas do PDT.");
+  const { resolvidos, linhaIds } = await resolverItensDisputa(db, data.itens);
+
+  if (processo.agrupamento === "POR_ITEM" && resolvidos.length > 1) {
+    exigir(
+      new Set(resolvidos.map(({ objeto }) => objeto.toLowerCase())).size === 1,
+      "Cada disputa por item deve conter um único item, que pode atender várias linhas do PDT.",
+    );
   }
-  const ids = data.itens.map((item) => item.linhaId);
-  const registros = new Set(data.itens.map(({ linhaId, objeto }) => JSON.stringify([linhaId, objeto.toLowerCase()])));
-  exigir(registros.size === data.itens.length, "O mesmo objeto está repetido na mesma linha da disputa.");
-  await linhasAtivas(db, ids);
-  await conferirSucessor(db, processo.id, ids, hoje);
+
+  const registros = new Set(
+    resolvidos.map(({ sedeEmserh, unidadeId, linhaId, objeto }) =>
+      JSON.stringify([sedeEmserh, unidadeId ?? "", linhaId ?? "", objeto.toLowerCase()]),
+    ),
+  );
+  exigir(registros.size === resolvidos.length, "O mesmo item está repetido nesta disputa.");
+
+  await conferirSucessor(db, processo.id, linhaIds, hoje);
+
+  const objetoDisputa = data.objeto?.trim() || resolvidos[0].objeto;
 
   if (disputaId) {
     const atual = await db.disputaContratacao.findFirst({
@@ -163,64 +333,125 @@ async function gravarDisputa(
       },
     });
     exigir(atual, "Disputa não encontrada.", 404);
-    exigir(atual.tentativas.length === 1 && atual.tentativas[0].resultado === "PENDENTE",
-      "A estrutura da disputa fica vinculada ao histórico depois do primeiro resultado.");
-    exigir(atual.itens.every((item) => item._count.coberturas === 0),
-      "Uma disputa com itens vinculados a um contrato preserva os vínculos do instrumento.");
+    exigir(
+      atual.tentativas.length === 1 && atual.tentativas[0].resultado === "PENDENTE",
+      "A estrutura da disputa fica vinculada ao histórico depois do primeiro resultado.",
+    );
+    exigir(
+      atual.itens.every((item) => item._count.coberturas === 0),
+      "Uma disputa com itens vinculados a um contrato preserva os vínculos do instrumento.",
+    );
+    const codigo = data.codigo?.trim() || atual.codigo;
     await db.itemDisputa.deleteMany({ where: { disputaId } });
     return db.disputaContratacao.update({
       where: { id: disputaId },
-      data: { codigo: data.codigo, objeto: data.objeto, itens: { create: data.itens } },
+      data: { codigo, objeto: objetoDisputa, itens: { create: resolvidos } },
     });
   }
-  if (processo.agrupamento === "LOTE_UNICO") {
-    const count = await db.disputaContratacao.count({ where: { processoId: processo.id } });
-    exigir(count === 0, "Já existe um lote único neste processo.");
-  }
+
+  const codigo = data.codigo?.trim() || (await proximoCodigoDisputa(db, processo.id));
   return db.disputaContratacao.create({
     data: {
-      processoId: processo.id, codigo: data.codigo, objeto: data.objeto,
-      itens: { create: data.itens }, tentativas: { create: { rodada: 1 } },
+      processoId: processo.id,
+      codigo,
+      objeto: objetoDisputa,
+      itens: { create: resolvidos },
+      tentativas: { create: { rodada: 1 } },
     },
   });
 }
 
 async function conferirContratoPendente(db: DbContrato, ids: string[], hoje: string) {
+  const distinct = [...new Set(ids.filter(Boolean))];
+  if (!distinct.length) return;
+  const hojeDate = diaBanco(hoje);
   const conflito = await db.coberturaInstrumento.findFirst({
     where: {
-      linhaId: { in: ids },
-      OR: [{ ordemId: null }, { ordem: { inicio: { gt: diaBanco(hoje) } } }],
-      contrato: { archivedAt: null, fimVigencia: { gte: diaBanco(hoje) } },
+      linhaId: { in: distinct },
+      contrato: { archivedAt: null, fimVigencia: { gte: hojeDate } },
+      ...coberturaPendenteWhere(hojeDate),
     },
     select: { id: true },
   });
   exigir(!conflito, "Uma linha já tem outro contrato assinado aguardando entrada em execução.", 409);
 }
 
-type ContratoInput = Pick<Extract<ContractAction, { acao: "assinar" }>,
-  "numero" | "fornecedor" | "cnpj" | "assinatura" | "inicioVigencia" | "fimVigencia" | "valorGlobal">;
+type ContratoInput = Pick<
+  Extract<ContractAction, { acao: "assinar" }>,
+  "numero" | "numeroAditivo" | "fornecedor" | "cnpj" | "assinatura" | "inicioVigencia" | "fimVigencia" | "valorGlobal"
+>;
 type CoberturaInput = Prisma.CoberturaInstrumentoUncheckedCreateWithoutContratoInput;
 
+function resolverValoresCobertura(
+  quantidade: number,
+  valorContrato?: number | null,
+  valorUnitario?: number | null,
+): { valorContrato: number | null; valorUnitario: number | null } {
+  if (valorContrato !== undefined) {
+    if (valorContrato === null) {
+      return { valorContrato: null, valorUnitario: null };
+    }
+    const unit =
+      valorUnitario !== undefined && valorUnitario !== null
+        ? valorUnitario
+        : quantidade > 0
+          ? round2(valorContrato / quantidade)
+          : null;
+    return { valorContrato, valorUnitario: unit };
+  }
+  if (valorUnitario !== undefined && valorUnitario !== null) {
+    return {
+      valorContrato: round2(quantidade * valorUnitario),
+      valorUnitario,
+    };
+  }
+  return { valorContrato: null, valorUnitario: null };
+}
+
 async function criarInstrumento(
-  db: DbContrato, processoId: string, data: ContratoInput,
-  coberturas: CoberturaInput[], hoje: string,
+  db: DbContrato,
+  processoId: string,
+  data: ContratoInput,
+  coberturas: CoberturaInput[],
+  hoje: string,
 ) {
-  exigir(data.assinatura <= hoje, "A data de assinatura não pode estar no futuro.");
-  exigir(data.assinatura <= data.inicioVigencia && data.inicioVigencia <= data.fimVigencia,
-    "Confira a ordem das datas de assinatura e vigência.");
-  const linhas = await linhasAtivas(db, coberturas.map(({ linhaId }) => linhaId));
+  if (data.assinatura) {
+    exigir(data.assinatura <= hoje, "A data de assinatura não pode estar no futuro.");
+    exigir(
+      data.assinatura <= data.inicioVigencia,
+      "A data de assinatura não pode ser posterior ao início da vigência.",
+    );
+  }
+  exigir(data.inicioVigencia <= data.fimVigencia, "Confira a ordem das datas de vigência.");
+
+  const linhaIds = coberturas
+    .map((c) => c.linhaId)
+    .filter((linhaId): linhaId is string => typeof linhaId === "string" && linhaId.length > 0);
+  const linhas = await linhasAtivas(db, linhaIds);
+
   for (const cobertura of coberturas) {
-    const linha = linhas.get(cobertura.linhaId)!;
-    exigir(cobertura.base === (linha.custeio === "REGULAR" ? "MENSAL" : "PONTUAL"),
-      "A base de cobrança deve ser mensal no custeio regular e pontual no investimento.");
+    if (cobertura.linhaId) {
+      const linha = linhas.get(cobertura.linhaId)!;
+      exigir(
+        cobertura.base === (linha.custeio === "REGULAR" ? "MENSAL" : "PONTUAL"),
+        "A base de cobrança deve ser mensal no custeio regular e pontual no investimento.",
+      );
+    }
   }
 
-  const { numero, fornecedor, cnpj, assinatura, inicioVigencia, fimVigencia, valorGlobal } = data;
+  const { numero, numeroAditivo, fornecedor, cnpj, assinatura, inicioVigencia, fimVigencia, valorGlobal } = data;
   return db.instrumentoFornecedor.create({
     data: {
-      processoId, numero, fornecedor, cnpj, valorGlobal,
-      assinatura: diaBanco(assinatura), inicioVigencia: diaBanco(inicioVigencia),
-      fimVigencia: diaBanco(fimVigencia), coberturas: { create: coberturas },
+      processoId,
+      numero,
+      numeroAditivo: numeroAditivo ?? null,
+      fornecedor,
+      cnpj,
+      valorGlobal,
+      assinatura: assinatura ? diaBanco(assinatura) : null,
+      inicioVigencia: diaBanco(inicioVigencia),
+      fimVigencia: diaBanco(fimVigencia),
+      coberturas: { create: coberturas },
     },
     include: { coberturas: true },
   });
@@ -230,54 +461,180 @@ type OrdemInput = Omit<Extract<ContractAction, { acao: "ordinacao" }>, "acao">;
 
 async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) {
   const contrato = await db.instrumentoFornecedor.findFirst({
-    where: { id: data.contratoId, processoId, archivedAt: null }, include: { coberturas: true },
+    where: { id: data.contratoId, processoId, archivedAt: null },
+    include: { coberturas: true },
   });
   exigir(contrato, "Contrato não encontrado neste processo.", 404);
-  exigir(data.inicio >= diaISO(contrato.inicioVigencia) && data.inicio <= diaISO(contrato.fimVigencia),
-    "O início da ordem precisa estar dentro da vigência do contrato.");
+  exigir(
+    data.inicio >= diaISO(contrato.inicioVigencia) && data.inicio <= diaISO(contrato.fimVigencia),
+    "O início da ordem precisa estar dentro da vigência do contrato.",
+  );
   const selecionadas = contrato.coberturas.filter((row) => data.coberturaIds.includes(row.id));
-  exigir(selecionadas.length === data.coberturaIds.length, "Confira as linhas selecionadas para a ordem.");
-  const linhaIds = [...new Set(selecionadas.map((row) => row.linhaId))];
-  const itensDaLinha = contrato.coberturas.filter((row) => linhaIds.includes(row.linhaId));
-  exigir(itensDaLinha.length === selecionadas.length, "Selecione todos os itens contratuais das linhas abrangidas pela ordem.");
-  exigir(selecionadas.every((row) => !row.ordemId), "Uma das linhas já faz parte de outra ordem deste contrato.");
-  await linhasAtivas(db, linhaIds);
+  exigir(selecionadas.length === data.coberturaIds.length, "Confira os itens selecionados para a ordem.");
+  exigir(selecionadas.every((row) => !row.ordemId), "Um dos itens já faz parte de outra ordem deste contrato.");
 
-  const conflito = await db.coberturaInstrumento.findFirst({
-    where: {
-      linhaId: { in: linhaIds }, contratoId: { not: contrato.id },
-      contrato: { archivedAt: null },
-      ordem: { inicio: diaBanco(data.inicio) },
-    },
-  });
-  exigir(!conflito, "Uma linha já tem uma ordem de outro contrato com a mesma data de início. Confira a sucessão.", 409);
-  const empateIndenizatorio = await db.atendimentoIndenizatorio.findFirst({
-    where: { linhaId: { in: linhaIds }, archivedAt: null, inicio: { equals: diaBanco(data.inicio) } },
-  });
-  exigir(!empateIndenizatorio, "Uma linha possui indenizatório com a mesma data de início.");
+  const linhaIds = [
+    ...new Set(
+      selecionadas
+        .map((row) => row.linhaId)
+        .filter((linhaId): linhaId is string => typeof linhaId === "string" && linhaId.length > 0),
+    ),
+  ];
+
+  if (linhaIds.length > 0) {
+    const itensDaLinha = contrato.coberturas.filter(
+      (row) => row.linhaId !== null && linhaIds.includes(row.linhaId),
+    );
+    exigir(
+      itensDaLinha.every((row) => data.coberturaIds.includes(row.id)),
+      "Selecione todos os itens contratuais das linhas abrangidas pela ordem.",
+    );
+    await linhasAtivas(db, linhaIds);
+
+    const conflito = await db.coberturaInstrumento.findFirst({
+      where: {
+        linhaId: { in: linhaIds },
+        contratoId: { not: contrato.id },
+        contrato: { archivedAt: null },
+        ordem: { inicio: diaBanco(data.inicio) },
+      },
+    });
+    exigir(!conflito, "Uma linha já tem uma ordem de outro contrato com a mesma data de início. Confira a sucessão.", 409);
+
+    const empateIndenizatorio = await db.atendimentoIndenizatorio.findFirst({
+      where: { linhaId: { in: linhaIds }, archivedAt: null, inicio: { equals: diaBanco(data.inicio) } },
+    });
+    exigir(!empateIndenizatorio, "Uma linha possui indenizatório com a mesma data de início.");
+  }
+
   return db.ordemInstrumento.create({
-    data: { contratoId: contrato.id, tipo: data.tipo, numero: data.numero, inicio: diaBanco(data.inicio),
-      coberturas: { connect: selecionadas.map(({ id }) => ({ id })) } },
+    data: {
+      contratoId: contrato.id,
+      tipo: data.tipo,
+      numero: data.numero,
+      inicio: diaBanco(data.inicio),
+      coberturas: { connect: selecionadas.map(({ id }) => ({ id })) },
+    },
   });
 }
 
+async function resolverItensLegado(
+  db: DbContrato,
+  rawLinhas: Extract<ContractAction, { acao: "legado" }>["contrato"]["linhas"],
+): Promise<{ coberturas: CoberturaInput[]; linhaIds: string[] }> {
+  const linhaIds: string[] = [];
+  const unidadeIds: string[] = [];
+
+  for (const item of rawLinhas) {
+    if (item.sedeEmserh) {
+      exigir(!item.unidadeId && !item.linhaId, "Item da Sede EMSERH não deve ser vinculado a unidade nem linha do PDT.");
+      exigir(item.descricaoObjeto?.trim(), "Informe a descrição do item para a Sede EMSERH.");
+      exigir(item.custeio, "Selecione o custeio do item.");
+    } else if (item.foraDoPlano) {
+      exigir(item.unidadeId, "Selecione a unidade para o item fora do PDT.");
+      exigir(!item.linhaId, "Item fora do PDT (OUTRO) não deve ter linha do PDT vinculada.");
+      exigir(item.descricaoObjeto?.trim(), "Informe a descrição do item fora do PDT.");
+      exigir(item.custeio, "Selecione o custeio do item.");
+      unidadeIds.push(item.unidadeId);
+    } else {
+      exigir(item.linhaId, "Selecione uma linha do PDT, marque OUTRO ou selecione Sede EMSERH.");
+      linhaIds.push(item.linhaId);
+    }
+  }
+
+  exigir(
+    new Set(linhaIds).size === linhaIds.length,
+    "Informe cada linha do PDT uma única vez no contrato existente.",
+  );
+
+  const [linhasMap, unidadesMap] = await Promise.all([
+    linhasAtivas(db, linhaIds),
+    unidadesAtivas(db, unidadeIds),
+  ]);
+
+  const coberturas: CoberturaInput[] = rawLinhas.map((item) => {
+    const valores = resolverValoresCobertura(item.quantidade, item.valorContrato, item.valorUnitario);
+
+    if (item.sedeEmserh) {
+      const custeio = item.custeio!;
+      const base = item.base ?? (custeio === "INVESTIMENTO" ? "PONTUAL" : "MENSAL");
+      return {
+        sedeEmserh: true,
+        unidadeId: null,
+        linhaId: null,
+        foraDoPlano: false,
+        descricaoObjeto: item.descricaoObjeto!.trim(),
+        custeio,
+        valorPdt: null,
+        base,
+        quantidade: item.quantidade,
+        valorContrato: valores.valorContrato,
+        valorUnitario: valores.valorUnitario,
+      };
+    }
+
+    if (item.foraDoPlano) {
+      exigir(unidadesMap.has(item.unidadeId!), "Unidade não encontrada.");
+      const custeio = item.custeio!;
+      const base = item.base ?? (custeio === "INVESTIMENTO" ? "PONTUAL" : "MENSAL");
+      return {
+        sedeEmserh: false,
+        unidadeId: item.unidadeId!,
+        linhaId: null,
+        foraDoPlano: true,
+        descricaoObjeto: item.descricaoObjeto!.trim(),
+        custeio,
+        valorPdt: null,
+        base,
+        quantidade: item.quantidade,
+        valorContrato: valores.valorContrato,
+        valorUnitario: valores.valorUnitario,
+      };
+    }
+
+    const linha = linhasMap.get(item.linhaId!)!;
+    if (item.unidadeId) {
+      exigir(linha.unidadeId === item.unidadeId, "A linha do PDT selecionada não pertence à unidade informada.");
+    }
+    const base = item.base ?? (linha.custeio === "INVESTIMENTO" ? "PONTUAL" : "MENSAL");
+    return {
+      sedeEmserh: false,
+      unidadeId: linha.unidadeId,
+      linhaId: linha.id,
+      foraDoPlano: false,
+      descricaoObjeto: linha.descricao,
+      custeio: linha.custeio,
+      valorPdt: linha.valorAtual,
+      base,
+      quantidade: item.quantidade,
+      valorContrato: valores.valorContrato,
+      valorUnitario: valores.valorUnitario,
+    };
+  });
+
+  return { coberturas, linhaIds };
+}
+
 async function cadastrarLegado(
-  db: DbContrato, data: Extract<ContractAction, { acao: "legado" }>, hoje: string, processoExistenteId?: string,
+  db: DbContrato,
+  data: Extract<ContractAction, { acao: "legado" }>,
+  hoje: string,
+  processoExistenteId?: string,
 ) {
   const processo = processoExistenteId
     ? await db.processoContratacao.findFirst({ where: { id: processoExistenteId, archivedAt: null, legado: true } })
     : await criarProcesso(db, data, hoje);
   exigir(processo, "Processo de cadastro direto não encontrado.", 404);
-  exigir(new Set(data.contrato.linhas.map(({ linhaId }) => linhaId)).size === data.contrato.linhas.length,
-    "Informe o custo de cada linha do PDT uma única vez no contrato existente.");
-  const linhasComOrdem = new Set(data.contrato.ordens.filter(({ inicio }) => inicio <= hoje).flatMap(({ linhaIds }) => linhaIds));
-  const pendentes = data.contrato.linhas.filter(({ linhaId }) => !linhasComOrdem.has(linhaId));
-  if (pendentes.length && data.contrato.fimVigencia >= hoje) {
-    const ids = pendentes.map(({ linhaId }) => linhaId);
-    await conferirSucessor(db, processo.id, ids, hoje);
-    await conferirContratoPendente(db, ids, hoje);
+
+  const { coberturas, linhaIds } = await resolverItensLegado(db, data.contrato.linhas);
+
+  // Contrato existente com inicioVigencia > hoje ainda não entrou em execução (atua como sucessor pendente)
+  if (linhaIds.length > 0 && data.contrato.inicioVigencia > hoje && data.contrato.fimVigencia >= hoje) {
+    await conferirSucessor(db, processo.id, linhaIds, hoje);
+    await conferirContratoPendente(db, linhaIds, hoje);
   }
-  const contrato = await criarInstrumento(db, processo.id, data.contrato, data.contrato.linhas, hoje);
+
+  const contrato = await criarInstrumento(db, processo.id, data.contrato, coberturas, hoje);
   for (const ordem of data.contrato.ordens) {
     const coberturaIds = ordem.linhaIds.map((linhaId) => {
       const cobertura = contrato.coberturas.find((row) => row.linhaId === linhaId);
@@ -290,7 +647,11 @@ async function cadastrarLegado(
 }
 
 export async function executarAcao(
-  db: DbContrato, actor: ContractActor, action: ContractAction, id?: string, hoje = hojeSaoPaulo(),
+  db: DbContrato,
+  actor: ContractActor,
+  action: ContractAction,
+  id?: string,
+  hoje = hojeSaoPaulo(),
 ) {
   if (action.acao === "criar") {
     exigir(!action.legado, "Use cadastro de contrato existente para instrumentos assinados.");
@@ -308,35 +669,98 @@ export async function executarAcao(
   exigir(processo, "Processo não encontrado.", 404);
 
   switch (action.acao) {
-    case "editar":
-      await db.processoContratacao.update({ where: { id }, data: { objeto: action.objeto } });
+    case "editar": {
+      const updateData: Prisma.ProcessoContratacaoUpdateInput = { objeto: action.objeto };
+      if (action.agrupamento && action.agrupamento !== processo.agrupamento) {
+        exigir(
+          modalidadeComDisputa(processo.modalidade),
+          "O agrupamento só pode ser alterado em processos licitatórios ou atas de registro de preço.",
+        );
+        updateData.agrupamento = action.agrupamento;
+      }
+      await db.processoContratacao.update({ where: { id }, data: updateData });
       break;
+    }
     case "abrir":
       exigir(!processo.legado && !processo.dataAbertura, "Este processo já está aberto ou foi cadastrado como existente.");
       exigir(action.data <= hoje, "A data de abertura não pode estar no futuro.");
       await db.processoContratacao.update({
-        where: { id }, data: { sei: action.sei, dataAbertura: diaBanco(action.data) },
+        where: { id },
+        data: { sei: action.sei, dataAbertura: diaBanco(action.data) },
       });
       break;
     case "autorizar":
-      exigir(processo.modalidade === "DISPENSA_LICITACAO" && processo.dataAbertura && !processo.dataAutorizacao,
-        "Somente uma dispensa aberta pode ser autorizada.");
-      exigir(action.data >= diaISO(processo.dataAbertura) && action.data <= hoje, "Confira a data de autorização.");
+      exigir(
+        !modalidadeComDisputa(processo.modalidade) && processo.dataAbertura && !processo.dataAutorizacao,
+        "Somente processos emergenciais ou indenizatórios abertos podem ser autorizados.",
+      );
+      exigir(
+        action.data >= diaISO(processo.dataAbertura) && action.data <= hoje,
+        "Confira a data de autorização.",
+      );
       await db.processoContratacao.update({ where: { id }, data: { dataAutorizacao: diaBanco(action.data) } });
       break;
     case "incluirDisputa":
     case "editarDisputa":
-      await gravarDisputa(db, processo, action, hoje, action.acao === "editarDisputa" ? action.disputaId : undefined);
+      await gravarDisputa(
+        db,
+        processo,
+        action,
+        hoje,
+        action.acao === "editarDisputa" ? action.disputaId : undefined,
+      );
       break;
+    case "atualizarValoresItem": {
+      const item = await db.itemDisputa.findFirst({
+        where: { id: action.itemId, disputa: { processoId: id } },
+        select: { id: true },
+      });
+      exigir(item, "Item não encontrado neste processo.", 404);
+      const updateData: Prisma.ItemDisputaUpdateInput = {};
+      if (action.valorMapaApuracao !== undefined) {
+        updateData.valorMapaApuracao = action.valorMapaApuracao;
+      }
+      if (action.valorLicitado !== undefined) {
+        updateData.valorLicitado = action.valorLicitado;
+      }
+      await db.itemDisputa.update({ where: { id: item.id }, data: updateData });
+      break;
+    }
+    case "atualizarValorCobertura": {
+      const cobertura = await db.coberturaInstrumento.findFirst({
+        where: {
+          id: action.coberturaId,
+          contratoId: action.contratoId,
+          contrato: { processoId: id, archivedAt: null },
+        },
+        select: { id: true, quantidade: true },
+      });
+      exigir(cobertura, "Item contratual não encontrado neste instrumento.", 404);
+      const qtd = cobertura.quantidade.toNumber();
+      const valorUnitario =
+        action.valorContrato !== null && qtd > 0
+          ? round2(action.valorContrato / qtd)
+          : null;
+      await db.coberturaInstrumento.update({
+        where: { id: cobertura.id },
+        data: { valorContrato: action.valorContrato, valorUnitario },
+      });
+      break;
+    }
     case "registrarResultado": {
-      exigir(processo.modalidade === "LICITATORIO" && processo.dataAbertura, "Registre a abertura da licitação primeiro.");
+      exigir(
+        modalidadeComDisputa(processo.modalidade) && processo.dataAbertura,
+        "Registre a abertura do processo primeiro.",
+      );
       exigir(action.data >= diaISO(processo.dataAbertura) && action.data <= hoje, "Confira a data do resultado.");
       const tentativa = await db.tentativaDisputa.findFirst({
         where: { id: action.tentativaId, disputa: { processoId: id } },
         include: { disputa: { include: { tentativas: { orderBy: { rodada: "desc" }, take: 2 } } } },
       });
-      exigir(tentativa && tentativa.resultado === "PENDENTE" && tentativa.disputa.tentativas[0]?.id === tentativa.id,
-        "Selecione a tentativa pendente mais recente.");
+      exigir(
+        tentativa && tentativa.resultado === "PENDENTE" && tentativa.disputa.tentativas[0]?.id === tentativa.id,
+        "Selecione a tentativa pendente mais recente.",
+      );
       const previo = tentativa.disputa.tentativas[1]?.data;
       exigir(!previo || action.data >= diaISO(previo), "O resultado não pode anteceder a tentativa anterior.");
       await db.tentativaDisputa.update({
@@ -346,14 +770,19 @@ export async function executarAcao(
       break;
     }
     case "repetir": {
-      exigir(processo.modalidade === "LICITATORIO" && processo.dataAbertura, "A licitação precisa estar aberta.");
+      exigir(
+        modalidadeComDisputa(processo.modalidade) && processo.dataAbertura,
+        "O processo precisa estar aberto.",
+      );
       const disputa = await db.disputaContratacao.findFirst({
         where: { id: action.disputaId, processoId: id },
         include: { itens: true, tentativas: { orderBy: { rodada: "desc" }, take: 1 } },
       });
       const ultima = disputa?.tentativas[0];
       exigir(disputa && ultima?.resultado === "FRACASSADA", "Somente uma tentativa fracassada pode ser repetida.");
-      const ids = disputa.itens.map((item) => item.linhaId);
+      const ids = disputa.itens
+        .map((item) => item.linhaId)
+        .filter((linhaId): linhaId is string => typeof linhaId === "string" && linhaId.length > 0);
       await linhasAtivas(db, ids);
       await conferirSucessor(db, id, ids, hoje);
       await db.tentativaDisputa.create({ data: { disputaId: disputa.id, rodada: ultima.rodada + 1 } });
@@ -362,9 +791,15 @@ export async function executarAcao(
     case "assinar": {
       exigir(!processo.legado, "Use o cadastro de contratos existentes neste processo.");
       exigir(processo.dataAbertura, "Registre a abertura do processo primeiro.");
-      if (processo.modalidade === "DISPENSA_LICITACAO") {
-        exigir(processo.dataAutorizacao && action.assinatura >= diaISO(processo.dataAutorizacao),
-          "A assinatura precisa ocorrer após a autorização da dispensa.");
+      const comDisputa = modalidadeComDisputa(processo.modalidade);
+      if (!comDisputa) {
+        exigir(processo.dataAutorizacao, "Autorize o processo antes de assinar o contrato.");
+        if (action.assinatura) {
+          exigir(
+            action.assinatura >= diaISO(processo.dataAutorizacao),
+            "A assinatura precisa ocorrer após a autorização do processo.",
+          );
+        }
       }
       const ids = action.coberturas.map((row) => row.itemId);
       exigir(new Set(ids).size === ids.length, "Um item foi repetido no instrumento.");
@@ -376,18 +811,54 @@ export async function executarAcao(
         },
       });
       const porId = new Map(itens.map((item) => [item.id, item]));
-      const coberturas = action.coberturas.map(({ itemId, tentativaId, ...valores }) => {
+      const coberturas: CoberturaInput[] = action.coberturas.map(({ itemId, tentativaId, ...valores }) => {
         const item = porId.get(itemId);
         const ultima = item?.disputa.tentativas[0];
-        exigir(item && ultima?.id === tentativaId && item.coberturas.length === 0,
-          "O item não está disponível para assinatura ou já foi incluído em um contrato.");
-        if (processo.modalidade === "LICITATORIO") {
-          exigir(ultima.resultado === "HOMOLOGADA" && ultima.data && action.assinatura >= diaISO(ultima.data),
-            "Somente itens ou lotes homologados podem seguir para contrato.");
+        exigir(
+          item && ultima?.id === tentativaId && item.coberturas.length === 0,
+          "O item não está disponível para assinatura ou já foi incluído em um contrato.",
+        );
+        if (comDisputa) {
+          exigir(
+            ultima.resultado === "HOMOLOGADA" && ultima.data,
+            "Somente itens ou lotes homologados podem seguir para contrato.",
+          );
+          if (action.assinatura) {
+            exigir(
+              action.assinatura >= diaISO(ultima.data),
+              "A assinatura precisa ocorrer após a homologação.",
+            );
+          }
         }
-        return { ...valores, itemId, tentativaId, linhaId: item.linhaId };
+        const base = valores.base ?? (item.custeio === "INVESTIMENTO" ? "PONTUAL" : "MENSAL");
+        const valoresResolvidos = resolverValoresCobertura(
+          valores.quantidade,
+          valores.valorContrato,
+          valores.valorUnitario,
+        );
+        return {
+          itemId,
+          tentativaId,
+          linhaId: item.linhaId,
+          unidadeId: item.unidadeId,
+          sedeEmserh: item.sedeEmserh,
+          foraDoPlano: item.foraDoPlano,
+          descricaoObjeto: item.objeto,
+          custeio: item.custeio,
+          valorPdt: item.valorPdt,
+          base,
+          quantidade: valores.quantidade,
+          valorContrato: valoresResolvidos.valorContrato,
+          valorUnitario: valoresResolvidos.valorUnitario,
+        };
       });
-      if (action.fimVigencia >= hoje) await conferirContratoPendente(db, coberturas.map(({ linhaId }) => linhaId), hoje);
+
+      const linhaIds = coberturas
+        .map((c) => c.linhaId)
+        .filter((linhaId): linhaId is string => typeof linhaId === "string" && linhaId.length > 0);
+      if (action.fimVigencia >= hoje && linhaIds.length > 0) {
+        await conferirContratoPendente(db, linhaIds, hoje);
+      }
       await criarInstrumento(db, id, action, coberturas, hoje);
       break;
     }
@@ -395,29 +866,45 @@ export async function executarAcao(
       await criarOrdem(db, id, action);
       break;
     case "indenizatorio": {
-      exigir(action.processoId === id && processo.modalidade === "LICITATORIO" && processo.dataAbertura,
-        "Selecione o processo licitatório em tramitação.");
+      exigir(
+        action.processoId === id && modalidadeComDisputa(processo.modalidade) && processo.dataAbertura,
+        "Selecione o processo em tramitação.",
+      );
       const linha = (await linhasAtivas(db, [action.linhaId])).get(action.linhaId);
       exigir(linha?.custeio === "REGULAR", "O valor mensal do indenizatório exige uma linha de custeio regular.");
       const item = await db.itemDisputa.findFirst({
-        where: { linhaId: action.linhaId, disputa: { processoId: id } }, select: { id: true },
+        where: { linhaId: action.linhaId, disputa: { processoId: id } },
+        select: { id: true },
       });
-      exigir(item, "Vincule a linha ao processo licitatório primeiro.");
+      exigir(item, "Vincule a linha ao processo primeiro.");
       const [cobertura, existente] = await Promise.all([
         db.coberturaInstrumento.findFirst({
-          where: { linhaId: action.linhaId, ordem: { inicio: { lte: diaBanco(action.inicio) } },
-            contrato: { archivedAt: null, fimVigencia: { gte: diaBanco(action.inicio) } } },
+          where: {
+            linhaId: action.linhaId,
+            ordem: { inicio: { lte: diaBanco(action.inicio) } },
+            contrato: { archivedAt: null, fimVigencia: { gte: diaBanco(action.inicio) } },
+          },
         }),
         db.atendimentoIndenizatorio.findFirst({
-          where: { linhaId: action.linhaId, archivedAt: null }, orderBy: { inicio: "desc" },
+          where: { linhaId: action.linhaId, archivedAt: null },
+          orderBy: { inicio: "desc" },
         }),
       ]);
-      exigir(!cobertura && (!existente || diaISO(existente.inicio) < action.inicio),
-        "Já existe atendimento vigente ou um indenizatório nesta data.");
+      exigir(
+        !cobertura && (!existente || diaISO(existente.inicio) < action.inicio),
+        "Já existe atendimento vigente ou um indenizatório nesta data.",
+      );
       await db.atendimentoIndenizatorio.create({
-        data: { processoId: id, linhaId: action.linhaId, fornecedor: action.fornecedor,
-          quantidade: action.quantidade, valorUnitario: action.valorUnitario,
-          inicio: diaBanco(action.inicio), tipoOrdem: action.tipoOrdem, numeroOrdem: action.numeroOrdem },
+        data: {
+          processoId: id,
+          linhaId: action.linhaId,
+          fornecedor: action.fornecedor,
+          quantidade: action.quantidade,
+          valorUnitario: action.valorUnitario,
+          inicio: diaBanco(action.inicio),
+          tipoOrdem: action.tipoOrdem,
+          numeroOrdem: action.numeroOrdem,
+        },
       });
       break;
     }
@@ -429,8 +916,10 @@ export async function executarAcao(
           include: { coberturas: { include: { ordem: true } } },
         });
         exigir(contrato, "Contrato não encontrado.", 404);
-        exigir(diaISO(contrato.fimVigencia) < hoje || contrato.coberturas.every(({ ordem }) => !ordem || diaISO(ordem.inicio) > hoje),
-          "O contrato tem uma ordem em execução.");
+        exigir(
+          diaISO(contrato.fimVigencia) < hoje || contrato.coberturas.every(({ ordem }) => !ordem || diaISO(ordem.inicio) > hoje),
+          "O contrato tem uma ordem em execução.",
+        );
         await db.instrumentoFornecedor.update({ where: { id: contrato.id }, data: { archivedAt: new Date() } });
       } else {
         const [contratos, indenizatorios] = await Promise.all([

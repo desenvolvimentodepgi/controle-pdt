@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { contratosHabilitados } from "@/lib/contratos/ambiente";
+import { situacaoContratualLinhas } from "@/lib/contratos/consultas";
+import { derivarCamposContratuais } from "@/lib/contratos/situacao";
 import { parseDateBR, roundCurrency } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -85,6 +88,10 @@ export async function GET(request: Request) {
     buildLatestRevisionByUnitMap(),
   ]);
 
+  const situacoes = contratosHabilitados
+    ? await situacaoContratualLinhas(unidadesDb.flatMap((u) => u.linhas))
+    : null;
+
   const categoriasSet = new Set<string>();
   const contratosSet = new Set<string>();
   const servicosMap = new Map<string, string>();
@@ -120,6 +127,8 @@ export async function GET(request: Request) {
     const latestRev = latestRevMap.get(u.id);
 
     const linhasPayload = effectiveLinhas.map((l) => {
+      const situacao = situacoes?.get(l.id);
+      const campos = derivarCamposContratuais(l, situacao);
       const matchServico = normalizedServico
         ? normalizeSearch(l.descricao).includes(normalizedServico)
         : false;
@@ -133,10 +142,11 @@ export async function GET(request: Request) {
         quantidade: l.quantidade,
         valorUnitario: l.valorUnitario,
         valorAtual: l.valorAtual,
-        statusContratoAtual: l.statusContratoAtual,
-        tipoContratoAtual: l.tipoContratoAtual,
-        fornecedorNome: l.fornecedorNome,
-        processoSeiContratacao: l.processoSeiContratacao,
+        statusContratoAtual: campos.statusContratoAtual,
+        tipoContratoAtual: campos.tipoContratoAtual,
+        fornecedorNome: campos.fornecedorNome,
+        processoSeiContratacao: campos.processoSeiContratacao,
+        ...(situacao ? { contratacao: situacao } : {}),
         matchServico,
       };
     });
@@ -169,7 +179,7 @@ export async function GET(request: Request) {
         linhasMatchCount,
         linhas: linhasPayload,
       },
-      linhasParaBusca: effectiveLinhas,
+      linhasParaBusca: linhasPayload,
     };
   });
 
@@ -210,6 +220,10 @@ export async function GET(request: Request) {
           (l) =>
             normalizeSearch(l.descricao).includes(normalizedQuery) ||
             normalizeSearch(l.fornecedorNome ?? "").includes(normalizedQuery) ||
+            normalizeSearch(l.processoSeiContratacao ?? "").includes(normalizedQuery) ||
+            normalizeSearch(l.contratacao?.sucessor?.sei ?? "").includes(normalizedQuery) ||
+            normalizeSearch(l.contratacao?.sucessor?.nome ?? "").includes(normalizedQuery) ||
+            normalizeSearch(l.contratacao?.vigente?.nome ?? "").includes(normalizedQuery) ||
             normalizeSearch(l.codigoLinha ?? "").includes(normalizedQuery) ||
             normalizeSearch(l.area ?? "").includes(normalizedQuery)
         );

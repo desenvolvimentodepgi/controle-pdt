@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { contratosHabilitados } from "@/lib/contratos/ambiente";
+import { situacaoContratualLinhas } from "@/lib/contratos/consultas";
+import { derivarCamposContratuais } from "@/lib/contratos/situacao";
 import {
   roundCurrency,
   STATUS_CONTRATO_LABELS,
@@ -145,6 +148,10 @@ export async function GET(request: Request) {
     }),
   ]);
 
+  const situacoes = contratosHabilitados
+    ? await situacaoContratualLinhas(unidadesAtivas.flatMap((u) => u.linhas))
+    : null;
+
   // 1. Build complete filterOptions BEFORE applying filters
   const categoriasSet = new Set<string>();
   const contratosSet = new Set<string>();
@@ -244,8 +251,17 @@ export async function GET(request: Request) {
 
     for (const linha of unidade.linhas) {
       const tax = resolveServiceTaxonomy(linha.descricao);
-      const statusKey = linha.statusContratoAtual?.trim() || NAO_INFORMADO_KEY;
-      const tipoKey = linha.tipoContratoAtual?.trim() || NAO_INFORMADO_KEY;
+      const campos = derivarCamposContratuais(
+        {
+          statusContratoAtual: linha.statusContratoAtual,
+          tipoContratoAtual: linha.tipoContratoAtual,
+          fornecedorNome: null,
+          processoSeiContratacao: null,
+        },
+        situacoes?.get(linha.id)
+      );
+      const statusKey = campos.statusContratoAtual?.trim() || NAO_INFORMADO_KEY;
+      const tipoKey = campos.tipoContratoAtual?.trim() || NAO_INFORMADO_KEY;
 
       if (filterCusteio && linha.custeio !== filterCusteio) continue;
       if (

@@ -44,7 +44,7 @@ export async function gerarModelo() {
     [versao],
     ["Use as chaves da aba Processos para os vínculos entre abas. A chave é local ao arquivo."],
     ["Use o ID da Linha PDT da aba Linhas PDT. Essa aba é apenas para consulta."],
-    ["Processos: LICITATORIO ou DISPENSA_LICITACAO. Agrupamento: LOTE_UNICO, POR_ITEM ou POR_LOTE. Dispensa usa LOTE_UNICO."],
+    ["Processos: LICITATORIO, EMERGENCIAL, INDENIZATORIO ou ATA_REGISTRO_PRECO. Agrupamento: LOTE_UNICO, POR_ITEM ou POR_LOTE. Emergencial e Indenizatório usam LOTE_UNICO."],
     ["Cadastro direto: SIM para contratos existentes. Nesse caso, deixe Disputas e Resultados em branco e use Vínculos sem código de disputa."],
     ["Disputas: use uma linha por objeto e linha do PDT. Repita código e objeto do lote em várias linhas. Por item, repita o mesmo item se ele atender mais de uma unidade."],
     ["Resultados: HOMOLOGADA ou FRACASSADA. Use rodada 1, 2, 3… e informe a data. Omitir resultado mantém a rodada pendente."],
@@ -254,7 +254,9 @@ export async function processarPlanilha(
     for (const [key, [row]] of grupos.processos) {
       atual = row;
       const legado = processoDireto(row);
-      const campos = { modalidade: token(row, 1), agrupamento: token(row, 2), objeto: str(row, 3), sei: optional(row, 4) };
+      const rawModalidade = token(row, 1);
+      const modalidade = rawModalidade === "DISPENSA_LICITACAO" ? "EMERGENCIAL" : rawModalidade;
+      const campos = { modalidade, agrupamento: token(row, 2), objeto: str(row, 3), sei: optional(row, 4) };
       parseAcao({ acao: "criar", ...campos });
       const encontrados = campos.sei
         ? await db.processoContratacao.findMany({
@@ -346,7 +348,9 @@ export async function processarPlanilha(
         novo(resultado, "Resultado registrado.");
       }
       for (const item of grupo.itens) {
-        itens.set(chaveComposta(str(row, 0), codigo, item.linhaId, item.objeto), { id: item.id, tentativaId: ultima.id });
+        if (item.linhaId) {
+          itens.set(chaveComposta(str(row, 0), codigo, item.linhaId, item.objeto), { id: item.id, tentativaId: ultima.id });
+        }
       }
     }
 
@@ -374,18 +378,21 @@ export async function processarPlanilha(
         include: { coberturas: { include: { item: true } }, processo: true },
       });
       const processoId = processIds.get(processoKey);
+      const rawModalidade = token(processo, 1);
+      const modalidadeProcesso = rawModalidade === "DISPENSA_LICITACAO" ? "EMERGENCIAL" : rawModalidade;
       if (existente) {
         const same = !existente.archivedAt && !existente.processo.archivedAt &&
           (processoId ? processoId === existente.processoId :
             legado && existente.processo.legado && existente.processo.sei === (optional(processo, 4) ?? null) &&
-            existente.processo.objeto === str(processo, 3) && existente.processo.modalidade === token(processo, 1)) &&
-          existente.fornecedor === campos.fornecedor && diaISO(existente.assinatura) === campos.assinatura &&
+            existente.processo.objeto === str(processo, 3) && existente.processo.modalidade === modalidadeProcesso) &&
+          existente.fornecedor === campos.fornecedor &&
+          (existente.assinatura ? diaISO(existente.assinatura) : "") === campos.assinatura &&
           diaISO(existente.inicioVigencia) === campos.inicioVigencia && diaISO(existente.fimVigencia) === campos.fimVigencia &&
           existente.valorGlobal.equals(campos.valorGlobal) &&
           existente.coberturas.length === vinculos.length && vinculos.every((r) => {
             const v = custo(r);
             return existente.coberturas.some((x) => x.linhaId === v.linhaId && x.base === v.base &&
-              x.quantidade.equals(v.quantidade) && x.valorUnitario.equals(v.valorUnitario) &&
+              x.quantidade.equals(v.quantidade) && (x.valorUnitario?.equals(v.valorUnitario) ?? false) &&
               (legado || x.itemId === itens.get(chaveComposta(processoKey, str(r, 3), str(r, 4), str(r, 5)))?.id));
           });
         if (!same) throw new ErroContratacao("O contrato já existe e os dados ou vínculos divergem.");
@@ -400,7 +407,7 @@ export async function processarPlanilha(
       } else if (legado) {
         const primeiro = !processoId;
         const resultado = await executar({
-          acao: "legado", modalidade: token(processo, 1), agrupamento: token(processo, 2), objeto: str(processo, 3),
+          acao: "legado", modalidade: modalidadeProcesso, agrupamento: token(processo, 2), objeto: str(processo, 3),
           sei: optional(processo, 4), contrato: { ...campos, linhas: vinculos.map(custo), ordens: ordensInput },
         }, processoId);
         contratosIds.set(key, resultado.contratoId!);
