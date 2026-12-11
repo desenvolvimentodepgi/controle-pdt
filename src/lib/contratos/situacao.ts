@@ -5,10 +5,14 @@ export interface LinhaCamposContratuais {
   processoSeiContratacao: string | null;
 }
 
+export type EstagioAtendimento = "EM_EXECUCAO" | "ASSINADO" | "EM_ANDAMENTO";
+
 export interface ReferenciaAtendimentoResumo {
   processoId: string;
   rota?: "/licitacoes" | "/contratos";
   ancora?: string;
+  estagio?: EstagioAtendimento;
+  contratoNumero?: string | null;
   nome: string;
   fornecedor: string | null;
   tipo: string;
@@ -47,8 +51,12 @@ export function derivarCamposContratuais(
     };
   }
   if (situacao?.sucessor) {
+    const isAssinado =
+      situacao.sucessor.estagio === "ASSINADO" ||
+      Boolean(situacao.sucessor.contratoNumero) ||
+      situacao.sucessor.rota === "/contratos";
     return {
-      statusContratoAtual: "CONTRATACAO_EM_ANDAMENTO",
+      statusContratoAtual: isAssinado ? "CONTRATO_ASSINADO" : "CONTRATACAO_EM_ANDAMENTO",
       tipoContratoAtual: normalizarTipoContrato(situacao.sucessor.tipo),
       fornecedorNome: situacao.sucessor.fornecedor ?? linha.fornecedorNome,
       processoSeiContratacao: situacao.sucessor.sei ?? linha.processoSeiContratacao,

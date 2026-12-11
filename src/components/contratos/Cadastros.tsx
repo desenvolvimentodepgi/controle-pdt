@@ -26,6 +26,7 @@ import {
   instrumento,
   parseOptionalMoney,
   parseQuantity,
+  round2,
   SedeEmserhBadge,
   SeletorItemUnidade,
   validarSelecaoItem,
@@ -121,6 +122,7 @@ type ItemContratoDraft = {
   custeio: "REGULAR" | "INVESTIMENTO";
   valorPdt: number | null;
   quantidade: number;
+  valorUnitario: number | null;
   valorContrato: number | null;
 };
 
@@ -138,6 +140,7 @@ export function ContratoExistente({
   const [itens, setItens] = useState<ItemContratoDraft[]>([]);
   const [selecao, setSelecao] = useState<ItemSelecaoState>(criarSelecaoVazia);
   const [quantidadeRaw, setQuantidadeRaw] = useState("1");
+  const [valorUnitarioRaw, setValorUnitarioRaw] = useState("");
   const [valorContratoRaw, setValorContratoRaw] = useState("");
   const [erroItem, setErroItem] = useState("");
   const [ordens, setOrdens] = useState<number[]>([]);
@@ -148,6 +151,41 @@ export function ContratoExistente({
   );
 
   const itensComLinha = useMemo(() => itens.filter((item) => !!item.linhaId), [itens]);
+
+  function onQuantidadeChange(nextQtd: string) {
+    setQuantidadeRaw(nextQtd);
+    const q = Number(nextQtd.trim().replace(",", "."));
+    const u = Number(valorUnitarioRaw.trim().replace(",", "."));
+    if (nextQtd.trim() && Number.isFinite(q) && q > 0 && valorUnitarioRaw.trim() && Number.isFinite(u) && u >= 0) {
+      setValorContratoRaw(String(round2(q * u)));
+    }
+  }
+
+  function onValorUnitarioChange(nextUnit: string) {
+    setValorUnitarioRaw(nextUnit);
+    if (!nextUnit.trim()) {
+      setValorContratoRaw("");
+      return;
+    }
+    const q = Number(quantidadeRaw.trim().replace(",", "."));
+    const u = Number(nextUnit.trim().replace(",", "."));
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(u) && u >= 0) {
+      setValorContratoRaw(String(round2(q * u)));
+    }
+  }
+
+  function onValorContratoChange(nextTotal: string) {
+    setValorContratoRaw(nextTotal);
+    if (!nextTotal.trim()) {
+      setValorUnitarioRaw("");
+      return;
+    }
+    const q = Number(quantidadeRaw.trim().replace(",", "."));
+    const t = Number(nextTotal.trim().replace(",", "."));
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(t) && t >= 0) {
+      setValorUnitarioRaw(String(round2(t / q)));
+    }
+  }
 
   function adicionarItem() {
     setErroItem("");
@@ -163,10 +201,17 @@ export function ContratoExistente({
     }
 
     let quantidade: number;
+    let valorUnitario: number | null;
     let valorContrato: number | null;
     try {
       quantidade = parseQuantity(quantidadeRaw);
+      valorUnitario = parseOptionalMoney(valorUnitarioRaw);
       valorContrato = parseOptionalMoney(valorContratoRaw);
+      if (valorContrato === null && valorUnitario !== null) {
+        valorContrato = round2(quantidade * valorUnitario);
+      } else if (valorUnitario === null && valorContrato !== null && quantidade > 0) {
+        valorUnitario = round2(valorContrato / quantidade);
+      }
     } catch (error) {
       setErroItem((error as Error).message);
       return;
@@ -184,18 +229,25 @@ export function ContratoExistente({
       custeio: valid.resolved.custeio,
       valorPdt: valid.resolved.valorPdt,
       quantidade,
+      valorUnitario,
       valorContrato,
     };
 
     setItens((prev) => [...prev, novo]);
     setSelecao(criarSelecaoVazia());
     setQuantidadeRaw("1");
+    setValorUnitarioRaw("");
     setValorContratoRaw("");
   }
 
   function removerItem(key: string) {
     setItens((prev) => prev.filter((item) => item.key !== key));
   }
+
+  const labelValorItem =
+    selecao.custeio === "INVESTIMENTO"
+      ? "Valor Total do item (R$) — opcional"
+      : "Valor Mensal do item (R$) — opcional";
 
   return (
     <FormAcao
@@ -205,14 +257,22 @@ export function ContratoExistente({
           throw new Error("Adicione ao menos um item ao contrato antes de cadastrar.");
         }
         const modalidade = processoId ? "LICITATORIO" : getString(form, "modalidade");
-        const sei = processoId ? undefined : getString(form, "sei") || undefined;
+        const dadosInst = instrumento(form);
+        const seiKit = dadosInst.seiKitContrato || undefined;
+        const objetoContrato = dadosInst.objeto;
+        if (!objetoContrato) {
+          throw new Error("Informe o objeto do contrato.");
+        }
 
         return {
           acao: "legado",
           modalidade,
-          sei,
+          objeto: objetoContrato,
+          sei: seiKit,
           contrato: {
-            ...instrumento(form),
+            ...dadosInst,
+            objeto: objetoContrato,
+            seiKitContrato: seiKit,
             linhas: itens.map((item) => ({
               sedeEmserh: item.sedeEmserh,
               unidadeId: item.unidadeId,
@@ -221,6 +281,7 @@ export function ContratoExistente({
               descricaoObjeto: item.descricaoObjeto,
               custeio: item.custeio,
               quantidade: item.quantidade,
+              valorUnitario: item.valorUnitario,
               valorContrato: item.valorContrato,
               base: item.custeio === "INVESTIMENTO" ? "PONTUAL" : "MENSAL",
             })),
@@ -245,16 +306,13 @@ export function ContratoExistente({
             options={modalidades}
             defaultValue="LICITATORIO"
           />
-          <Campo
-            name="sei"
-            label="Processo SEI (Kit Contrato)"
-            required={false}
-            placeholder="Número do Processo SEI (opcional)"
-          />
         </div>
       )}
 
       <IdentificacaoInstrumento
+        incluirObjeto={true}
+        objetoObrigatorio={true}
+        incluirSeiKitContrato={true}
         incluirAssinatura={false}
         incluirAditivo={true}
         incluirValorGlobal={true}
@@ -266,8 +324,8 @@ export function ContratoExistente({
           <div>
             <h3 className="text-sm font-semibold text-slate-900">Itens do contrato</h3>
             <p className="text-xs text-slate-600">
-              Selecione a unidade (ou Sede EMSERH), escolha o item do PDT ou OUTRO, informe quantidade e clique em
-              &ldquo;Adicionar Item&rdquo;.
+              Selecione a unidade (ou Sede EMSERH), escolha o item do PDT ou OUTRO, informe quantidade e valores
+              (unitário e/ou mensal/total) e clique em &ldquo;Adicionar Item&rdquo;.
             </p>
           </div>
           <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
@@ -282,7 +340,7 @@ export function ContratoExistente({
           disabledLinhaIds={disabledLinhaIds}
         />
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
             Quantidade *
             <input
@@ -291,22 +349,37 @@ export function ContratoExistente({
               min={0.0001}
               step={0.0001}
               value={quantidadeRaw}
-              onChange={(e) => setQuantidadeRaw(e.target.value)}
+              onChange={(e) => onQuantidadeChange(e.target.value)}
             />
           </label>
           <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
-            Valor do Contrato (R$) — total do item (opcional)
+            Valor unitário (R$) — opcional
+            <input
+              type="number"
+              className={inputClass}
+              min={0}
+              step={0.01}
+              value={valorUnitarioRaw}
+              onChange={(e) => onValorUnitarioChange(e.target.value)}
+              placeholder="Preenchimento posterior"
+            />
+            <span className="text-xs font-normal text-slate-500">
+              Calcula automaticamente o valor do item.
+            </span>
+          </label>
+          <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
+            {labelValorItem}
             <input
               type="number"
               className={inputClass}
               min={0}
               step={0.01}
               value={valorContratoRaw}
-              onChange={(e) => setValorContratoRaw(e.target.value)}
+              onChange={(e) => onValorContratoChange(e.target.value)}
               placeholder="Preenchimento posterior"
             />
             <span className="text-xs font-normal text-slate-500">
-              Pode ser preenchido posteriormente na tela de detalhes do contrato.
+              Pode ser preenchido ou editado posteriormente.
             </span>
           </label>
         </div>
@@ -328,7 +401,8 @@ export function ContratoExistente({
                   <th className="p-2.5">Custeio</th>
                   <th className="p-2.5">Qtd</th>
                   <th className="p-2.5">Valor PDT</th>
-                  <th className="p-2.5">Valor Contrato</th>
+                  <th className="p-2.5">Valor Unitário</th>
+                  <th className="p-2.5">Valor Mensal / Total</th>
                   <th className="p-2.5 text-right">Ação</th>
                 </tr>
               </thead>
@@ -360,9 +434,21 @@ export function ContratoExistente({
                         <span className="text-slate-500">Não se aplica</span>
                       )}
                     </td>
+                    <td className="p-2.5 text-slate-800">
+                      {item.valorUnitario !== null ? (
+                        formatCurrencyBRL(item.valorUnitario)
+                      ) : (
+                        <span className="text-slate-500">—</span>
+                      )}
+                    </td>
                     <td className="p-2.5 font-medium text-slate-900">
                       {item.valorContrato !== null ? (
-                        formatCurrencyBRL(item.valorContrato)
+                        <div>
+                          <span>{formatCurrencyBRL(item.valorContrato)}</span>
+                          <span className="block text-[11px] font-normal text-slate-500">
+                            {item.custeio === "INVESTIMENTO" ? "Valor total" : "Mensal"}
+                          </span>
+                        </div>
                       ) : (
                         <span className="font-normal text-slate-500">A preencher</span>
                       )}

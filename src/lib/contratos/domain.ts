@@ -60,12 +60,20 @@ const optionalShortText = z
   .nullable()
   .optional()
   .transform((value) => value ?? undefined);
+const nullableShortText = z
+  .union([shortText, z.literal("").transform(() => null)])
+  .nullable()
+  .optional();
 const longText = z.string().trim().min(1).max(1500);
 const optionalLongText = z
   .union([longText, z.literal("").transform(() => undefined)])
   .nullable()
   .optional()
   .transform((value) => value ?? undefined);
+const nullableLongText = z
+  .union([longText, z.literal("").transform(() => null)])
+  .nullable()
+  .optional();
 const money = z.number().nonnegative().max(999999999999).finite().multipleOf(0.01);
 const quantity = z.number().positive().max(99999999).finite().multipleOf(0.0001);
 const date = z.string().refine((value) => {
@@ -94,6 +102,8 @@ const processFields = {
 export const contractSchema = z.object({
   numero: shortText,
   numeroAditivo: optionalShortText,
+  objeto: optionalLongText,
+  seiKitContrato: optionalShortText,
   fornecedor: shortText,
   cnpj,
   assinatura: optionalDate,
@@ -110,12 +120,37 @@ export const contractSchema = z.object({
   })).min(1).max(2000),
 });
 
+export const orderItemSchema = z.object({
+  coberturaId: id,
+  quantidade: quantity,
+});
+
 export const orderSchema = z.object({
   contratoId: id,
   tipo: z.enum(tiposOrdem),
   numero: shortText,
   inicio: date,
-  coberturaIds: z.array(id).min(1).max(2000),
+  itens: z.array(orderItemSchema).min(1).max(2000).optional(),
+  coberturaIds: z.array(id).min(1).max(2000).optional(),
+});
+
+export const aditivoItemSchema = z.object({
+  coberturaId: id,
+  novaQuantidade: quantity.optional(),
+  novoValorUnitario: money.optional(),
+});
+
+export const aditivoSchema = z.object({
+  contratoId: id,
+  numero: optionalShortText,
+  aditivoPrazo: z.boolean().default(false),
+  aditivoQuantidade: z.boolean().default(false),
+  aditivoValor: z.boolean().default(false),
+  novoFimVigencia: optionalDate,
+  novoValorGlobal: money.optional(),
+  motivoValor: optionalLongText,
+  observacao: optionalLongText,
+  itens: z.array(aditivoItemSchema).default([]),
 });
 
 export const indemnitySchema = z.object({
@@ -157,6 +192,8 @@ const legacyItem = z.object({
 const referenceInput = z.object({
   numero: shortText,
   numeroAditivo: optionalShortText,
+  objeto: optionalLongText,
+  seiKitContrato: optionalShortText,
   fornecedor: shortText,
   cnpj,
   assinatura: optionalDate,
@@ -175,6 +212,12 @@ const referenceInput = z.object({
 export const actionSchema = z.discriminatedUnion("acao", [
   z.object({ acao: z.literal("criar"), ...processFields }),
   z.object({ acao: z.literal("editar"), objeto: longText, agrupamento: z.enum(agrupamentos).optional() }),
+  z.object({
+    acao: z.literal("editarContrato"),
+    contratoId: id,
+    seiKitContrato: nullableShortText,
+    objeto: nullableLongText,
+  }),
   z.object({ acao: z.literal("abrir"), sei: shortText, data: date }),
   z.object({ acao: z.literal("autorizar"), data: date }),
   z.object({
@@ -200,7 +243,8 @@ export const actionSchema = z.discriminatedUnion("acao", [
     acao: z.literal("atualizarValorCobertura"),
     contratoId: id,
     coberturaId: id,
-    valorContrato: money.nullable(),
+    valorUnitario: money.nullable().optional(),
+    valorContrato: money.nullable().optional(),
   }),
   z.object({
     acao: z.literal("registrarResultado"),
@@ -212,6 +256,7 @@ export const actionSchema = z.discriminatedUnion("acao", [
   z.object({ acao: z.literal("repetir"), disputaId: id }),
   z.object({ acao: z.literal("assinar"), ...contractSchema.shape }),
   z.object({ acao: z.literal("ordinacao"), ...orderSchema.shape }),
+  z.object({ acao: z.literal("aditivo"), ...aditivoSchema.shape }),
   z.object({ acao: z.literal("indenizatorio"), ...indemnitySchema.shape }),
   z.object({ acao: z.literal("arquivar"), contratoId: id.optional(), motivo: longText }),
   z.object({

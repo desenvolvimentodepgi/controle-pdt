@@ -10,6 +10,7 @@ export const CusteioSchema = z.enum(CUSTEIOS);
 
 export const STATUS_CONTRATO = [
   "CONTRATO_EM_EXECUCAO",
+  "CONTRATO_ASSINADO",
   "CONTRATACAO_EM_ANDAMENTO",
   "NAO_CONTRATADO",
   "N_A",

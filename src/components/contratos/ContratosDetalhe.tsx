@@ -16,8 +16,10 @@ import {
 import type { DetalheProcesso } from "@/lib/contratos/consultas";
 import { ContratoExistente, NovoProcesso } from "./Cadastros";
 import {
+  FormAditivo,
   FormAssinatura,
   FormDisputa,
+  FormEditarContrato,
   FormOrdem,
   FormValorCobertura,
   FormValoresItem,
@@ -38,6 +40,7 @@ import {
   getString,
   jsonApi,
   Painel,
+  round2,
   SedeEmserhBadge,
   Selo,
   toNumberOrNull,
@@ -48,6 +51,7 @@ const eventos: Record<string, string> = {
   CRIAR_PROCESSO: "Processo cadastrado",
   CADASTRAR_CONTRATO_EXISTENTE: "Contrato existente cadastrado",
   editar: "Processo editado",
+  editarContrato: "Contrato editado",
   abrir: "Abertura registrada",
   autorizar: "Processo autorizado",
   incluirDisputa: "Item cadastrado",
@@ -58,6 +62,7 @@ const eventos: Record<string, string> = {
   repetir: "Nova tentativa aberta",
   assinar: "Contrato assinado registrado",
   ordinacao: "Ordem cadastrada",
+  aditivo: "Aditivo contratual registrado",
   arquivar: "Registro arquivado",
 };
 
@@ -407,11 +412,11 @@ export function ContratosDetalhe({
                         </div>
 
                         <div className="grid gap-2 text-xs text-slate-700 sm:grid-cols-2 lg:grid-cols-4">
-                          <div className="rounded-md bg-white px-2.5 py-1.5 border border-slate-200/80">
+                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
                             <span className="block text-[11px] text-slate-500">Quantidade</span>
                             <strong className="text-slate-900">{formatQuantityBR(item.quantidade)}</strong>
                           </div>
-                          <div className="rounded-md bg-white px-2.5 py-1.5 border border-slate-200/80">
+                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
                             <span className="block text-[11px] text-slate-500">Valor PDT</span>
                             <strong className="text-slate-900">
                               {valorPdt !== null
@@ -421,13 +426,13 @@ export function ContratosDetalhe({
                                   : "Não consta no PDT"}
                             </strong>
                           </div>
-                          <div className="rounded-md bg-white px-2.5 py-1.5 border border-slate-200/80">
+                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
                             <span className="block text-[11px] text-slate-500">Valor Mapa de Apuração</span>
                             <strong className={valorMapa !== null ? "text-slate-900" : "font-normal text-slate-500"}>
                               {valorMapa !== null ? formatCurrencyBRL(valorMapa) : "A preencher"}
                             </strong>
                           </div>
-                          <div className="rounded-md bg-white px-2.5 py-1.5 border border-slate-200/80">
+                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
                             <span className="block text-[11px] text-slate-500">Valor Licitado</span>
                             <strong className={valorLicitado !== null ? "text-slate-900" : "font-normal text-slate-500"}>
                               {valorLicitado !== null ? formatCurrencyBRL(valorLicitado) : "A preencher"}
@@ -435,9 +440,7 @@ export function ContratosDetalhe({
                           </div>
                         </div>
 
-                        {form === "valores:" + item.id && (
-                          <FormValoresItem {...access} item={item} />
-                        )}
+                        {form === "valores:" + item.id && <FormValoresItem {...access} item={item} />}
                       </li>
                     );
                   })}
@@ -547,7 +550,9 @@ export function ContratosDetalhe({
           ))
         }
       >
-        {form === "assinar" && <FormAssinatura {...access} itens={assinaveis} />}
+        {form === "assinar" && (
+          <FormAssinatura {...access} itens={assinaveis} objetoPadrao={dados.objeto} />
+        )}
         {form === "legado" &&
           (catalogo ? (
             <ContratoExistente
@@ -568,183 +573,426 @@ export function ContratosDetalhe({
           <p className="text-sm text-slate-600">Nenhum contrato cadastrado.</p>
         )}
 
-        {dados.contratos.map((contrato) => (
-          <article
-            key={contrato.id}
-            id={"instrumento-" + contrato.id}
-            className="scroll-mt-20 space-y-3 rounded-lg border border-slate-200 p-3 sm:p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-semibold text-slate-950">
-                  Contrato {contrato.numero}
-                  {contrato.numeroAditivo && (
-                    <span className="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-                      {contrato.numeroAditivo}
-                    </span>
-                  )}
-                  {" · "}
-                  {contrato.fornecedor}
-                </h3>
-                <Selo value={contrato.etapa} />
-              </div>
+        {dados.contratos.map((contrato) => {
+          const temSaldoParaOrdem = contrato.coberturas.some((c) => c.saldoContratual > 0);
+          const objetoContrato = contrato.objeto?.trim() || dados.objeto;
 
-              <div className="flex flex-wrap items-center gap-2">
-                {isLicitacoes && (
-                  <Link
-                    href={`/contratos/${dados.id}#instrumento-${contrato.id}`}
-                    className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"
-                  >
-                    Abrir em Gestão de Contratos →
-                  </Link>
-                )}
-                {editar &&
-                  !contrato.archivedAt &&
-                  contrato.etapa !== "ENCERRADO" &&
-                  contrato.coberturas.some((c) => !c.ordemId) &&
-                  gerenciar("ordem:" + contrato.id, "Registrar ordem")}
-                {editar &&
-                  gerente &&
-                  !contrato.archivedAt &&
-                  contrato.etapa !== "EM_EXECUCAO" &&
-                  gerenciar("arquivar:" + contrato.id, "Arquivar contrato")}
-              </div>
-            </div>
-
-            <p className="text-xs text-slate-700">
-              CNPJ {contrato.cnpj}
-              {contrato.assinatura && " · Assinatura " + dataLocal(contrato.assinatura)}
-              {" · Vigência "}
-              {dataLocal(contrato.inicioVigencia)} a {dataLocal(contrato.fimVigencia)}
-              {" · Valor global "}
-              <strong>{formatCurrencyBRL(Number(contrato.valorGlobal))}</strong>
-            </p>
-
-            <ul className="divide-y divide-slate-200/70 rounded-lg border border-slate-200/80 bg-slate-50">
-              {contrato.coberturas.map((cobertura) => {
-                const ordem = contrato.ordens.find((r) => r.id === cobertura.ordemId);
-                const unidadeId = cobertura.unidade?.id ?? cobertura.linha?.unidade.id ?? null;
-                const unidadeNome = cobertura.unidade?.nome ?? cobertura.linha?.unidade.nome ?? null;
-                const descricao =
-                  cobertura.descricaoObjeto ||
-                  cobertura.linha?.descricao ||
-                  cobertura.item?.objeto ||
-                  "Item contratual";
-                const valorPdt = toNumberOrNull(cobertura.valorPdt) ?? cobertura.linha?.valorAtual ?? null;
-                const valorContratoDireto = toNumberOrNull(cobertura.valorContrato);
-                const valorUnit = toNumberOrNull(cobertura.valorUnitario);
-                const qtd = toNumberOrNull(cobertura.quantidade);
-                const valorContratoExibido =
-                  valorContratoDireto !== null
-                    ? valorContratoDireto
-                    : valorUnit !== null && qtd !== null
-                      ? Math.round(qtd * valorUnit * 100) / 100
-                      : null;
-                const comparativo = cobertura.linhaId
-                  ? contrato.comparativos.find((c) => c.linhaId === cobertura.linhaId) ?? null
-                  : null;
-
-                return (
-                  <li key={cobertura.id} className="space-y-2 p-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {cobertura.sedeEmserh ? (
-                            <SedeEmserhBadge />
-                          ) : unidadeId && unidadeNome ? (
-                            <Link
-                              className="text-sm font-semibold text-blue-800 hover:underline"
-                              href={"/unidades/" + unidadeId}
-                            >
-                              {unidadeNome}
-                            </Link>
-                          ) : null}
-                          {cobertura.foraDoPlano && <ForaDoPlanoBadge />}
-                          <CusteioBadge custeio={cobertura.custeio} />
-                        </div>
-                        <p className="text-sm text-slate-900">
-                          {cobertura.linha?.codigoLinha ? `${cobertura.linha.codigoLinha} · ` : ""}
-                          {descricao}
-                        </p>
-                      </div>
-
-                      {editar && !contrato.archivedAt && (
-                        <button
-                          type="button"
-                          className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-500 hover:bg-slate-50"
-                          onClick={() => abrir("valorCob:" + cobertura.id)}
-                        >
-                          Informar / Editar valor
-                        </button>
+          return (
+            <article
+              key={contrato.id}
+              id={"instrumento-" + contrato.id}
+              className="scroll-mt-20 space-y-4 rounded-lg border border-slate-200 p-3 sm:p-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-semibold text-slate-950">
+                      Contrato {contrato.numero}
+                      {contrato.numeroAditivo && (
+                        <span className="ml-1.5 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                          {contrato.numeroAditivo}
+                        </span>
                       )}
-                    </div>
+                      {" · "}
+                      {contrato.fornecedor}
+                    </h3>
+                    <Selo value={contrato.etapa} />
+                  </div>
+                  <p className="text-sm text-slate-800">{objetoContrato}</p>
+                  <p className="text-xs text-slate-700">
+                    CNPJ {contrato.cnpj}
+                    {" · Processo SEI (Kit Contrato): "}
+                    <strong>{contrato.seiKitContrato || "Não informado"}</strong>
+                    {contrato.assinatura && " · Assinatura " + dataLocal(contrato.assinatura)}
+                    {" · Vigência "}
+                    {dataLocal(contrato.inicioVigencia)} a {dataLocal(contrato.fimVigencia)}
+                    {" · Valor global "}
+                    <strong>{formatCurrencyBRL(Number(contrato.valorGlobal))}</strong>
+                  </p>
+                </div>
 
-                    <div className="grid gap-2 text-xs text-slate-700 sm:grid-cols-3">
-                      <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
-                        <span className="block text-[11px] text-slate-500">Quantidade</span>
-                        <strong className="text-slate-900">{formatQuantityBR(cobertura.quantidade)}</strong>
-                      </div>
-                      <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
-                        <span className="block text-[11px] text-slate-500">Valor PDT</span>
-                        <strong className="text-slate-900">
-                          {valorPdt !== null ? formatCurrencyBRL(valorPdt) : "Não aplicável"}
-                        </strong>
-                      </div>
-                      <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
-                        <span className="block text-[11px] text-slate-500">Valor do Contrato</span>
-                        <strong
-                          className={
-                            valorContratoExibido !== null
-                              ? "text-slate-900"
-                              : "font-normal text-slate-500"
-                          }
+                <div className="flex flex-wrap items-center gap-2">
+                  {isLicitacoes && (
+                    <Link
+                      href={`/contratos/${dados.id}#instrumento-${contrato.id}`}
+                      className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"
+                    >
+                      Abrir em Gestão de Contratos →
+                    </Link>
+                  )}
+                  {editar &&
+                    !contrato.archivedAt &&
+                    gerenciar("editarContrato:" + contrato.id, "Editar contrato")}
+                  {editar &&
+                    !contrato.archivedAt &&
+                    contrato.etapa !== "ENCERRADO" &&
+                    temSaldoParaOrdem &&
+                    gerenciar("ordem:" + contrato.id, "Registrar ordem", false, true)}
+                  {editar &&
+                    !contrato.archivedAt &&
+                    gerenciar("aditivo:" + contrato.id, "Registrar aditivo")}
+                  {editar &&
+                    gerente &&
+                    !contrato.archivedAt &&
+                    contrato.etapa !== "EM_EXECUCAO" &&
+                    gerenciar("arquivar:" + contrato.id, "Arquivar contrato")}
+                </div>
+              </div>
+
+              {form === "editarContrato:" + contrato.id && (
+                <FormEditarContrato
+                  {...access}
+                  contrato={contrato}
+                  objetoProcesso={dados.objeto}
+                />
+              )}
+
+              {form === "ordem:" + contrato.id && <FormOrdem {...access} contrato={contrato} />}
+
+              {form === "aditivo:" + contrato.id && <FormAditivo {...access} contrato={contrato} />}
+
+              {form === "arquivar:" + contrato.id && (
+                <FormAcao
+                  {...access}
+                  onSaved={access.salvar}
+                  label="Confirmar arquivamento"
+                  montar={(f) => ({
+                    acao: "arquivar",
+                    contratoId: contrato.id,
+                    motivo: getString(f, "motivo"),
+                  })}
+                >
+                  <Campo name="motivo" label="Motivo do arquivamento" />
+                </FormAcao>
+              )}
+
+              {/* Itens contratados */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Itens contratados e saldo contratual
+                </h4>
+                <ul className="divide-y divide-slate-200/70 rounded-lg border border-slate-200/80 bg-slate-50">
+                  {contrato.coberturas.map((cobertura) => {
+                    const unidadeId = cobertura.unidade?.id ?? cobertura.linha?.unidade.id ?? null;
+                    const unidadeNome = cobertura.unidade?.nome ?? cobertura.linha?.unidade.nome ?? null;
+                    const descricao =
+                      cobertura.descricaoObjeto ||
+                      cobertura.linha?.descricao ||
+                      cobertura.item?.objeto ||
+                      "Item contratual";
+                    const valorPdt = toNumberOrNull(cobertura.valorPdt) ?? cobertura.linha?.valorAtual ?? null;
+                    const qtd = toNumberOrNull(cobertura.quantidade);
+                    const valorUnit = toNumberOrNull(cobertura.valorUnitario);
+                    const valorContratoDireto = toNumberOrNull(cobertura.valorContrato);
+                    const valorContratoExibido =
+                      valorContratoDireto !== null
+                        ? valorContratoDireto
+                        : valorUnit !== null && qtd !== null
+                          ? round2(qtd * valorUnit)
+                          : null;
+                    const comparativo = cobertura.linhaId
+                      ? contrato.comparativos.find((c) => c.linhaId === cobertura.linhaId) ?? null
+                      : null;
+                    const isInvest = cobertura.custeio === "INVESTIMENTO";
+
+                    return (
+                      <li key={cobertura.id} className="space-y-2 p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {cobertura.sedeEmserh ? (
+                                <SedeEmserhBadge />
+                              ) : unidadeId && unidadeNome ? (
+                                <Link
+                                  className="text-sm font-semibold text-blue-800 hover:underline"
+                                  href={"/unidades/" + unidadeId}
+                                >
+                                  {unidadeNome}
+                                </Link>
+                              ) : null}
+                              {cobertura.foraDoPlano && <ForaDoPlanoBadge />}
+                              <CusteioBadge custeio={cobertura.custeio} />
+                            </div>
+                            <p className="text-sm text-slate-900">
+                              {cobertura.linha?.codigoLinha ? `${cobertura.linha.codigoLinha} · ` : ""}
+                              {descricao}
+                            </p>
+                          </div>
+
+                          {editar && !contrato.archivedAt && (
+                            <button
+                              type="button"
+                              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-500 hover:bg-slate-50"
+                              onClick={() => abrir("valorCob:" + cobertura.id)}
+                            >
+                              Informar / Editar valor
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid gap-2 text-xs text-slate-700 sm:grid-cols-3 lg:grid-cols-6">
+                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                            <span className="block text-[11px] text-slate-500">Contratado</span>
+                            <strong className="text-slate-900">{formatQuantityBR(cobertura.quantidade)}</strong>
+                          </div>
+                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                            <span className="block text-[11px] text-slate-500">Solicitado em ordens</span>
+                            <strong className="text-slate-900">
+                              {formatQuantityBR(cobertura.quantidadeOrdenada)}
+                            </strong>
+                          </div>
+                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                            <span className="block text-[11px] text-slate-500">Saldo contratual</span>
+                            <strong
+                              className={
+                                cobertura.saldoContratual > 0 ? "text-emerald-800" : "text-slate-600"
+                              }
+                            >
+                              {formatQuantityBR(cobertura.saldoContratual)}
+                            </strong>
+                          </div>
+                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                            <span className="block text-[11px] text-slate-500">Valor PDT</span>
+                            <strong className="text-slate-900">
+                              {valorPdt !== null ? formatCurrencyBRL(valorPdt) : "Não aplicável"}
+                            </strong>
+                          </div>
+                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                            <span className="block text-[11px] text-slate-500">Valor unitário</span>
+                            <strong
+                              className={
+                                valorUnit !== null ? "text-slate-900" : "font-normal text-slate-500"
+                              }
+                            >
+                              {valorUnit !== null ? formatCurrencyBRL(valorUnit) : "A preencher"}
+                            </strong>
+                          </div>
+                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                            <span className="block text-[11px] text-slate-500">
+                              {isInvest ? "Valor total" : "Valor mensal"}
+                            </span>
+                            <strong
+                              className={
+                                valorContratoExibido !== null
+                                  ? "text-slate-900"
+                                  : "font-normal text-slate-500"
+                              }
+                            >
+                              {valorContratoExibido !== null
+                                ? formatCurrencyBRL(valorContratoExibido)
+                                : "A preencher"}
+                            </strong>
+                          </div>
+                        </div>
+
+                        {comparativo && <Comparativo valor={comparativo} />}
+
+                        {form === "valorCob:" + cobertura.id && (
+                          <FormValorCobertura
+                            {...access}
+                            contratoId={contrato.id}
+                            cobertura={cobertura}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+
+              {/* Ordens emitidas */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Ordens emitidas ({contrato.ordens.length})
+                </h4>
+                {contrato.ordens.length === 0 ? (
+                  <p className="text-xs text-slate-600">
+                    {dados.legado
+                      ? "Nenhuma ordem registrada (contrato existente em execução pela vigência)."
+                      : "Nenhuma ordem emitida até o momento."}
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {contrato.ordens.map((ordem) => (
+                      <li
+                        key={ordem.id}
+                        className="rounded-lg border border-slate-200 bg-white p-3 space-y-2"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="font-semibold text-slate-900">
+                            {labels[ordem.tipo] ?? ordem.tipo} {ordem.numero}
+                          </span>
+                          <span className="text-slate-600">Início: {dataLocal(ordem.inicio)}</span>
+                        </div>
+                        {ordem.itens.length > 0 && (
+                          <ul className="divide-y divide-slate-100 border-t border-slate-100 pt-1.5 text-xs">
+                            {ordem.itens.map((oi) => {
+                              const isInvest = oi.custeio === "INVESTIMENTO";
+                              return (
+                                <li
+                                  key={oi.id}
+                                  className="flex flex-wrap items-center justify-between gap-2 py-1.5"
+                                >
+                                  <div className="min-w-0 space-y-0.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {oi.sedeEmserh ? (
+                                        <SedeEmserhBadge />
+                                      ) : (
+                                        oi.unidadeNome && (
+                                          <strong className="text-slate-800">{oi.unidadeNome}</strong>
+                                        )
+                                      )}
+                                      {oi.foraDoPlano && <ForaDoPlanoBadge />}
+                                      <CusteioBadge custeio={oi.custeio} />
+                                    </div>
+                                    <p className="text-slate-700">{oi.descricaoObjeto}</p>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-700">
+                                    <span>
+                                      Qtd: <strong>{formatQuantityBR(oi.quantidade)}</strong>
+                                    </span>
+                                    <span>
+                                      Unitário:{" "}
+                                      <strong>
+                                        {oi.valorUnitario !== null
+                                          ? formatCurrencyBRL(oi.valorUnitario)
+                                          : "—"}
+                                      </strong>
+                                    </span>
+                                    <span>
+                                      {isInvest ? "Valor total: " : "Valor mensal: "}
+                                      <strong className="text-slate-900">
+                                        {oi.valorTotal !== null ? formatCurrencyBRL(oi.valorTotal) : "—"}
+                                      </strong>
+                                    </span>
+                                  </div>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Aditivos contratuais */}
+              {contrato.aditivos.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                    Aditivos contratuais ({contrato.aditivos.length})
+                  </h4>
+                  <ul className="space-y-2">
+                    {contrato.aditivos.map((aditivo) => {
+                      const globalAnt = toNumberOrNull(aditivo.valorGlobalAnterior);
+                      const globalNovo = toNumberOrNull(aditivo.novoValorGlobal);
+                      return (
+                        <li
+                          key={aditivo.id}
+                          className="rounded-lg border border-blue-100 bg-blue-50/40 p-3 space-y-2 text-xs"
                         >
-                          {valorContratoExibido !== null
-                            ? formatCurrencyBRL(valorContratoExibido)
-                            : "A preencher"}
-                        </strong>
-                      </div>
-                    </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <strong className="text-sm text-slate-900">{aditivo.numero}</strong>
+                              {aditivo.aditivoPrazo && (
+                                <span className="rounded-full bg-indigo-100 px-2 py-0.5 font-semibold text-indigo-900">
+                                  Prazo
+                                </span>
+                              )}
+                              {aditivo.aditivoQuantidade && (
+                                <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-900">
+                                  Quantidade
+                                </span>
+                              )}
+                              {aditivo.aditivoValor && (
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-950">
+                                  Valor
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-slate-600">{dataLocal(aditivo.createdAt)}</span>
+                          </div>
 
-                    {comparativo && <Comparativo valor={comparativo} />}
+                          <div className="space-y-1 text-slate-700">
+                            {aditivo.aditivoPrazo && (
+                              <p>
+                                Fim da vigência:{" "}
+                                <strong>{dataLocal(aditivo.fimVigenciaAnterior)}</strong> →{" "}
+                                <strong className="text-slate-950">
+                                  {dataLocal(aditivo.novoFimVigencia)}
+                                </strong>
+                              </p>
+                            )}
+                            {globalAnt !== null && globalNovo !== null && (
+                              <p>
+                                Valor global: <strong>{formatCurrencyBRL(globalAnt)}</strong> →{" "}
+                                <strong className="text-slate-950">
+                                  {formatCurrencyBRL(globalNovo)}
+                                </strong>
+                              </p>
+                            )}
+                            {aditivo.motivoValor && (
+                              <p>
+                                Motivo alegado pela empresa: <strong>{aditivo.motivoValor}</strong>
+                              </p>
+                            )}
+                            {aditivo.observacao && <p>Observação: {aditivo.observacao}</p>}
+                          </div>
 
-                    <p className="text-xs text-slate-600">
-                      {ordem
-                        ? `${labels[ordem.tipo] ?? ordem.tipo} ${ordem.numero} · Início ${dataLocal(ordem.inicio)}`
-                        : dados.legado
-                          ? "Sem ordem vinculada (vigência automática)"
-                          : "Aguardando ordem"}
-                    </p>
+                          {aditivo.itens.length > 0 && (
+                            <ul className="divide-y divide-blue-100 rounded-md border border-blue-100 bg-white px-2.5 py-1">
+                              {aditivo.itens.map((ia) => {
+                                const qAnt = toNumberOrNull(ia.quantidadeAnterior);
+                                const qNova = toNumberOrNull(ia.novaQuantidade);
+                                const uAnt = toNumberOrNull(ia.valorUnitarioAnterior);
+                                const uNovo = toNumberOrNull(ia.novoValorUnitario);
+                                const cAnt = toNumberOrNull(ia.valorContratoAnterior);
+                                const cNovo = toNumberOrNull(ia.novoValorContrato);
+                                const isInvest = ia.custeio === "INVESTIMENTO";
 
-                    {form === "valorCob:" + cobertura.id && (
-                      <FormValorCobertura
-                        {...access}
-                        contratoId={contrato.id}
-                        cobertura={cobertura}
-                      />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-
-            {form === "ordem:" + contrato.id && <FormOrdem {...access} contrato={contrato} />}
-            {form === "arquivar:" + contrato.id && (
-              <FormAcao
-                {...access}
-                onSaved={access.salvar}
-                label="Confirmar arquivamento"
-                montar={(f) => ({
-                  acao: "arquivar",
-                  contratoId: contrato.id,
-                  motivo: getString(f, "motivo"),
-                })}
-              >
-                <Campo name="motivo" label="Motivo do arquivamento" />
-              </FormAcao>
-            )}
-          </article>
-        ))}
+                                return (
+                                  <li key={ia.id} className="space-y-0.5 py-1.5 text-slate-700">
+                                    <p className="font-medium text-slate-900">
+                                      {ia.unidadeNome ? `${ia.unidadeNome} · ` : ""}
+                                      {ia.descricaoObjeto}
+                                    </p>
+                                    <div className="flex flex-wrap gap-x-4 gap-y-0.5">
+                                      {qAnt !== null && qNova !== null && qAnt !== qNova && (
+                                        <span>
+                                          Qtd: {formatQuantityBR(qAnt)} →{" "}
+                                          <strong>{formatQuantityBR(qNova)}</strong>
+                                        </span>
+                                      )}
+                                      {uNovo !== null && uAnt !== uNovo && (
+                                        <span>
+                                          Unitário:{" "}
+                                          {uAnt !== null ? formatCurrencyBRL(uAnt) : "—"} →{" "}
+                                          <strong>{formatCurrencyBRL(uNovo)}</strong>
+                                        </span>
+                                      )}
+                                      {cNovo !== null && cAnt !== cNovo && (
+                                        <span>
+                                          {isInvest ? "Valor total: " : "Valor mensal: "}
+                                          {cAnt !== null ? formatCurrencyBRL(cAnt) : "—"} →{" "}
+                                          <strong>{formatCurrencyBRL(cNovo)}</strong>
+                                        </span>
+                                      )}
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </article>
+          );
+        })}
       </Painel>
 
       {dados.auditoria.length > 0 && (

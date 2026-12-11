@@ -229,6 +229,7 @@ export const CUSTEIO_COLORS: Record<Custeio, string> = {
 
 export const STATUS_CONTRATO_LABELS: Record<StatusContrato, string> = {
   CONTRATO_EM_EXECUCAO: "Contrato em Execução",
+  CONTRATO_ASSINADO: "Contrato Assinado",
   CONTRATACAO_EM_ANDAMENTO: "Contratação em Andamento",
   NAO_CONTRATADO: "Não Contratado",
   N_A: "N/A",
@@ -236,6 +237,7 @@ export const STATUS_CONTRATO_LABELS: Record<StatusContrato, string> = {
 
 export const STATUS_CONTRATO_COLORS: Record<StatusContrato, string> = {
   CONTRATO_EM_EXECUCAO: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  CONTRATO_ASSINADO: "bg-blue-50 text-blue-700 border-blue-200",
   CONTRATACAO_EM_ANDAMENTO: "bg-amber-50 text-amber-700 border-amber-200",
   NAO_CONTRATADO: "bg-rose-50 text-rose-700 border-rose-200",
   N_A: "bg-slate-100 text-slate-600 border-slate-200",

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { useSessionUser } from "@/components/AppShell";
 import { formatCurrencyBRL } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
@@ -14,9 +15,13 @@ import {
   botao,
   botaoSecundario,
   CaixaErro,
+  CusteioBadge,
   dataLocal,
+  ForaDoPlanoBadge,
+  formatQuantityBR,
   jsonApi,
   Painel,
+  SedeEmserhBadge,
   Selo,
   type CatalogoContratacao,
 } from "./FormFields";
@@ -39,6 +44,7 @@ export function ContratosHome() {
   const [painel, setPainel] = useState<"legado" | "importar" | null>(null);
   const [erro, setErro] = useState("");
   const [erroCatalogo, setErroCatalogo] = useState("");
+  const [expandidos, setExpandidos] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     const abort = new AbortController();
@@ -73,6 +79,27 @@ export function ContratosHome() {
         .then(setCatalogo)
         .catch((error) => setErroCatalogo(error.message));
     }
+  }
+
+  function toggleExpand(contratoId: string) {
+    setExpandidos((prev) => {
+      const next = new Set(prev);
+      if (next.has(contratoId)) {
+        next.delete(contratoId);
+      } else {
+        next.add(contratoId);
+      }
+      return next;
+    });
+  }
+
+  function expandirTudo() {
+    if (!data?.rows.length) return;
+    setExpandidos(new Set(data.rows.map((r) => r.id)));
+  }
+
+  function recolherTudo() {
+    setExpandidos(new Set());
   }
 
   const irParaContrato = (processoId: string, contratoId?: string) =>
@@ -132,12 +159,34 @@ export function ContratosHome() {
         </Painel>
       )}
 
-      <Painel titulo="Contratos cadastrados">
+      <Painel
+        titulo="Contratos cadastrados"
+        actions={
+          !!data?.rows.length && (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={expandirTudo}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Expandir tudo
+              </button>
+              <button
+                type="button"
+                onClick={recolherTudo}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Recolher tudo
+              </button>
+            </div>
+          )
+        }
+      >
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_auto]">
           <input
             type="search"
             aria-label="Buscar contratos"
-            placeholder="Contrato, aditivo, fornecedor, CNPJ, SEI ou unidade"
+            placeholder="Contrato, aditivo, objeto, fornecedor, CNPJ, SEI ou unidade"
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -219,25 +268,47 @@ export function ContratosHome() {
               <ul className="divide-y divide-slate-200 sm:hidden">
                 {data.rows.map((row) => {
                   const hrefContrato = `/contratos/${row.processoId}#instrumento-${row.id}`;
+                  const isOpen = expandidos.has(row.id);
+                  const seiExibido = row.seiKitContrato || row.sei || "—";
+
                   return (
                     <li key={row.id} className="space-y-2 py-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Link
-                          href={hrefContrato}
-                          className="text-sm font-semibold text-blue-800 hover:underline"
-                        >
-                          Contrato {row.numero}
-                          {row.numeroAditivo ? ` · ${row.numeroAditivo}` : ""}
-                        </Link>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-start gap-1.5 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(row.id)}
+                            aria-expanded={isOpen}
+                            aria-label={isOpen ? "Recolher itens do contrato" : "Expandir itens do contrato"}
+                            className="mt-0.5 rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                          >
+                            {isOpen ? (
+                              <ChevronDown className="h-4 w-4" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4" />
+                            )}
+                          </button>
+                          <div className="min-w-0">
+                            <Link
+                              href={hrefContrato}
+                              className="text-sm font-semibold text-blue-800 hover:underline"
+                            >
+                              Contrato {row.numero}
+                              {row.numeroAditivo ? ` · ${row.numeroAditivo}` : ""}
+                            </Link>
+                            <p className="text-xs font-medium text-slate-800">
+                              {row.fornecedor} · CNPJ {row.cnpj}
+                            </p>
+                          </div>
+                        </div>
                         <Selo value={row.etapa} />
                       </div>
-                      <p className="text-xs font-medium text-slate-800">
-                        {row.fornecedor} · CNPJ {row.cnpj}
-                      </p>
+
+                      <p className="text-xs text-slate-800">{row.objeto}</p>
                       <p className="text-xs text-slate-600">
-                        {labels[row.modalidade] ?? row.modalidade}
-                        {row.sei ? ` · SEI ${row.sei}` : ""}
+                        SEI Kit Contrato: <strong>{seiExibido}</strong>
                       </p>
+
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         {row.legado ? (
                           <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">
@@ -251,26 +322,92 @@ export function ContratosHome() {
                             Licitação →
                           </Link>
                         )}
-                        <span className="text-slate-600">
+                        <span className="text-slate-600">{labels[row.modalidade] ?? row.modalidade}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleExpand(row.id)}
+                          className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 font-medium text-slate-700 hover:bg-slate-100"
+                        >
                           {row.totalItens} {row.totalItens === 1 ? "item" : "itens"}
-                        </span>
+                        </button>
                       </div>
+
                       <p className="text-xs text-slate-700">
                         Vigência {dataLocal(row.inicioVigencia)} a {dataLocal(row.fimVigencia)} ·{" "}
                         <strong>{formatCurrencyBRL(row.valorGlobal)}</strong>
                       </p>
+
+                      {isOpen && (
+                        <div className="mt-2 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                            Itens do contrato
+                          </p>
+                          {row.itens.length === 0 ? (
+                            <p className="text-xs text-slate-500">Nenhum item vinculado.</p>
+                          ) : (
+                            <ul className="divide-y divide-slate-200/70">
+                              {row.itens.map((item) => {
+                                const isInvest = item.custeio === "INVESTIMENTO";
+                                return (
+                                  <li key={item.id} className="space-y-1 py-2 first:pt-0 last:pb-0 text-xs">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {item.sedeEmserh ? (
+                                        <SedeEmserhBadge />
+                                      ) : (
+                                        item.unidadeNome && (
+                                          <strong className="text-slate-800">{item.unidadeNome}</strong>
+                                        )
+                                      )}
+                                      {item.foraDoPlano && <ForaDoPlanoBadge />}
+                                      <CusteioBadge custeio={item.custeio} />
+                                    </div>
+                                    <p className="text-slate-800">{item.descricaoObjeto}</p>
+                                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-slate-700">
+                                      <span>
+                                        Qtd: <strong>{formatQuantityBR(item.quantidade)}</strong>
+                                        {item.quantidadeOrdenada > 0 && (
+                                          <span className="ml-1 text-slate-500">
+                                            (Saldo: {formatQuantityBR(item.saldoContratual)})
+                                          </span>
+                                        )}
+                                      </span>
+                                      <span>
+                                        Unitário:{" "}
+                                        <strong>
+                                          {item.valorUnitario !== null
+                                            ? formatCurrencyBRL(item.valorUnitario)
+                                            : "—"}
+                                        </strong>
+                                      </span>
+                                      <span>
+                                        {isInvest ? "Valor total: " : "Mensal: "}
+                                        <strong className="text-slate-900">
+                                          {item.valorContrato !== null
+                                            ? formatCurrencyBRL(item.valorContrato)
+                                            : "—"}
+                                        </strong>
+                                      </span>
+                                    </div>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+                        </div>
+                      )}
                     </li>
                   );
                 })}
               </ul>
 
-              {/* Desktop table */}
+              {/* Desktop expandable table */}
               <div className="hidden overflow-x-auto sm:block">
                 <table className="w-full text-left text-sm">
                   <thead className="border-y border-slate-200 bg-slate-50 text-slate-700">
                     <tr>
-                      <th className="p-3">Contrato / Fornecedor</th>
-                      <th className="p-3">Tipo / SEI</th>
+                      <th className="p-3">Contrato</th>
+                      <th className="p-3">Objeto</th>
+                      <th className="p-3">Processo SEI Kit Contrato</th>
                       <th className="p-3">Origem</th>
                       <th className="p-3">Vigência / Valor Global</th>
                       <th className="p-3">Etapa</th>
@@ -279,66 +416,180 @@ export function ContratosHome() {
                   <tbody>
                     {data.rows.map((row) => {
                       const hrefContrato = `/contratos/${row.processoId}#instrumento-${row.id}`;
-                      const resumoUnidades =
-                        row.unidades.length <= 2
-                          ? row.unidades.join(", ")
-                          : `${row.unidades.slice(0, 2).join(", ")} +${row.unidades.length - 2}`;
+                      const isOpen = expandidos.has(row.id);
+                      const seiExibido = row.seiKitContrato || row.sei || "—";
 
                       return (
-                        <tr key={row.id} className="border-b border-slate-100 align-top">
-                          <td className="p-3 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <Link
-                                href={hrefContrato}
-                                className="font-semibold text-blue-800 hover:underline"
-                              >
-                                Contrato {row.numero}
-                              </Link>
-                              {row.numeroAditivo && (
-                                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                                  {row.numeroAditivo}
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs font-medium text-slate-800">
-                              {row.fornecedor} · CNPJ {row.cnpj}
-                            </p>
-                            <p className="text-xs text-slate-500">
-                              {row.totalItens} {row.totalItens === 1 ? "item" : "itens"}
-                              {resumoUnidades ? ` · ${resumoUnidades}` : ""}
-                            </p>
-                          </td>
-                          <td className="p-3">
-                            <p className="text-slate-900">{labels[row.modalidade] ?? row.modalidade}</p>
-                            {row.sei && <p className="mt-0.5 text-xs text-slate-600">SEI {row.sei}</p>}
-                          </td>
-                          <td className="p-3">
-                            {row.legado ? (
-                              <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
-                                Contrato existente
-                              </span>
-                            ) : (
-                              <Link
-                                href={"/licitacoes/" + row.processoId}
-                                className="inline-flex rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
-                                title={row.objetoProcesso}
-                              >
-                                Licitação →
-                              </Link>
-                            )}
-                          </td>
-                          <td className="p-3 text-xs text-slate-700">
-                            <p>
-                              {dataLocal(row.inicioVigencia)} a {dataLocal(row.fimVigencia)}
-                            </p>
-                            <p className="mt-0.5 text-sm font-semibold text-slate-900">
-                              {formatCurrencyBRL(row.valorGlobal)}
-                            </p>
-                          </td>
-                          <td className="p-3">
-                            <Selo value={row.etapa} />
-                          </td>
-                        </tr>
+                        <Fragment key={row.id}>
+                          <tr
+                            className={
+                              "border-b border-slate-100 align-top transition-colors " +
+                              (isOpen ? "bg-blue-50/30" : "hover:bg-slate-50/70")
+                            }
+                          >
+                            <td className="p-3">
+                              <div className="flex items-start gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleExpand(row.id)}
+                                  aria-expanded={isOpen}
+                                  aria-label={isOpen ? "Recolher itens do contrato" : "Expandir itens do contrato"}
+                                  className="mt-0.5 shrink-0 rounded p-0.5 text-slate-500 hover:bg-slate-200/70 hover:text-slate-900"
+                                >
+                                  {isOpen ? (
+                                    <ChevronDown className="h-4 w-4" />
+                                  ) : (
+                                    <ChevronRight className="h-4 w-4" />
+                                  )}
+                                </button>
+                                <div className="min-w-0 space-y-0.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Link
+                                      href={hrefContrato}
+                                      className="font-semibold text-blue-800 hover:underline"
+                                    >
+                                      Contrato {row.numero}
+                                    </Link>
+                                    {row.numeroAditivo && (
+                                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                                        {row.numeroAditivo}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs font-medium text-slate-800">
+                                    {row.fornecedor} · CNPJ {row.cnpj}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleExpand(row.id)}
+                                    className="inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                                  >
+                                    {row.totalItens} {row.totalItens === 1 ? "item" : "itens"}
+                                  </button>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="p-3 max-w-xs text-slate-900">
+                              <p className="line-clamp-3 leading-snug">{row.objeto}</p>
+                            </td>
+                            <td className="p-3 text-xs font-medium text-slate-800 whitespace-nowrap">
+                              {seiExibido}
+                            </td>
+                            <td className="p-3 space-y-1">
+                              <div>
+                                {row.legado ? (
+                                  <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                                    Contrato existente
+                                  </span>
+                                ) : (
+                                  <Link
+                                    href={"/licitacoes/" + row.processoId}
+                                    className="inline-flex rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+                                    title={row.objetoProcesso}
+                                  >
+                                    Licitação →
+                                  </Link>
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-600">
+                                {labels[row.modalidade] ?? row.modalidade}
+                              </p>
+                            </td>
+                            <td className="p-3 text-xs text-slate-700 whitespace-nowrap">
+                              <p>
+                                {dataLocal(row.inicioVigencia)} a {dataLocal(row.fimVigencia)}
+                              </p>
+                              <p className="mt-0.5 text-sm font-semibold text-slate-900">
+                                {formatCurrencyBRL(row.valorGlobal)}
+                              </p>
+                            </td>
+                            <td className="p-3">
+                              <Selo value={row.etapa} />
+                            </td>
+                          </tr>
+
+                          {isOpen && (
+                            <tr className="border-b border-slate-200 bg-slate-50/90">
+                              <td colSpan={6} className="px-4 py-3">
+                                {row.itens.length === 0 ? (
+                                  <p className="text-xs text-slate-500">
+                                    Nenhum item cadastrado neste contrato.
+                                  </p>
+                                ) : (
+                                  <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                                    <table className="w-full text-left text-xs">
+                                      <thead className="border-b border-slate-200 bg-slate-100/80 text-slate-700">
+                                        <tr>
+                                          <th className="px-3 py-2">Objeto</th>
+                                          <th className="px-3 py-2">Custeio</th>
+                                          <th className="px-3 py-2">Quantidade</th>
+                                          <th className="px-3 py-2">Valor Unitário</th>
+                                          <th className="px-3 py-2">Valor Mensal / Valor Total</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-slate-100">
+                                        {row.itens.map((item) => {
+                                          const isInvest = item.custeio === "INVESTIMENTO";
+                                          return (
+                                            <tr key={item.id} className="align-top">
+                                              <td className="px-3 py-2 space-y-1">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                  {item.sedeEmserh ? (
+                                                    <SedeEmserhBadge />
+                                                  ) : (
+                                                    item.unidadeNome && (
+                                                      <span className="font-semibold text-slate-800">
+                                                        {item.unidadeNome}
+                                                      </span>
+                                                    )
+                                                  )}
+                                                  {item.foraDoPlano && <ForaDoPlanoBadge />}
+                                                </div>
+                                                <p className="text-slate-900">{item.descricaoObjeto}</p>
+                                              </td>
+                                              <td className="px-3 py-2">
+                                                <CusteioBadge custeio={item.custeio} />
+                                              </td>
+                                              <td className="px-3 py-2 whitespace-nowrap">
+                                                <span className="font-semibold text-slate-900">
+                                                  {formatQuantityBR(item.quantidade)}
+                                                </span>
+                                                {item.quantidadeOrdenada > 0 && (
+                                                  <span className="block text-[11px] text-slate-500">
+                                                    Saldo: {formatQuantityBR(item.saldoContratual)}
+                                                  </span>
+                                                )}
+                                              </td>
+                                              <td className="px-3 py-2 whitespace-nowrap font-medium text-slate-800">
+                                                {item.valorUnitario !== null
+                                                  ? formatCurrencyBRL(item.valorUnitario)
+                                                  : "—"}
+                                              </td>
+                                              <td className="px-3 py-2 whitespace-nowrap">
+                                                {item.valorContrato !== null ? (
+                                                  <div>
+                                                    <strong className="text-slate-900">
+                                                      {formatCurrencyBRL(item.valorContrato)}
+                                                    </strong>
+                                                    <span className="block text-[11px] text-slate-500">
+                                                      {isInvest ? "Valor total" : "Mensal"}
+                                                    </span>
+                                                  </div>
+                                                ) : (
+                                                  <span className="text-slate-400">—</span>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
                       );
                     })}
                   </tbody>

@@ -448,11 +448,17 @@ export async function processarPlanilha(
         }
         const anterior = await db.ordemInstrumento.findFirst({
           where: { contratoId, tipo: ordem.tipo, numero: ordem.numero },
-          include: { coberturas: { select: { id: true } } },
+          include: {
+            itens: { select: { coberturaId: true } },
+            coberturas: { select: { id: true } },
+          },
         });
         if (anterior) {
-          if (diaISO(anterior.inicio) !== ordem.inicio || anterior.coberturas.length !== cobertura.length ||
-            !anterior.coberturas.every((c) => cobertura.some((r) => r.id === c.id))) {
+          const anteriorIds = anterior.itens.length > 0
+            ? anterior.itens.map((i) => i.coberturaId)
+            : anterior.coberturas.map((c) => c.id);
+          if (diaISO(anterior.inicio) !== ordem.inicio || anteriorIds.length !== cobertura.length ||
+            !anteriorIds.every((cid) => cobertura.some((r) => r.id === cid))) {
             throw new ErroContratacao("A ordem existente tem data ou linhas diferentes.");
           }
           ordensAgrupadas[index].forEach((r) => existe(r, "Ordem já cadastrada."));

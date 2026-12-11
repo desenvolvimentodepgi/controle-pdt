@@ -10,6 +10,7 @@ import {
   statusInstrumento,
 } from "./domain";
 import { ErroContratacao } from "./operacoes";
+import type { EstagioAtendimento } from "./situacao";
 
 const referenciaLinha = {
   id: true,
@@ -45,6 +46,40 @@ type ProcessoResumo = Prisma.ProcessoContratacaoGetPayload<typeof entidadeResumo
 
 function normalizarModalidade(modalidade: string): string {
   return modalidade === "DISPENSA_LICITACAO" ? "EMERGENCIAL" : modalidade;
+}
+
+function round4(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function efetivoValoresCobertura(cob: {
+  quantidade: Prisma.Decimal;
+  valorUnitario: Prisma.Decimal | null;
+  valorContrato: Prisma.Decimal | null;
+  itensOrdem: { quantidade: Prisma.Decimal }[];
+}) {
+  const quantidade = cob.quantidade.toNumber();
+  const valorUnitario =
+    cob.valorUnitario !== null
+      ? cob.valorUnitario.toNumber()
+      : cob.valorContrato !== null && quantidade > 0
+        ? round2(cob.valorContrato.toNumber() / quantidade)
+        : null;
+  const valorContrato =
+    cob.valorContrato !== null
+      ? cob.valorContrato.toNumber()
+      : valorUnitario !== null
+        ? round2(quantidade * valorUnitario)
+        : null;
+  const quantidadeOrdenada = round4(
+    cob.itensOrdem.reduce((sum, io) => sum + io.quantidade.toNumber(), 0),
+  );
+  const saldoContratual = Math.max(0, round4(quantidade - quantidadeOrdenada));
+  return { quantidade, quantidadeOrdenada, saldoContratual, valorUnitario, valorContrato };
 }
 
 export function resumoProcesso(processo: ProcessoResumo, hoje: string) {
@@ -131,6 +166,8 @@ export async function listarProcessos(search: {
                     OR: [
                       { numero: match },
                       { numeroAditivo: match },
+                      { objeto: match },
+                      { seiKitContrato: match },
                       { fornecedor: match },
                       {
                         coberturas: {
@@ -193,11 +230,27 @@ export async function listarProcessos(search: {
   };
 }
 
+export type ItemContratoListado = {
+  id: string;
+  descricaoObjeto: string;
+  unidadeNome: string | null;
+  sedeEmserh: boolean;
+  foraDoPlano: boolean;
+  custeio: string;
+  quantidade: number;
+  quantidadeOrdenada: number;
+  saldoContratual: number;
+  valorUnitario: number | null;
+  valorContrato: number | null;
+};
+
 export type ContratoListado = {
   id: string;
   processoId: string;
   numero: string;
   numeroAditivo: string | null;
+  objeto: string;
+  seiKitContrato: string | null;
   fornecedor: string;
   cnpj: string;
   inicioVigencia: string;
@@ -211,6 +264,7 @@ export type ContratoListado = {
   legado: boolean;
   totalItens: number;
   unidades: string[];
+  itens: ItemContratoListado[];
 };
 
 export type ListaContratos = {
@@ -253,6 +307,8 @@ export async function listarContratos(search: {
             OR: [
               { numero: match },
               { numeroAditivo: match },
+              { objeto: match },
+              { seiKitContrato: match },
               { fornecedor: match },
               { cnpj: match },
               { processo: { OR: [{ sei: match }, { objeto: match }] } },
@@ -292,10 +348,12 @@ export async function listarContratos(search: {
       },
       ordens: { select: { inicio: true } },
       coberturas: {
-        select: {
-          sedeEmserh: true,
+        orderBy: { id: "asc" },
+        include: {
           unidade: { select: { nome: true } },
-          linha: { select: { unidade: { select: { nome: true } } } },
+          linha: { select: { descricao: true, unidade: { select: { nome: true } } } },
+          item: { select: { objeto: true } },
+          itensOrdem: { select: { quantidade: true } },
         },
       },
     },
@@ -317,19 +375,39 @@ export async function listarContratos(search: {
         contrato.processo.legado,
       );
       const unidadesSet = new Set<string>();
-      for (const cob of contrato.coberturas) {
-        if (cob.sedeEmserh) {
-          unidadesSet.add("Sede EMSERH");
-        } else {
-          const nome = cob.unidade?.nome ?? cob.linha?.unidade.nome;
-          if (nome) unidadesSet.add(nome);
-        }
-      }
+      const itens: ItemContratoListado[] = contrato.coberturas.map((cob) => {
+        const unidadeNome = cob.sedeEmserh
+          ? "Sede EMSERH"
+          : (cob.unidade?.nome ?? cob.linha?.unidade.nome ?? null);
+        if (unidadeNome) unidadesSet.add(unidadeNome);
+        const descricaoObjeto =
+          cob.descricaoObjeto ?? cob.linha?.descricao ?? cob.item?.objeto ?? "Item sem descrição";
+        const valores = efetivoValoresCobertura(cob);
+        return {
+          id: cob.id,
+          descricaoObjeto,
+          unidadeNome,
+          sedeEmserh: cob.sedeEmserh,
+          foraDoPlano: cob.foraDoPlano,
+          custeio: cob.custeio,
+          quantidade: valores.quantidade,
+          quantidadeOrdenada: valores.quantidadeOrdenada,
+          saldoContratual: valores.saldoContratual,
+          valorUnitario: valores.valorUnitario,
+          valorContrato: valores.valorContrato,
+        };
+      });
+
+      const seiKitContrato = contrato.seiKitContrato ?? contrato.processo.sei;
+      const objeto = contrato.objeto?.trim() || contrato.processo.objeto;
+
       return {
         id: contrato.id,
         processoId: contrato.processoId,
         numero: contrato.numero,
         numeroAditivo: contrato.numeroAditivo,
+        objeto,
+        seiKitContrato,
         fornecedor: contrato.fornecedor,
         cnpj: contrato.cnpj,
         inicioVigencia,
@@ -343,6 +421,7 @@ export async function listarContratos(search: {
         legado: contrato.processo.legado,
         totalItens: contrato.coberturas.length,
         unidades: [...unidadesSet].sort((a, b) => a.localeCompare(b, "pt-BR")),
+        itens,
       };
     })
     .filter((row) => !search.etapa || row.etapa === search.etapa);
@@ -482,13 +561,53 @@ export async function detalharProcesso(id: string) {
           orderBy: { createdAt: "desc" },
           include: {
             coberturas: {
+              orderBy: { id: "asc" },
               include: {
                 linha: { select: referenciaLinha },
                 unidade: { select: referenciaUnidade },
                 item: true,
+                itensOrdem: { select: { id: true, ordemId: true, quantidade: true, valorUnitario: true, valorTotal: true } },
               },
             },
-            ordens: { orderBy: [{ inicio: "desc" }, { id: "desc" }] },
+            ordens: {
+              orderBy: [{ inicio: "desc" }, { id: "desc" }],
+              include: {
+                itens: {
+                  orderBy: { id: "asc" },
+                  include: {
+                    cobertura: {
+                      include: {
+                        unidade: { select: { nome: true } },
+                        linha: { select: { descricao: true, unidade: { select: { nome: true } } } },
+                        item: { select: { objeto: true } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            aditivos: {
+              orderBy: { createdAt: "desc" },
+              include: {
+                itens: {
+                  orderBy: { id: "asc" },
+                  include: {
+                    cobertura: {
+                      select: {
+                        id: true,
+                        descricaoObjeto: true,
+                        custeio: true,
+                        sedeEmserh: true,
+                        foraDoPlano: true,
+                        unidade: { select: { nome: true } },
+                        linha: { select: { descricao: true, unidade: { select: { nome: true } } } },
+                        item: { select: { objeto: true } },
+                      },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
         indenizatorios: {
@@ -528,8 +647,73 @@ export async function detalharProcesso(id: string) {
       })
       .filter((row): row is NonNullable<typeof row> => row !== null);
 
+    const coberturasEnriquecidas = contrato.coberturas.map((cob) => {
+      const valores = efetivoValoresCobertura(cob);
+      return {
+        ...cob,
+        quantidadeOrdenada: valores.quantidadeOrdenada,
+        saldoContratual: valores.saldoContratual,
+        valorUnitario:
+          cob.valorUnitario ?? (valores.valorUnitario !== null ? new Prisma.Decimal(valores.valorUnitario) : null),
+        valorContrato:
+          cob.valorContrato ?? (valores.valorContrato !== null ? new Prisma.Decimal(valores.valorContrato) : null),
+      };
+    });
+
+    const ordensEnriquecidas = contrato.ordens.map((ordem) => ({
+      ...ordem,
+      itens: ordem.itens.map((io) => {
+        const cob = io.cobertura;
+        const unidadeNome = cob.sedeEmserh
+          ? "Sede EMSERH"
+          : (cob.unidade?.nome ?? cob.linha?.unidade.nome ?? null);
+        const descricaoObjeto =
+          cob.descricaoObjeto ?? cob.linha?.descricao ?? cob.item?.objeto ?? "Item sem descrição";
+        return {
+          id: io.id,
+          coberturaId: io.coberturaId,
+          quantidade: io.quantidade.toNumber(),
+          valorUnitario: io.valorUnitario !== null ? io.valorUnitario.toNumber() : null,
+          valorTotal: io.valorTotal !== null ? io.valorTotal.toNumber() : null,
+          custeio: cob.custeio,
+          descricaoObjeto,
+          unidadeNome,
+          sedeEmserh: cob.sedeEmserh,
+          foraDoPlano: cob.foraDoPlano,
+        };
+      }),
+    }));
+
+    const aditivosEnriquecidos = contrato.aditivos.map((aditivo) => ({
+      ...aditivo,
+      itens: aditivo.itens.map((ia) => {
+        const cob = ia.cobertura;
+        const unidadeNome = cob.sedeEmserh
+          ? "Sede EMSERH"
+          : (cob.unidade?.nome ?? cob.linha?.unidade.nome ?? null);
+        const descricaoObjeto =
+          cob.descricaoObjeto ?? cob.linha?.descricao ?? cob.item?.objeto ?? "Item sem descrição";
+        return {
+          ...ia,
+          descricaoObjeto,
+          unidadeNome,
+          custeio: cob.custeio,
+          sedeEmserh: cob.sedeEmserh,
+          foraDoPlano: cob.foraDoPlano,
+        };
+      }),
+    }));
+
+    const aditivosPrazoCount = contrato.aditivos.filter((a) => a.aditivoPrazo).length;
+    const jaTeveAditivoQuantidade = contrato.aditivos.some((a) => a.aditivoQuantidade);
+
     return {
       ...contrato,
+      coberturas: coberturasEnriquecidas,
+      ordens: ordensEnriquecidas,
+      aditivos: aditivosEnriquecidos,
+      aditivosPrazoCount,
+      jaTeveAditivoQuantidade,
       etapa: statusInstrumento(
         hoje,
         diaISO(contrato.inicioVigencia),
@@ -562,6 +746,8 @@ export type ReferenciaAtendimento = {
   processoId: string;
   rota: "/licitacoes" | "/contratos";
   ancora?: string;
+  estagio: EstagioAtendimento;
+  contratoNumero: string | null;
   nome: string;
   fornecedor: string | null;
   tipo: string;
@@ -593,9 +779,14 @@ export async function situacaoContratualLinhas(
         OR: [
           { contrato: { archivedAt: null } },
           { ordem: { inicio: { lte: hojeDate } } },
+          { itensOrdem: { some: { ordem: { inicio: { lte: hojeDate } } } } },
         ],
       },
-      include: { ordem: true, contrato: { include: { processo: true } } },
+      include: {
+        ordem: true,
+        itensOrdem: { include: { ordem: true } },
+        contrato: { include: { processo: true } },
+      },
     }),
     prisma.atendimentoIndenizatorio.findMany({
       where: { linhaId, archivedAt: null },
@@ -617,24 +808,53 @@ export async function situacaoContratualLinhas(
     const timeline: ReferenciaAtendimento[] = [];
     for (const id of new Set(ligacoes.map((row) => row.contratoId))) {
       const rows = ligacoes.filter((row) => row.contratoId === id);
-      const [{ contrato, ordem }] = rows;
+      const [{ contrato }] = rows;
       const legado = contrato.processo.legado;
-      if (contrato.archivedAt && !ordem) continue;
+
+      const ordensMap = new Map<string, { id: string; numero: string; inicio: Date }>();
+      for (const r of rows) {
+        for (const io of r.itensOrdem) {
+          ordensMap.set(io.ordem.id, io.ordem);
+        }
+        if (r.ordem) {
+          ordensMap.set(r.ordem.id, r.ordem);
+        }
+      }
+      const ordens = [...ordensMap.values()];
+      const ordensAtivas = ordens
+        .filter((o) => diaISO(o.inicio) <= hoje)
+        .sort((a, b) => diaISO(a.inicio).localeCompare(diaISO(b.inicio)));
+      const ordensFuturas = ordens
+        .filter((o) => diaISO(o.inicio) > hoje)
+        .sort((a, b) => diaISO(a.inicio).localeCompare(diaISO(b.inicio)));
+      const ordemRef = ordensAtivas[0] ?? ordensFuturas[0] ?? null;
+      const temOrdemAtiva = ordensAtivas.length > 0;
+
+      if (contrato.archivedAt && !temOrdemAtiva) continue;
+
       const inicio = legado
-        ? (ordem ? diaISO(ordem.inicio) : diaISO(contrato.inicioVigencia))
-        : (ordem ? diaISO(ordem.inicio) : null);
-      if (!inicio && (contrato.archivedAt || diaISO(contrato.fimVigencia) < hoje)) continue;
+        ? (temOrdemAtiva ? diaISO(ordensAtivas[0].inicio) : diaISO(contrato.inicioVigencia))
+        : (ordemRef ? diaISO(ordemRef.inicio) : null);
+
+      const fim = diaISO(contrato.fimVigencia);
+      if (!inicio && (contrato.archivedAt || fim < hoje)) continue;
+
+      const estagio: EstagioAtendimento =
+        inicio !== null && inicio <= hoje && fim >= hoje ? "EM_EXECUCAO" : "ASSINADO";
+
       timeline.push({
         processoId: contrato.processoId,
         rota: "/contratos",
         ancora: "instrumento-" + contrato.id,
+        estagio,
+        contratoNumero: contrato.numero,
         nome: "Contrato " + contrato.numero,
         fornecedor: contrato.fornecedor,
         tipo: normalizarModalidade(contrato.processo.modalidade),
-        sei: contrato.processo.sei,
+        sei: contrato.seiKitContrato ?? contrato.processo.sei,
         inicio,
-        fim: diaISO(contrato.fimVigencia),
-        ordem: ordem?.numero ?? null,
+        fim,
+        ordem: ordemRef?.numero ?? null,
         comparativo: valoresLinha(linha, rows),
       });
     }
@@ -643,6 +863,8 @@ export async function situacaoContratualLinhas(
         processoId: indenizatorio.processoId,
         rota: "/contratos",
         ancora: "indenizatorio-" + indenizatorio.id,
+        estagio: "EM_EXECUCAO",
+        contratoNumero: null,
         nome: "Atendimento indenizatório",
         fornecedor: indenizatorio.fornecedor,
         tipo: "INDENIZATORIO",
@@ -684,6 +906,8 @@ export async function situacaoContratualLinhas(
         ? {
             processoId: processo.id,
             rota: "/licitacoes",
+            estagio: "EM_ANDAMENTO",
+            contratoNumero: null,
             nome: processo.objeto,
             fornecedor: null,
             tipo: normalizarModalidade(processo.modalidade),

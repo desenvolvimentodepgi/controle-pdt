@@ -98,7 +98,10 @@ function coberturaPendenteWhere(hojeDate: Date): Prisma.CoberturaInstrumentoWher
       },
       {
         contrato: { processo: { legado: false } },
-        OR: [{ ordemId: null }, { ordem: { inicio: { gt: hojeDate } } }],
+        AND: [
+          { itensOrdem: { none: { ordem: { inicio: { lte: hojeDate } } } } },
+          { OR: [{ ordemId: null }, { ordem: { inicio: { gt: hojeDate } } }] },
+        ],
       },
     ],
   };
@@ -122,7 +125,12 @@ async function conferirSucessor(db: DbContrato, processoId: string, ids: string[
           },
         },
         coberturas: {
-          where: { ordem: { inicio: { lte: hojeDate } } },
+          where: {
+            OR: [
+              { itensOrdem: { some: { ordem: { inicio: { lte: hojeDate } } } } },
+              { ordem: { inicio: { lte: hojeDate } } },
+            ],
+          },
           select: { id: true },
         },
       },
@@ -150,7 +158,7 @@ async function criarProcesso(db: DbContrato, data: CadastroProcesso, hoje: strin
     ? "LOTE_UNICO"
     : data.agrupamento;
   const objeto = isLegado
-    ? (data.objeto?.trim() || `Contrato ${data.contrato.numero} · ${data.contrato.fornecedor}`)
+    ? (data.contrato.objeto?.trim() || data.objeto?.trim() || `Contrato ${data.contrato.numero} · ${data.contrato.fornecedor}`)
     : data.objeto;
 
   const origem = data.origemTentativaId && await db.tentativaDisputa.findUnique({
@@ -378,7 +386,7 @@ async function conferirContratoPendente(db: DbContrato, ids: string[], hoje: str
 
 type ContratoInput = Pick<
   Extract<ContractAction, { acao: "assinar" }>,
-  "numero" | "numeroAditivo" | "fornecedor" | "cnpj" | "assinatura" | "inicioVigencia" | "fimVigencia" | "valorGlobal"
+  "numero" | "numeroAditivo" | "objeto" | "seiKitContrato" | "fornecedor" | "cnpj" | "assinatura" | "inicioVigencia" | "fimVigencia" | "valorGlobal"
 >;
 type CoberturaInput = Prisma.CoberturaInstrumentoUncheckedCreateWithoutContratoInput;
 
@@ -387,22 +395,21 @@ function resolverValoresCobertura(
   valorContrato?: number | null,
   valorUnitario?: number | null,
 ): { valorContrato: number | null; valorUnitario: number | null } {
-  if (valorContrato !== undefined) {
-    if (valorContrato === null) {
-      return { valorContrato: null, valorUnitario: null };
-    }
-    const unit =
-      valorUnitario !== undefined && valorUnitario !== null
-        ? valorUnitario
-        : quantidade > 0
-          ? round2(valorContrato / quantidade)
-          : null;
-    return { valorContrato, valorUnitario: unit };
+  const hasVc = valorContrato !== undefined && valorContrato !== null;
+  const hasVu = valorUnitario !== undefined && valorUnitario !== null;
+  if (hasVc && hasVu) {
+    return { valorContrato: valorContrato!, valorUnitario: valorUnitario! };
   }
-  if (valorUnitario !== undefined && valorUnitario !== null) {
+  if (hasVu) {
     return {
-      valorContrato: round2(quantidade * valorUnitario),
-      valorUnitario,
+      valorUnitario: valorUnitario!,
+      valorContrato: round2(quantidade * valorUnitario!),
+    };
+  }
+  if (hasVc) {
+    return {
+      valorContrato: valorContrato!,
+      valorUnitario: quantidade > 0 ? round2(valorContrato! / quantidade) : null,
     };
   }
   return { valorContrato: null, valorUnitario: null };
@@ -439,12 +446,26 @@ async function criarInstrumento(
     }
   }
 
-  const { numero, numeroAditivo, fornecedor, cnpj, assinatura, inicioVigencia, fimVigencia, valorGlobal } = data;
+  const {
+    numero,
+    numeroAditivo,
+    objeto,
+    seiKitContrato,
+    fornecedor,
+    cnpj,
+    assinatura,
+    inicioVigencia,
+    fimVigencia,
+    valorGlobal,
+  } = data;
+
   return db.instrumentoFornecedor.create({
     data: {
       processoId,
       numero,
       numeroAditivo: numeroAditivo ?? null,
+      objeto: objeto ?? null,
+      seiKitContrato: seiKitContrato ?? null,
       fornecedor,
       cnpj,
       valorGlobal,
@@ -462,49 +483,87 @@ type OrdemInput = Omit<Extract<ContractAction, { acao: "ordinacao" }>, "acao">;
 async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) {
   const contrato = await db.instrumentoFornecedor.findFirst({
     where: { id: data.contratoId, processoId, archivedAt: null },
-    include: { coberturas: true },
+    include: {
+      coberturas: {
+        include: {
+          itensOrdem: { select: { quantidade: true } },
+        },
+      },
+    },
   });
   exigir(contrato, "Contrato não encontrado neste processo.", 404);
   exigir(
     data.inicio >= diaISO(contrato.inicioVigencia) && data.inicio <= diaISO(contrato.fimVigencia),
     "O início da ordem precisa estar dentro da vigência do contrato.",
   );
-  const selecionadas = contrato.coberturas.filter((row) => data.coberturaIds.includes(row.id));
-  exigir(selecionadas.length === data.coberturaIds.length, "Confira os itens selecionados para a ordem.");
-  exigir(selecionadas.every((row) => !row.ordemId), "Um dos itens já faz parte de outra ordem deste contrato.");
 
-  const linhaIds = [
-    ...new Set(
-      selecionadas
-        .map((row) => row.linhaId)
-        .filter((linhaId): linhaId is string => typeof linhaId === "string" && linhaId.length > 0),
-    ),
-  ];
+  const coberturasMap = new Map(contrato.coberturas.map((row) => [row.id, row]));
+
+  const itensSolicitados: { coberturaId: string; quantidade: Prisma.Decimal }[] = [];
+  if (data.itens && data.itens.length > 0) {
+    const vistos = new Set<string>();
+    for (const item of data.itens) {
+      exigir(!vistos.has(item.coberturaId), "Um item foi repetido na mesma ordem.");
+      vistos.add(item.coberturaId);
+      itensSolicitados.push({
+        coberturaId: item.coberturaId,
+        quantidade: new Prisma.Decimal(item.quantidade),
+      });
+    }
+  } else if (data.coberturaIds && data.coberturaIds.length > 0) {
+    for (const coberturaId of [...new Set(data.coberturaIds)]) {
+      const cob = coberturasMap.get(coberturaId);
+      exigir(cob, "Confira os itens selecionados para a ordem.");
+      const ordenada = cob.itensOrdem.reduce(
+        (acc, row) => acc.add(row.quantidade),
+        new Prisma.Decimal(0),
+      );
+      const saldo = cob.quantidade.sub(ordenada);
+      exigir(
+        saldo.gt(0),
+        `O item "${cob.descricaoObjeto ?? cob.id}" não possui saldo disponível para nova ordem.`,
+      );
+      itensSolicitados.push({ coberturaId, quantidade: saldo });
+    }
+  } else {
+    throw new ErroContratacao("Selecione ao menos um item para a ordem.");
+  }
+
+  const linhaIds: string[] = [];
+  const itensParaCriar: Prisma.ItemOrdemInstrumentoCreateWithoutOrdemInput[] = [];
+
+  for (const { coberturaId, quantidade } of itensSolicitados) {
+    const cob = coberturasMap.get(coberturaId);
+    exigir(cob, "Confira os itens selecionados para a ordem.");
+    const ordenada = cob.itensOrdem.reduce(
+      (acc, row) => acc.add(row.quantidade),
+      new Prisma.Decimal(0),
+    );
+    const saldo = cob.quantidade.sub(ordenada);
+    exigir(
+      quantidade.lte(saldo),
+      `A quantidade informada (${quantidade.toNumber()}) excede o saldo contratual disponível (${saldo.toNumber()}) para "${cob.descricaoObjeto ?? cob.id}".`,
+    );
+
+    const valorUnitario =
+      cob.valorUnitario !== null
+        ? cob.valorUnitario.toDecimalPlaces(2)
+        : cob.valorContrato !== null && cob.quantidade.gt(0)
+          ? cob.valorContrato.div(cob.quantidade).toDecimalPlaces(2)
+          : null;
+    const valorTotal = valorUnitario !== null ? quantidade.mul(valorUnitario).toDecimalPlaces(2) : null;
+
+    if (cob.linhaId) linhaIds.push(cob.linhaId);
+    itensParaCriar.push({
+      cobertura: { connect: { id: cob.id } },
+      quantidade,
+      valorUnitario,
+      valorTotal,
+    });
+  }
 
   if (linhaIds.length > 0) {
-    const itensDaLinha = contrato.coberturas.filter(
-      (row) => row.linhaId !== null && linhaIds.includes(row.linhaId),
-    );
-    exigir(
-      itensDaLinha.every((row) => data.coberturaIds.includes(row.id)),
-      "Selecione todos os itens contratuais das linhas abrangidas pela ordem.",
-    );
     await linhasAtivas(db, linhaIds);
-
-    const conflito = await db.coberturaInstrumento.findFirst({
-      where: {
-        linhaId: { in: linhaIds },
-        contratoId: { not: contrato.id },
-        contrato: { archivedAt: null },
-        ordem: { inicio: diaBanco(data.inicio) },
-      },
-    });
-    exigir(!conflito, "Uma linha já tem uma ordem de outro contrato com a mesma data de início. Confira a sucessão.", 409);
-
-    const empateIndenizatorio = await db.atendimentoIndenizatorio.findFirst({
-      where: { linhaId: { in: linhaIds }, archivedAt: null, inicio: { equals: diaBanco(data.inicio) } },
-    });
-    exigir(!empateIndenizatorio, "Uma linha possui indenizatório com a mesma data de início.");
   }
 
   return db.ordemInstrumento.create({
@@ -513,8 +572,157 @@ async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) 
       tipo: data.tipo,
       numero: data.numero,
       inicio: diaBanco(data.inicio),
-      coberturas: { connect: selecionadas.map(({ id }) => ({ id })) },
+      itens: { create: itensParaCriar },
     },
+    include: { itens: true },
+  });
+}
+
+type AditivoInput = Omit<Extract<ContractAction, { acao: "aditivo" }>, "acao">;
+
+async function registrarAditivo(db: DbContrato, processoId: string, data: AditivoInput) {
+  const contrato = await db.instrumentoFornecedor.findFirst({
+    where: { id: data.contratoId, processoId, archivedAt: null },
+    include: {
+      coberturas: true,
+      aditivos: {
+        select: { id: true, aditivoPrazo: true, aditivoQuantidade: true },
+      },
+    },
+  });
+  exigir(contrato, "Contrato não encontrado neste processo.", 404);
+  exigir(
+    data.aditivoPrazo || data.aditivoQuantidade || data.aditivoValor,
+    "Selecione ao menos um tipo de aditivo (prazo, quantidade ou valor).",
+  );
+
+  const coberturasMap = new Map(contrato.coberturas.map((c) => [c.id, c]));
+  const vistos = new Set<string>();
+  for (const item of data.itens) {
+    exigir(!vistos.has(item.coberturaId), "Um item foi repetido no aditivo.");
+    vistos.add(item.coberturaId);
+    exigir(coberturasMap.has(item.coberturaId), "Item contratual não pertence a este contrato.");
+  }
+
+  if (data.aditivoPrazo) {
+    const prazosExistentes = contrato.aditivos.filter((a) => a.aditivoPrazo).length;
+    exigir(prazosExistentes < 5, "Limite máximo de 5 aditivos de prazo atingido.");
+    exigir(data.novoFimVigencia, "Informe a nova data de fim da vigência.");
+    exigir(
+      data.novoFimVigencia > diaISO(contrato.fimVigencia),
+      "A nova data de fim da vigência deve ser posterior ao término atual.",
+    );
+  }
+
+  if (data.aditivoQuantidade) {
+    const qtdExistentes = contrato.aditivos.filter((a) => a.aditivoQuantidade).length;
+    exigir(qtdExistentes < 1, "O aditivo de quantidade pode ocorrer apenas uma única vez por contrato.");
+    const itensComQtd = data.itens.filter((i) => i.novaQuantidade !== undefined);
+    exigir(itensComQtd.length > 0, "Informe a nova quantidade para ao menos um item.");
+    const fatorMax = new Prisma.Decimal("1.25");
+    for (const item of itensComQtd) {
+      const cob = coberturasMap.get(item.coberturaId)!;
+      const novaQtd = new Prisma.Decimal(item.novaQuantidade!);
+      const maxPermitido = cob.quantidade.mul(fatorMax);
+      exigir(
+        novaQtd.gt(cob.quantidade),
+        `A nova quantidade de "${cob.descricaoObjeto ?? cob.id}" deve ser maior que a quantidade atual (${cob.quantidade.toNumber()}).`,
+      );
+      exigir(
+        novaQtd.lte(maxPermitido),
+        `O acréscimo de quantidade de "${cob.descricaoObjeto ?? cob.id}" não pode ultrapassar 25% (máximo ${maxPermitido.toDecimalPlaces(4).toNumber()}).`,
+      );
+    }
+    exigir(data.novoValorGlobal !== undefined, "Informe o novo valor global do contrato.");
+  }
+
+  if (data.aditivoValor) {
+    exigir(
+      data.motivoValor && data.motivoValor.trim().length >= 3,
+      "Informe o motivo do aditivo de valor (mínimo 3 caracteres).",
+    );
+    const itensComValor = data.itens.filter((i) => i.novoValorUnitario !== undefined);
+    exigir(itensComValor.length > 0, "Informe o novo valor unitário para ao menos um item.");
+    for (const item of itensComValor) {
+      exigir(item.novoValorUnitario! > 0, "O novo valor unitário deve ser maior que zero.");
+    }
+    exigir(data.novoValorGlobal !== undefined, "Informe o novo valor global do contrato.");
+  }
+
+  const itensAditivoCreate: Prisma.ItemAditivoInstrumentoCreateWithoutAditivoInput[] = [];
+  for (const item of data.itens) {
+    const alteraQtd = data.aditivoQuantidade && item.novaQuantidade !== undefined;
+    const alteraVu = data.aditivoValor && item.novoValorUnitario !== undefined;
+    if (!alteraQtd && !alteraVu) continue;
+
+    const cob = coberturasMap.get(item.coberturaId)!;
+    const qtdAnterior = cob.quantidade;
+    const vuAnterior =
+      cob.valorUnitario ??
+      (cob.valorContrato !== null && cob.quantidade.gt(0)
+        ? cob.valorContrato.div(cob.quantidade).toDecimalPlaces(2)
+        : null);
+    const vcAnterior =
+      cob.valorContrato ??
+      (vuAnterior !== null ? cob.quantidade.mul(vuAnterior).toDecimalPlaces(2) : null);
+
+    const finalQtd = alteraQtd ? new Prisma.Decimal(item.novaQuantidade!) : qtdAnterior;
+    const finalVu = alteraVu ? new Prisma.Decimal(item.novoValorUnitario!) : vuAnterior;
+    const finalVc = finalVu !== null ? finalQtd.mul(finalVu).toDecimalPlaces(2) : vcAnterior;
+
+    await db.coberturaInstrumento.update({
+      where: { id: cob.id },
+      data: {
+        quantidade: finalQtd,
+        valorUnitario: finalVu,
+        valorContrato: finalVc,
+      },
+    });
+
+    itensAditivoCreate.push({
+      cobertura: { connect: { id: cob.id } },
+      quantidadeAnterior: qtdAnterior,
+      novaQuantidade: alteraQtd ? finalQtd : null,
+      valorUnitarioAnterior: vuAnterior,
+      novoValorUnitario: alteraVu ? finalVu : null,
+      valorContratoAnterior: vcAnterior,
+      novoValorContrato: finalVc,
+    });
+  }
+
+  const numero = data.numero?.trim() || `${contrato.aditivos.length + 1}º Aditivo`;
+
+  const contratoUpdate: Prisma.InstrumentoFornecedorUpdateInput = {
+    numeroAditivo: numero,
+  };
+  if (data.aditivoPrazo && data.novoFimVigencia) {
+    contratoUpdate.fimVigencia = diaBanco(data.novoFimVigencia);
+  }
+  if (data.novoValorGlobal !== undefined) {
+    contratoUpdate.valorGlobal = data.novoValorGlobal;
+  }
+
+  await db.instrumentoFornecedor.update({
+    where: { id: contrato.id },
+    data: contratoUpdate,
+  });
+
+  return db.aditivoInstrumento.create({
+    data: {
+      contratoId: contrato.id,
+      numero,
+      aditivoPrazo: data.aditivoPrazo,
+      aditivoQuantidade: data.aditivoQuantidade,
+      aditivoValor: data.aditivoValor,
+      fimVigenciaAnterior: data.aditivoPrazo ? contrato.fimVigencia : null,
+      novoFimVigencia: data.aditivoPrazo && data.novoFimVigencia ? diaBanco(data.novoFimVigencia) : null,
+      valorGlobalAnterior: data.novoValorGlobal !== undefined ? contrato.valorGlobal : null,
+      novoValorGlobal: data.novoValorGlobal !== undefined ? data.novoValorGlobal : null,
+      motivoValor: data.aditivoValor ? data.motivoValor?.trim() ?? null : null,
+      observacao: data.observacao?.trim() ?? null,
+      itens: { create: itensAditivoCreate },
+    },
+    include: { itens: true },
   });
 }
 
@@ -628,13 +836,21 @@ async function cadastrarLegado(
 
   const { coberturas, linhaIds } = await resolverItensLegado(db, data.contrato.linhas);
 
-  // Contrato existente com inicioVigencia > hoje ainda não entrou em execução (atua como sucessor pendente)
   if (linhaIds.length > 0 && data.contrato.inicioVigencia > hoje && data.contrato.fimVigencia >= hoje) {
     await conferirSucessor(db, processo.id, linhaIds, hoje);
     await conferirContratoPendente(db, linhaIds, hoje);
   }
 
-  const contrato = await criarInstrumento(db, processo.id, data.contrato, coberturas, hoje);
+  const objetoInstrumento = data.contrato.objeto?.trim() || data.objeto?.trim() || processo.objeto;
+  const seiKitContrato = data.contrato.seiKitContrato ?? data.sei ?? undefined;
+
+  const contrato = await criarInstrumento(
+    db,
+    processo.id,
+    { ...data.contrato, objeto: objetoInstrumento, seiKitContrato },
+    coberturas,
+    hoje,
+  );
   for (const ordem of data.contrato.ordens) {
     const coberturaIds = ordem.linhaIds.map((linhaId) => {
       const cobertura = contrato.coberturas.find((row) => row.linhaId === linhaId);
@@ -679,6 +895,22 @@ export async function executarAcao(
         updateData.agrupamento = action.agrupamento;
       }
       await db.processoContratacao.update({ where: { id }, data: updateData });
+      break;
+    }
+    case "editarContrato": {
+      const contrato = await db.instrumentoFornecedor.findFirst({
+        where: { id: action.contratoId, processoId: id, archivedAt: null },
+        select: { id: true },
+      });
+      exigir(contrato, "Contrato não encontrado neste processo.", 404);
+      const updateData: Prisma.InstrumentoFornecedorUpdateInput = {};
+      if (action.seiKitContrato !== undefined) {
+        updateData.seiKitContrato = action.seiKitContrato;
+      }
+      if (action.objeto !== undefined) {
+        updateData.objeto = action.objeto;
+      }
+      await db.instrumentoFornecedor.update({ where: { id: contrato.id }, data: updateData });
       break;
     }
     case "abrir":
@@ -737,13 +969,34 @@ export async function executarAcao(
       });
       exigir(cobertura, "Item contratual não encontrado neste instrumento.", 404);
       const qtd = cobertura.quantidade.toNumber();
-      const valorUnitario =
-        action.valorContrato !== null && qtd > 0
-          ? round2(action.valorContrato / qtd)
-          : null;
+      let valorUnitario: number | null;
+      let valorContrato: number | null;
+      if (action.valorUnitario !== undefined && action.valorContrato !== undefined) {
+        if (action.valorUnitario === null && action.valorContrato === null) {
+          valorUnitario = null;
+          valorContrato = null;
+        } else if (action.valorUnitario !== null && action.valorContrato === null) {
+          valorUnitario = action.valorUnitario;
+          valorContrato = round2(qtd * action.valorUnitario);
+        } else if (action.valorContrato !== null && action.valorUnitario === null) {
+          valorContrato = action.valorContrato;
+          valorUnitario = qtd > 0 ? round2(action.valorContrato / qtd) : null;
+        } else {
+          valorUnitario = action.valorUnitario;
+          valorContrato = action.valorContrato;
+        }
+      } else if (action.valorUnitario !== undefined) {
+        valorUnitario = action.valorUnitario;
+        valorContrato = action.valorUnitario !== null ? round2(qtd * action.valorUnitario) : null;
+      } else if (action.valorContrato !== undefined) {
+        valorContrato = action.valorContrato;
+        valorUnitario = action.valorContrato !== null && qtd > 0 ? round2(action.valorContrato / qtd) : null;
+      } else {
+        break;
+      }
       await db.coberturaInstrumento.update({
         where: { id: cobertura.id },
-        data: { valorContrato: action.valorContrato, valorUnitario },
+        data: { valorContrato, valorUnitario },
       });
       break;
     }
@@ -859,11 +1112,24 @@ export async function executarAcao(
       if (action.fimVigencia >= hoje && linhaIds.length > 0) {
         await conferirContratoPendente(db, linhaIds, hoje);
       }
-      await criarInstrumento(db, id, action, coberturas, hoje);
+      await criarInstrumento(
+        db,
+        id,
+        {
+          ...action,
+          objeto: action.objeto?.trim() || processo.objeto,
+          seiKitContrato: action.seiKitContrato,
+        },
+        coberturas,
+        hoje,
+      );
       break;
     }
     case "ordinacao":
       await criarOrdem(db, id, action);
+      break;
+    case "aditivo":
+      await registrarAditivo(db, id, action);
       break;
     case "indenizatorio": {
       exigir(
@@ -881,7 +1147,10 @@ export async function executarAcao(
         db.coberturaInstrumento.findFirst({
           where: {
             linhaId: action.linhaId,
-            ordem: { inicio: { lte: diaBanco(action.inicio) } },
+            OR: [
+              { itensOrdem: { some: { ordem: { inicio: { lte: diaBanco(action.inicio) } } } } },
+              { ordem: { inicio: { lte: diaBanco(action.inicio) } } },
+            ],
             contrato: { archivedAt: null, fimVigencia: { gte: diaBanco(action.inicio) } },
           },
         }),
@@ -913,13 +1182,16 @@ export async function executarAcao(
       if (action.contratoId) {
         const contrato = await db.instrumentoFornecedor.findFirst({
           where: { id: action.contratoId, processoId: id, archivedAt: null },
-          include: { coberturas: { include: { ordem: true } } },
+          include: {
+            ordens: { select: { inicio: true } },
+            coberturas: { include: { ordem: true } },
+          },
         });
         exigir(contrato, "Contrato não encontrado.", 404);
-        exigir(
-          diaISO(contrato.fimVigencia) < hoje || contrato.coberturas.every(({ ordem }) => !ordem || diaISO(ordem.inicio) > hoje),
-          "O contrato tem uma ordem em execução.",
-        );
+        const temOrdemAtiva =
+          contrato.ordens.some((ordem) => diaISO(ordem.inicio) <= hoje) ||
+          contrato.coberturas.some(({ ordem }) => ordem && diaISO(ordem.inicio) <= hoje);
+        exigir(diaISO(contrato.fimVigencia) < hoje || !temOrdemAtiva, "O contrato tem uma ordem em execução.");
         await db.instrumentoFornecedor.update({ where: { id: contrato.id }, data: { archivedAt: new Date() } });
       } else {
         const [contratos, indenizatorios] = await Promise.all([

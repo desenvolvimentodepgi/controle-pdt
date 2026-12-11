@@ -24,6 +24,7 @@ interface ContractGovernanceCardProps {
 
 const STATUS_COLORS: Record<string, string> = {
   CONTRATO_EM_EXECUCAO: "#059669", // emerald-600
+  CONTRATO_ASSINADO: "#2563eb", // blue-600
   CONTRATACAO_EM_ANDAMENTO: "#d97706", // amber-600
   NAO_CONTRATADO: "#e11d48", // rose-600
   N_A: "#94a3b8", // slate-400

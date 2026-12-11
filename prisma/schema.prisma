@@ -294,6 +294,8 @@ model InstrumentoFornecedor {
   processo        ProcessoContratacao    @relation(fields: [processoId], references: [id])
   numero          String
   numeroAditivo   String?
+  objeto          String?
+  seiKitContrato  String?
   fornecedor      String
   cnpj            String
   assinatura      DateTime?              @db.Date
@@ -304,34 +306,37 @@ model InstrumentoFornecedor {
   createdAt       DateTime               @default(now())
   coberturas      CoberturaInstrumento[]
   ordens          OrdemInstrumento[]
+  aditivos        AditivoInstrumento[]
 
   @@unique([numero, cnpj])
   @@index([processoId])
 }
 
 model CoberturaInstrumento {
-  id              String                 @id @default(cuid())
+  id              String                   @id @default(cuid())
   contratoId      String
-  contrato        InstrumentoFornecedor  @relation(fields: [contratoId], references: [id])
+  contrato        InstrumentoFornecedor    @relation(fields: [contratoId], references: [id])
   itemId          String?
-  item            ItemDisputa?           @relation(fields: [itemId], references: [id])
+  item            ItemDisputa?             @relation(fields: [itemId], references: [id])
   tentativaId     String?
-  tentativa       TentativaDisputa?      @relation(fields: [tentativaId], references: [id])
+  tentativa       TentativaDisputa?        @relation(fields: [tentativaId], references: [id])
   linhaId         String?
-  linha           LinhaPdt?              @relation(fields: [linhaId], references: [id])
+  linha           LinhaPdt?                @relation(fields: [linhaId], references: [id])
   unidadeId       String?
-  unidade         Unidade?               @relation(fields: [unidadeId], references: [id])
-  sedeEmserh      Boolean                @default(false)
-  foraDoPlano     Boolean                @default(false)
+  unidade         Unidade?                 @relation(fields: [unidadeId], references: [id])
+  sedeEmserh      Boolean                  @default(false)
+  foraDoPlano     Boolean                  @default(false)
   descricaoObjeto String?
-  custeio         String                 @default("REGULAR")
-  valorPdt        Decimal?               @db.Decimal(16, 2)
+  custeio         String                   @default("REGULAR")
+  valorPdt        Decimal?                 @db.Decimal(16, 2)
   ordemId         String?
-  ordem           OrdemInstrumento?      @relation(fields: [ordemId], references: [id])
+  ordem           OrdemInstrumento?        @relation(fields: [ordemId], references: [id])
   base            String
-  quantidade      Decimal                @db.Decimal(12, 4)
-  valorUnitario   Decimal?               @db.Decimal(16, 2)
-  valorContrato   Decimal?               @db.Decimal(16, 2)
+  quantidade      Decimal                  @db.Decimal(12, 4)
+  valorUnitario   Decimal?                 @db.Decimal(16, 2)
+  valorContrato   Decimal?                 @db.Decimal(16, 2)
+  itensOrdem      ItemOrdemInstrumento[]
+  itensAditivo    ItemAditivoInstrumento[]
 
   @@index([contratoId])
   @@index([itemId])
@@ -350,8 +355,61 @@ model OrdemInstrumento {
   inicio      DateTime               @db.Date
   createdAt   DateTime               @default(now())
   coberturas  CoberturaInstrumento[]
+  itens       ItemOrdemInstrumento[]
 
   @@unique([contratoId, tipo, numero])
+}
+
+model ItemOrdemInstrumento {
+  id            String               @id @default(cuid())
+  ordemId       String
+  ordem         OrdemInstrumento     @relation(fields: [ordemId], references: [id], onDelete: Cascade)
+  coberturaId   String
+  cobertura     CoberturaInstrumento @relation(fields: [coberturaId], references: [id], onDelete: Cascade)
+  quantidade    Decimal              @db.Decimal(12, 4)
+  valorUnitario Decimal?             @db.Decimal(16, 2)
+  valorTotal    Decimal?             @db.Decimal(16, 2)
+
+  @@unique([ordemId, coberturaId])
+  @@index([ordemId])
+  @@index([coberturaId])
+}
+
+model AditivoInstrumento {
+  id                  String                   @id @default(cuid())
+  contratoId          String
+  contrato            InstrumentoFornecedor    @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  numero              String
+  aditivoPrazo        Boolean                  @default(false)
+  aditivoQuantidade   Boolean                  @default(false)
+  aditivoValor        Boolean                  @default(false)
+  fimVigenciaAnterior DateTime?                @db.Date
+  novoFimVigencia     DateTime?                @db.Date
+  valorGlobalAnterior Decimal?                 @db.Decimal(16, 2)
+  novoValorGlobal     Decimal?                 @db.Decimal(16, 2)
+  motivoValor         String?
+  observacao          String?
+  createdAt           DateTime                 @default(now())
+  itens               ItemAditivoInstrumento[]
+
+  @@index([contratoId])
+}
+
+model ItemAditivoInstrumento {
+  id                    String               @id @default(cuid())
+  aditivoId             String
+  aditivo               AditivoInstrumento   @relation(fields: [aditivoId], references: [id], onDelete: Cascade)
+  coberturaId           String
+  cobertura             CoberturaInstrumento @relation(fields: [coberturaId], references: [id], onDelete: Cascade)
+  quantidadeAnterior    Decimal?             @db.Decimal(12, 4)
+  novaQuantidade        Decimal?             @db.Decimal(12, 4)
+  valorUnitarioAnterior Decimal?             @db.Decimal(16, 2)
+  novoValorUnitario     Decimal?             @db.Decimal(16, 2)
+  valorContratoAnterior Decimal?             @db.Decimal(16, 2)
+  novoValorContrato     Decimal?             @db.Decimal(16, 2)
+
+  @@index([aditivoId])
+  @@index([coberturaId])
 }
 
 model AtendimentoIndenizatorio {

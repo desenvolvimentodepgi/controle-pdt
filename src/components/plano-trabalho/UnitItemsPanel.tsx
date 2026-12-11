@@ -11,18 +11,32 @@ import type { ReferenciaAtendimento } from "@/lib/contratos/consultas";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { PlanoUnidadeItem } from "./types";
 
+function isContratoAtendimento(atendimento: ReferenciaAtendimento): boolean {
+  return Boolean(
+    atendimento.contratoNumero ||
+      atendimento.estagio === "ASSINADO" ||
+      atendimento.estagio === "EM_EXECUCAO" ||
+      atendimento.rota === "/contratos"
+  );
+}
+
 function hrefAtendimento(atendimento: ReferenciaAtendimento): string {
-  const base =
-    atendimento.rota ?? (atendimento.ancora ? "/contratos" : "/licitacoes");
-  return `${base}/${atendimento.processoId}${atendimento.ancora ? `#${atendimento.ancora}` : ""}`;
+  if (isContratoAtendimento(atendimento)) {
+    return `/contratos/${atendimento.processoId}${atendimento.ancora ? `#${atendimento.ancora}` : ""}`;
+  }
+  return `/licitacoes/${atendimento.processoId}`;
 }
 
-function rotuloSucessor(atendimento: ReferenciaAtendimento): string {
-  return labels[atendimento.tipo] ?? "Licitação";
-}
-
-function textoSucessor(atendimento: ReferenciaAtendimento): string {
-  return atendimento.sei?.trim() || atendimento.nome;
+function labelAtendimento(atendimento: ReferenciaAtendimento): string {
+  if (isContratoAtendimento(atendimento)) {
+    const numero =
+      atendimento.contratoNumero?.trim() ||
+      atendimento.nome.replace(/^Contrato\s+/i, "").trim();
+    return `Contrato: ${numero}`;
+  }
+  const modalidadeLabel = labels[atendimento.tipo] ?? "Licitação";
+  const textoProcesso = atendimento.sei?.trim() || atendimento.nome;
+  return `${modalidadeLabel}: ${textoProcesso}`;
 }
 
 interface UnitItemsPanelProps {
@@ -176,12 +190,11 @@ export function UnitItemsPanel({
                     ) : null}
                     {linha.contratacao?.vigente ? (
                       <div className="text-[10px] text-slate-600">
-                        Vigente ·{" "}
                         <Link
                           href={hrefAtendimento(linha.contratacao.vigente)}
                           className="font-semibold text-blue-700 hover:underline"
                         >
-                          {linha.contratacao.vigente.nome}
+                          {labelAtendimento(linha.contratacao.vigente)}
                         </Link>
                         {linha.contratacao.vigente.sei
                           ? ` · SEI ${linha.contratacao.vigente.sei}`
@@ -194,9 +207,12 @@ export function UnitItemsPanel({
                           href={hrefAtendimento(linha.contratacao.sucessor)}
                           className="font-semibold text-blue-700 hover:underline"
                         >
-                          {rotuloSucessor(linha.contratacao.sucessor)}:{" "}
-                          {textoSucessor(linha.contratacao.sucessor)}
+                          {labelAtendimento(linha.contratacao.sucessor)}
                         </Link>
+                        {isContratoAtendimento(linha.contratacao.sucessor) &&
+                        linha.contratacao.sucessor.sei
+                          ? ` · SEI ${linha.contratacao.sucessor.sei}`
+                          : ""}
                       </div>
                     ) : null}
                     {!linha.contratacao?.vigente &&
@@ -301,12 +317,11 @@ export function UnitItemsPanel({
                       </div>
                       {linha.contratacao?.vigente ? (
                         <div className="mt-0.5 text-[11px] text-slate-600">
-                          Vigente ·{" "}
                           <Link
                             href={hrefAtendimento(linha.contratacao.vigente)}
                             className="font-semibold text-blue-700 hover:underline"
                           >
-                            {linha.contratacao.vigente.nome}
+                            {labelAtendimento(linha.contratacao.vigente)}
                           </Link>
                           {linha.contratacao.vigente.sei
                             ? ` · SEI ${linha.contratacao.vigente.sei}`
@@ -319,9 +334,12 @@ export function UnitItemsPanel({
                             href={hrefAtendimento(linha.contratacao.sucessor)}
                             className="font-semibold text-blue-700 hover:underline"
                           >
-                            {rotuloSucessor(linha.contratacao.sucessor)}:{" "}
-                            {textoSucessor(linha.contratacao.sucessor)}
+                            {labelAtendimento(linha.contratacao.sucessor)}
                           </Link>
+                          {isContratoAtendimento(linha.contratacao.sucessor) &&
+                          linha.contratacao.sucessor.sei
+                            ? ` · SEI ${linha.contratacao.sucessor.sei}`
+                            : ""}
                         </div>
                       ) : null}
                       {!linha.contratacao?.vigente &&

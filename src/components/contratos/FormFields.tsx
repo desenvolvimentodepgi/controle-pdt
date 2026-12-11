@@ -194,6 +194,16 @@ export function CaixaErro({ erro }: { erro: string }) {
 export const getString = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
 export const getNumber = (form: FormData, key: string) => (getString(form, key) ? Number(getString(form, key)) : NaN);
 
+export function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export function toIsoDateString(value: string | Date | null | undefined): string {
+  if (!value) return "";
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
+}
+
 export function toNumberOrNull(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
@@ -309,17 +319,47 @@ export function IdentificacaoInstrumento({
   assinaturaObrigatoria = false,
   incluirAditivo = true,
   incluirValorGlobal = true,
+  incluirObjeto = false,
+  objetoObrigatorio = false,
+  defaultObjeto,
+  incluirSeiKitContrato = false,
+  defaultSeiKitContrato,
 }: {
   incluirAssinatura?: boolean;
   assinaturaObrigatoria?: boolean;
   incluirAditivo?: boolean;
   incluirValorGlobal?: boolean;
+  incluirObjeto?: boolean;
+  objetoObrigatorio?: boolean;
+  defaultObjeto?: string;
+  incluirSeiKitContrato?: boolean;
+  defaultSeiKitContrato?: string;
 } = {}) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {incluirObjeto && (
+        <div className="sm:col-span-2 lg:col-span-3">
+          <Campo
+            name="objeto"
+            label={objetoObrigatorio ? "Objeto do contrato *" : "Objeto do contrato"}
+            required={objetoObrigatorio}
+            defaultValue={defaultObjeto}
+            placeholder="Descrição do objeto do contrato"
+          />
+        </div>
+      )}
       <Campo name="numero" label="Número do contrato" />
       <Campo name="fornecedor" label="Fornecedor" />
       <Campo name="cnpj" label="CNPJ" placeholder="00.000.000/0000-00" />
+      {incluirSeiKitContrato && (
+        <Campo
+          name="seiKitContrato"
+          label="Processo SEI (Kit Contrato)"
+          required={false}
+          defaultValue={defaultSeiKitContrato}
+          placeholder="Número do Processo SEI (opcional)"
+        />
+      )}
       {incluirAssinatura && (
         <DateField
           name="assinatura"
@@ -348,9 +388,13 @@ export function IdentificacaoInstrumento({
 export function instrumento(form: FormData) {
   const assinatura = getString(form, "assinatura");
   const numeroAditivo = getString(form, "numeroAditivo");
+  const objeto = getString(form, "objeto");
+  const seiKitContrato = getString(form, "seiKitContrato");
   return {
     numero: getString(form, "numero"),
     numeroAditivo: numeroAditivo || undefined,
+    ...(objeto ? { objeto } : {}),
+    ...(seiKitContrato ? { seiKitContrato } : {}),
     fornecedor: getString(form, "fornecedor"),
     cnpj: getString(form, "cnpj"),
     ...(assinatura ? { assinatura } : {}),
