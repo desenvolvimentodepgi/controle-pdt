@@ -1,4 +1,4 @@
-import ExcelJS from "exceljs";
+import type ExcelJS from "exceljs";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { actionSchema, diaISO, hojeSaoPaulo, type ContractAction, type ContractActor } from "./domain";
@@ -36,7 +36,10 @@ function formatarCabecalho(sheet: ExcelJS.Worksheet, headers: readonly string[])
 }
 
 export async function gerarModelo() {
-  const lines = await listarLinhasPdt();
+  const [{ default: ExcelJS }, lines] = await Promise.all([
+    import("exceljs"),
+    listarLinhasPdt(),
+  ]);
   const book = new ExcelJS.Workbook();
   const instructions = book.addWorksheet("Instruções");
   instructions.columns = [{ width: 120 }];
@@ -78,6 +81,7 @@ function mensagem(row: Registro, mensagem: string): Mensagem {
 }
 
 export async function lerPlanilha(bytes: Buffer) {
+  const { default: ExcelJS } = await import("exceljs");
   const workbook = new ExcelJS.Workbook();
   try {
     await workbook.xlsx.load(bytes as unknown as Parameters<typeof workbook.xlsx.load>[0], {

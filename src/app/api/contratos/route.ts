@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache-tags";
 import { actionSchema } from "@/lib/contratos/domain";
 import { listarContratos, listarProcessos } from "@/lib/contratos/consultas";
 import { executarAcao, transacaoContratos } from "@/lib/contratos/operacoes";
@@ -56,10 +57,9 @@ export async function POST(request: Request) {
     );
   }
   try {
-    return NextResponse.json(
-      await transacaoContratos((db) => executarAcao(db, user, data.data)),
-      { status: 201 },
-    );
+    const result = await transacaoContratos((db) => executarAcao(db, user, data.data));
+    invalidateCacheTags(CACHE_TAGS.CONTRATOS, CACHE_TAGS.LINHAS, CACHE_TAGS.UNIDADES);
+    return NextResponse.json(result, { status: 201 });
   } catch (error) {
     return erroContratos(error);
   }

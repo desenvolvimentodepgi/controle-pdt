@@ -5,7 +5,7 @@ const globalForPrisma = globalThis as unknown as {
 };
 
 /**
- * Shared PrismaClient singleton to prevent connection exhaustion across HMR reloads in Next.js.
+ * Shared PrismaClient singleton reused across HMR reloads and warm serverless instances.
  */
 export const prisma =
   globalForPrisma.prisma ??
@@ -13,8 +13,6 @@ export const prisma =
     log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
-}
+globalForPrisma.prisma = prisma;
 
 export default prisma;

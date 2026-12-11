@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags, processoTag } from "@/lib/cache-tags";
 import { detalharProcesso } from "@/lib/contratos/consultas";
 import { actionSchema } from "@/lib/contratos/domain";
 import { executarAcao, transacaoContratos } from "@/lib/contratos/operacoes";
@@ -27,7 +28,14 @@ export async function POST(request: Request, { params }: Context) {
     return NextResponse.json({ error: "Confira os campos do formulário.", campos: data.error?.flatten() }, { status: 400 });
   }
   try {
-    return NextResponse.json(await transacaoContratos((db) => executarAcao(db, user, data.data, id)));
+    const result = await transacaoContratos((db) => executarAcao(db, user, data.data, id));
+    invalidateCacheTags(
+      CACHE_TAGS.CONTRATOS,
+      processoTag(id),
+      CACHE_TAGS.LINHAS,
+      CACHE_TAGS.UNIDADES,
+    );
+    return NextResponse.json(result);
   } catch (error) {
     return erroContratos(error);
   }

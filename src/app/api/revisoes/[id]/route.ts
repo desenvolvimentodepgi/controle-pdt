@@ -1,21 +1,17 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags, revisaoTag } from "@/lib/cache-tags";
+import { getRevisaoDetalheData } from "@/lib/data/revisoes";
 import {
   canEditOpenRevision,
   canEditRevisionHeader,
-  isRevisaoSetor,
 } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { computeRevisaoSla } from "@/lib/sla-revisao";
 import { UpdateRevisaoSchema } from "@/types/domain";
 import {
-  compareItensRevisao,
-  computeRevisaoTotais,
-  ITEM_REVISAO_INCLUDE,
   parseRevisaoDateUpdates,
   readJsonBody,
   recordAuditLog,
   requireAuthenticatedUser,
-  serializeItemWithSinalizacoes,
 } from "../_helpers";
 
 export async function GET(
@@ -26,118 +22,13 @@ export async function GET(
   if (auth.errorResponse) return auth.errorResponse;
 
   const { id } = await context.params;
+  const data = await getRevisaoDetalheData(auth.user, id);
 
-  const revisao = await prisma.revisaoPdt.findFirst({
-    where: { id, archivedAt: null },
-    include: {
-      criadoPor: {
-        select: { id: true, name: true, email: true, role: true },
-      },
-      itens: {
-        where: { archivedAt: null },
-        orderBy: [
-          { unidade: { nome: "asc" } },
-          { codigoItem: "asc" },
-          { descricao: "asc" },
-        ],
-        include: ITEM_REVISAO_INCLUDE,
-      },
-    },
-  });
-
-  if (!revisao) {
+  if (!data) {
     return NextResponse.json({ error: "Revisão não encontrada." }, { status: 404 });
   }
 
-  const [unidadesDoContratoRaw, auditLogs] = await Promise.all([
-    prisma.unidade.findMany({
-      where: {
-        contratoGestao: revisao.contratoGestao,
-        archivedAt: null,
-        ativa: true,
-      },
-      orderBy: { nome: "asc" },
-      select: {
-        id: true,
-        nome: true,
-        categoria: true,
-        contratoGestao: true,
-        aditivoAtual: true,
-        vigenciaContratoGestao: true,
-        linhas: {
-          where: { archivedAt: null, ativa: true },
-          orderBy: [{ codigoLinha: "asc" }, { descricao: "asc" }],
-          select: {
-            id: true,
-            unidadeId: true,
-            codigoLinha: true,
-            area: true,
-            descricao: true,
-            custeio: true,
-            quantidade: true,
-            valorUnitario: true,
-            valorAtual: true,
-            statusContratoAtual: true,
-            tipoContratoAtual: true,
-            processoSeiContratacao: true,
-            fornecedorNome: true,
-            observacao: true,
-          },
-        },
-        fatosRelevantes: {
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          select: {
-            id: true,
-            unidadeId: true,
-            descricao: true,
-            userId: true,
-            userName: true,
-            userRole: true,
-            createdAt: true,
-            updatedAt: true,
-          },
-        },
-      },
-    }),
-    prisma.auditLog.findMany({
-      where: { revisaoId: id },
-      orderBy: { createdAt: "desc" },
-    }),
-  ]);
-
-  const unidadesDoContrato = [...unidadesDoContratoRaw].sort((a, b) =>
-    a.nome.localeCompare(b.nome, "pt-BR")
-  );
-
-  const totalItensRevisao = revisao.itens.length;
-  const itensParaCorrecao = revisao.itens.filter((item) => item.precisaCorrecao);
-  const itensParaCorrecaoCount = itensParaCorrecao.length;
-
-  const itensVisiveis =
-    isRevisaoSetor(auth.user) &&
-    revisao.statusRevisao === "DEVOLVIDA_SETOR" &&
-    itensParaCorrecaoCount > 0
-      ? itensParaCorrecao
-      : revisao.itens;
-
-  const itensEnriquecidos = [...itensVisiveis]
-    .sort(compareItensRevisao)
-    .map((item) => serializeItemWithSinalizacoes(item));
-  const { totais } = computeRevisaoTotais(itensVisiveis);
-
-  const { itens: _itensOmitted, ...revisaoHeader } = revisao;
-  void _itensOmitted;
-
-  return NextResponse.json({
-    revisao: revisaoHeader,
-    itens: itensEnriquecidos,
-    unidadesDoContrato,
-    totais,
-    auditLogs,
-    sla: computeRevisaoSla(revisaoHeader),
-    totalItensRevisao,
-    itensParaCorrecaoCount,
-  });
+  return NextResponse.json(data);
 }
 
 export async function PATCH(
@@ -248,6 +139,8 @@ export async function PATCH(
     return revisao;
   });
 
+  invalidateCacheTags(CACHE_TAGS.REVISOES, revisaoTag(id));
+
   return NextResponse.json({ revisao: updated });
 }
 
@@ -298,6 +191,8 @@ export async function DELETE(
       after: archived,
     });
   });
+
+  invalidateCacheTags(CACHE_TAGS.REVISOES, revisaoTag(id));
 
   return NextResponse.json({ ok: true, id, archivedAt });
 }

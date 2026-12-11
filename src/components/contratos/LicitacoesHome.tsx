@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   labels,
   modalidadeComDisputa,
   modalidades,
   rotuloEtapaProcesso,
 } from "@/lib/contratos/domain";
-import type { listarProcessos } from "@/lib/contratos/consultas";
+import type { ListaProcessos } from "@/lib/contratos/consultas";
 import { NovoProcesso } from "./Cadastros";
 import { botao, botaoSecundario, CaixaErro, jsonApi, Painel, Selo } from "./FormFields";
 
@@ -29,9 +29,9 @@ const etapasLicitacao = [
 ];
 const filtro = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
 
-export function LicitacoesHome() {
+export function LicitacoesHome({ initialData }: { initialData?: ListaProcessos } = {}) {
   const router = useRouter();
-  const [data, setData] = useState<Awaited<ReturnType<typeof listarProcessos>>>();
+  const [data, setData] = useState<ListaProcessos | undefined>(initialData);
   const [q, setQ] = useState("");
   const [modalidade, setModalidade] = useState("");
   const [etapa, setEtapa] = useState("");
@@ -39,10 +39,20 @@ export function LicitacoesHome() {
   const [page, setPage] = useState(1);
   const [abertoNovo, setAbertoNovo] = useState(false);
   const [erro, setErro] = useState("");
+  const lastLoadedKeyRef = useRef<string | null>(
+    initialData
+      ? JSON.stringify({ q: "", modalidade: "", etapa: "", arquivados: false, page: 1 })
+      : null,
+  );
 
   useEffect(() => {
+    const currentKey = JSON.stringify({ q, modalidade, etapa, arquivados, page });
+    if (lastLoadedKeyRef.current === currentKey) {
+      return;
+    }
     const abort = new AbortController();
     const task = window.setTimeout(() => {
+      lastLoadedKeyRef.current = currentKey;
       const query = new URLSearchParams({
         escopo: "licitacoes",
         q,
@@ -52,12 +62,15 @@ export function LicitacoesHome() {
         arquivados: arquivados ? "1" : "0",
       });
       setErro("");
-      jsonApi<Awaited<ReturnType<typeof listarProcessos>>>("/api/contratos?" + query, {
+      jsonApi<ListaProcessos>("/api/contratos?" + query, {
         signal: abort.signal,
       })
         .then(setData)
         .catch((error) => {
-          if (!abort.signal.aborted) setErro(error.message);
+          if (!abort.signal.aborted) {
+            lastLoadedKeyRef.current = null;
+            setErro(error.message);
+          }
         });
     }, 180);
     return () => {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { hashPassword, verifyPassword } from "@/lib/auth";
+import { CACHE_TAGS, invalidateCacheTags, userTag } from "@/lib/cache-tags";
 import { prisma } from "@/lib/prisma";
 import { ChangePasswordSchema, DEFAULT_PASSWORD } from "@/types/domain";
 import { parseJsonBody, requireActiveUser } from "../_session";
@@ -70,6 +71,8 @@ export async function POST(request: Request) {
       },
     });
   });
+
+  invalidateCacheTags(CACHE_TAGS.USERS, userTag(auth.user.id));
 
   return NextResponse.json({ ok: true }, { status: 200 });
 }

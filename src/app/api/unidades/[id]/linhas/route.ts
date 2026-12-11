@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags, unidadeTag } from "@/lib/cache-tags";
 import { roundCurrency } from "@/lib/format";
 import { canCreateEditLinhaFull } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -97,6 +98,8 @@ export async function POST(
 
     return linha;
   });
+
+  invalidateCacheTags(CACHE_TAGS.LINHAS, CACHE_TAGS.UNIDADES, unidadeTag(id));
 
   return NextResponse.json({ linha: created }, { status: 201 });
 }

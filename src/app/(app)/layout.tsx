@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { getActiveDbUser } from "@/app/api/auth/_session";
 import { RoleSchema, type SessionUser } from "@/types/domain";
 import { AppShell } from "@/components/AppShell";
 
@@ -17,17 +17,7 @@ export default async function AuthenticatedLayout({
     redirect("/login");
   }
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: session.id },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      active: true,
-      mustChangePassword: true,
-    },
-  });
+  const dbUser = await getActiveDbUser(session.id);
 
   if (!dbUser || !dbUser.active) {
     redirect("/login?session=invalid");

@@ -25,6 +25,9 @@ export interface PlanoUnidadeItem {
   aditivoAtual: string;
   vigenciaContratoGestao: string;
   ativa: boolean;
+  archivedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
   totalLinhas: number;
   valorTotalVigente: number;
   valorRegular: number;

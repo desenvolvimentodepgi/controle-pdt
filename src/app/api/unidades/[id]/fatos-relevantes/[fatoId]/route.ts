@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags, unidadeTag } from "@/lib/cache-tags";
 import { prisma } from "@/lib/prisma";
 import { UpdateFatoRelevanteSchema } from "@/types/domain";
 import {
@@ -79,6 +80,8 @@ export async function PATCH(
     return fato;
   });
 
+  invalidateCacheTags(CACHE_TAGS.UNIDADES, unidadeTag(id), CACHE_TAGS.REVISOES);
+
   return NextResponse.json({ fatoRelevante: updated });
 }
 
@@ -136,6 +139,8 @@ export async function DELETE(
       },
     });
   });
+
+  invalidateCacheTags(CACHE_TAGS.UNIDADES, unidadeTag(id), CACHE_TAGS.REVISOES);
 
   return NextResponse.json({ ok: true, id: fatoId });
 }

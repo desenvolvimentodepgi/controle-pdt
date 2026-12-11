@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags, unidadeTag } from "@/lib/cache-tags";
 import { roundCurrency } from "@/lib/format";
 import {
   canCreateEditLinhaFull,
@@ -154,6 +155,8 @@ export async function PATCH(
       return linha;
     });
 
+    invalidateCacheTags(CACHE_TAGS.LINHAS, CACHE_TAGS.UNIDADES, unidadeTag(existing.unidadeId));
+
     return NextResponse.json({ linha: updated }, { status: 200 });
   }
 
@@ -232,6 +235,8 @@ export async function PATCH(
 
     return linha;
   });
+
+  invalidateCacheTags(CACHE_TAGS.LINHAS, CACHE_TAGS.UNIDADES, unidadeTag(existing.unidadeId));
 
   return NextResponse.json({ linha: updated }, { status: 200 });
 }
@@ -324,6 +329,8 @@ export async function DELETE(
 
     return linha;
   });
+
+  invalidateCacheTags(CACHE_TAGS.LINHAS, CACHE_TAGS.UNIDADES, unidadeTag(existing.unidadeId));
 
   return NextResponse.json({ linha: updated }, { status: 200 });
 }

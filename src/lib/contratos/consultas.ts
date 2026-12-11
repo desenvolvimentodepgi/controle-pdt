@@ -1,4 +1,6 @@
+import { unstable_cache } from "next/cache";
 import { Prisma } from "@prisma/client";
+import { CACHE_TAGS, processoTag } from "@/lib/cache-tags";
 import { prisma } from "@/lib/prisma";
 import {
   compararValores,
@@ -31,13 +33,30 @@ const referenciaUnidade = {
 } satisfies Prisma.UnidadeSelect;
 
 const entidadeResumo = Prisma.validator<Prisma.ProcessoContratacaoDefaultArgs>()({
-  include: {
+  select: {
+    id: true,
+    modalidade: true,
+    agrupamento: true,
+    objeto: true,
+    sei: true,
+    legado: true,
+    dataAbertura: true,
+    dataAutorizacao: true,
+    createdAt: true,
+    archivedAt: true,
     disputas: {
       select: {
         tentativas: { select: { resultado: true }, orderBy: { rodada: "desc" }, take: 1 },
       },
     },
-    contratos: { include: { ordens: { select: { inicio: true } } } },
+    contratos: {
+      select: {
+        inicioVigencia: true,
+        fimVigencia: true,
+        archivedAt: true,
+        ordens: { select: { inicio: true } },
+      },
+    },
     indenizatorios: { select: { id: true } },
   },
 });
@@ -54,6 +73,14 @@ function round4(value: number): number {
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function decToNum(value: Prisma.Decimal | null | undefined): number | null {
+  return value !== null && value !== undefined ? value.toNumber() : null;
+}
+
+function dateToIso(value: Date | null | undefined): string | null {
+  return value ? value.toISOString() : null;
 }
 
 function efetivoValoresCobertura(cob: {
@@ -114,8 +141,8 @@ export function resumoProcesso(processo: ProcessoResumo, hoje: string) {
     objeto,
     sei,
     legado,
-    createdAt,
-    archivedAt,
+    createdAt: createdAt.toISOString(),
+    archivedAt: dateToIso(archivedAt),
     etapa,
     resultados,
     assinados: instrumentos.filter((estado) => estado === "ASSINADO").length,
@@ -124,14 +151,25 @@ export function resumoProcesso(processo: ProcessoResumo, hoje: string) {
   };
 }
 
-export async function listarProcessos(search: {
-  q: string;
-  modalidade: string;
-  etapa: string;
-  arquivados: boolean;
-  page: number;
-  escopo?: string;
-}) {
+export type ProcessoListado = ReturnType<typeof resumoProcesso>;
+
+export type ListaProcessos = {
+  rows: ProcessoListado[];
+  total: number;
+  pageSize: number;
+};
+
+async function fetchProcessos(
+  search: {
+    q: string;
+    modalidade: string;
+    etapa: string;
+    arquivados: boolean;
+    page: number;
+    escopo?: string;
+  },
+  hoje: string,
+): Promise<ListaProcessos> {
   const q = search.q.trim().slice(0, 150);
   const match = { contains: q, mode: "insensitive" } as const;
   const linha: Prisma.LinhaPdtWhereInput = {
@@ -213,7 +251,7 @@ export async function listarProcessos(search: {
     ...entidadeResumo,
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
-  const hoje = hojeSaoPaulo();
+
   const rows = processos
     .map((processo) => resumoProcesso(processo, hoje))
     .filter((processo) => {
@@ -228,6 +266,32 @@ export async function listarProcessos(search: {
     total: rows.length,
     pageSize,
   };
+}
+
+export async function listarProcessos(search: {
+  q: string;
+  modalidade: string;
+  etapa: string;
+  arquivados: boolean;
+  page: number;
+  escopo?: string;
+}): Promise<ListaProcessos> {
+  const hoje = hojeSaoPaulo();
+  const key = [
+    "listar-processos",
+    hoje,
+    search.escopo ?? "",
+    search.q.trim().slice(0, 150),
+    search.modalidade,
+    search.etapa,
+    search.arquivados ? "1" : "0",
+    String(search.page),
+  ];
+  const cached = unstable_cache(() => fetchProcessos(search, hoje), key, {
+    tags: [CACHE_TAGS.CONTRATOS, CACHE_TAGS.UNIDADES, CACHE_TAGS.LINHAS],
+    revalidate: 60,
+  });
+  return cached();
 }
 
 export type ItemContratoListado = {
@@ -273,14 +337,17 @@ export type ListaContratos = {
   pageSize: number;
 };
 
-export async function listarContratos(search: {
-  q: string;
-  modalidade: string;
-  etapa: string;
-  origem: string;
-  arquivados: boolean;
-  page: number;
-}): Promise<ListaContratos> {
+async function fetchContratos(
+  search: {
+    q: string;
+    modalidade: string;
+    etapa: string;
+    origem: string;
+    arquivados: boolean;
+    page: number;
+  },
+  hoje: string,
+): Promise<ListaContratos> {
   const q = search.q.trim().slice(0, 150);
   const match = { contains: q, mode: "insensitive" } as const;
 
@@ -335,7 +402,19 @@ export async function listarContratos(search: {
           }
         : {}),
     },
-    include: {
+    select: {
+      id: true,
+      processoId: true,
+      numero: true,
+      numeroAditivo: true,
+      objeto: true,
+      seiKitContrato: true,
+      fornecedor: true,
+      cnpj: true,
+      inicioVigencia: true,
+      fimVigencia: true,
+      valorGlobal: true,
+      archivedAt: true,
       processo: {
         select: {
           id: true,
@@ -349,7 +428,15 @@ export async function listarContratos(search: {
       ordens: { select: { inicio: true } },
       coberturas: {
         orderBy: { id: "asc" },
-        include: {
+        select: {
+          id: true,
+          descricaoObjeto: true,
+          sedeEmserh: true,
+          foraDoPlano: true,
+          custeio: true,
+          quantidade: true,
+          valorUnitario: true,
+          valorContrato: true,
           unidade: { select: { nome: true } },
           linha: { select: { descricao: true, unidade: { select: { nome: true } } } },
           item: { select: { objeto: true } },
@@ -360,7 +447,6 @@ export async function listarContratos(search: {
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
 
-  const hoje = hojeSaoPaulo();
   const mapped: ContratoListado[] = contratos
     .map((contrato) => {
       const inicioVigencia = diaISO(contrato.inicioVigencia);
@@ -413,7 +499,7 @@ export async function listarContratos(search: {
         inicioVigencia,
         fimVigencia,
         valorGlobal: contrato.valorGlobal.toNumber(),
-        archivedAt: contrato.archivedAt ? contrato.archivedAt.toISOString() : null,
+        archivedAt: dateToIso(contrato.archivedAt),
         etapa,
         modalidade: normalizarModalidade(contrato.processo.modalidade),
         sei: contrato.processo.sei,
@@ -432,6 +518,32 @@ export async function listarContratos(search: {
     total: mapped.length,
     pageSize,
   };
+}
+
+export async function listarContratos(search: {
+  q: string;
+  modalidade: string;
+  etapa: string;
+  origem: string;
+  arquivados: boolean;
+  page: number;
+}): Promise<ListaContratos> {
+  const hoje = hojeSaoPaulo();
+  const key = [
+    "listar-contratos",
+    hoje,
+    search.q.trim().slice(0, 150),
+    search.modalidade,
+    search.etapa,
+    search.origem,
+    search.arquivados ? "1" : "0",
+    String(search.page),
+  ];
+  const cached = unstable_cache(() => fetchContratos(search, hoje), key, {
+    tags: [CACHE_TAGS.CONTRATOS, CACHE_TAGS.UNIDADES, CACHE_TAGS.LINHAS],
+    revalidate: 60,
+  });
+  return cached();
 }
 
 export type UnidadeCatalogo = {
@@ -466,28 +578,39 @@ export async function listarLinhasPdt() {
   });
 }
 
+const loadCatalogoContratacaoCached = unstable_cache(
+  async (): Promise<CatalogoContratacao> => {
+    const [unidades, linhas] = await Promise.all([
+      prisma.unidade.findMany({
+        where: { ativa: true, archivedAt: null },
+        select: referenciaUnidade,
+        orderBy: { nome: "asc" },
+      }),
+      prisma.linhaPdt.findMany({
+        where: { ativa: true, archivedAt: null, unidade: { ativa: true, archivedAt: null } },
+        select: {
+          id: true,
+          unidadeId: true,
+          codigoLinha: true,
+          descricao: true,
+          custeio: true,
+          valorAtual: true,
+          unidade: { select: { id: true, nome: true } },
+        },
+        orderBy: [{ unidade: { nome: "asc" } }, { descricao: "asc" }],
+      }),
+    ]);
+    return { unidades, linhas };
+  },
+  ["catalogo-contratacao"],
+  {
+    tags: [CACHE_TAGS.UNIDADES, CACHE_TAGS.LINHAS],
+    revalidate: 60,
+  },
+);
+
 export async function listarCatalogoContratacao(): Promise<CatalogoContratacao> {
-  const [unidades, linhas] = await Promise.all([
-    prisma.unidade.findMany({
-      where: { ativa: true, archivedAt: null },
-      select: referenciaUnidade,
-      orderBy: { nome: "asc" },
-    }),
-    prisma.linhaPdt.findMany({
-      where: { ativa: true, archivedAt: null, unidade: { ativa: true, archivedAt: null } },
-      select: {
-        id: true,
-        unidadeId: true,
-        codigoLinha: true,
-        descricao: true,
-        custeio: true,
-        valorAtual: true,
-        unidade: { select: { id: true, nome: true } },
-      },
-      orderBy: [{ unidade: { nome: "asc" } }, { descricao: "asc" }],
-    }),
-  ]);
-  return { unidades, linhas };
+  return loadCatalogoContratacaoCached();
 }
 
 function valorCobertura(item: {
@@ -530,21 +653,48 @@ function valoresLinha(
   };
 }
 
-export async function detalharProcesso(id: string) {
-  const hoje = hojeSaoPaulo();
+async function fetchDetalheProcesso(id: string, hoje: string) {
   const [processo, auditoria] = await Promise.all([
     prisma.processoContratacao.findUnique({
       where: { id },
-      include: {
+      select: {
+        id: true,
+        modalidade: true,
+        agrupamento: true,
+        objeto: true,
+        sei: true,
+        legado: true,
+        dataAbertura: true,
+        dataAutorizacao: true,
+        origemTentativaId: true,
+        archivedAt: true,
+        createdAt: true,
+        updatedAt: true,
         origemTentativa: {
           select: { id: true, rodada: true, disputa: { select: { processoId: true, codigo: true } } },
         },
         disputas: {
           orderBy: { codigo: "asc" },
-          include: {
+          select: {
+            id: true,
+            processoId: true,
+            codigo: true,
+            objeto: true,
             itens: {
               orderBy: { id: "asc" },
-              include: {
+              select: {
+                id: true,
+                disputaId: true,
+                linhaId: true,
+                unidadeId: true,
+                sedeEmserh: true,
+                foraDoPlano: true,
+                objeto: true,
+                custeio: true,
+                quantidade: true,
+                valorPdt: true,
+                valorMapaApuracao: true,
+                valorLicitado: true,
                 linha: { select: referenciaLinha },
                 unidade: { select: referenciaUnidade },
                 coberturas: { where: { contrato: { archivedAt: null } }, select: { id: true } },
@@ -553,30 +703,101 @@ export async function detalharProcesso(id: string) {
             },
             tentativas: {
               orderBy: { rodada: "desc" },
-              include: { sucessores: { select: { id: true, objeto: true, sei: true } } },
+              select: {
+                id: true,
+                disputaId: true,
+                rodada: true,
+                resultado: true,
+                data: true,
+                observacao: true,
+                createdAt: true,
+                sucessores: { select: { id: true, objeto: true, sei: true } },
+              },
             },
           },
         },
         contratos: {
           orderBy: { createdAt: "desc" },
-          include: {
+          select: {
+            id: true,
+            processoId: true,
+            numero: true,
+            numeroAditivo: true,
+            objeto: true,
+            seiKitContrato: true,
+            fornecedor: true,
+            cnpj: true,
+            assinatura: true,
+            inicioVigencia: true,
+            fimVigencia: true,
+            valorGlobal: true,
+            archivedAt: true,
+            createdAt: true,
             coberturas: {
               orderBy: { id: "asc" },
-              include: {
+              select: {
+                id: true,
+                contratoId: true,
+                itemId: true,
+                tentativaId: true,
+                linhaId: true,
+                unidadeId: true,
+                sedeEmserh: true,
+                foraDoPlano: true,
+                descricaoObjeto: true,
+                custeio: true,
+                valorPdt: true,
+                ordemId: true,
+                base: true,
+                quantidade: true,
+                valorUnitario: true,
+                valorContrato: true,
                 linha: { select: referenciaLinha },
                 unidade: { select: referenciaUnidade },
-                item: true,
-                itensOrdem: { select: { id: true, ordemId: true, quantidade: true, valorUnitario: true, valorTotal: true } },
+                item: {
+                  select: {
+                    id: true,
+                    disputaId: true,
+                    linhaId: true,
+                    unidadeId: true,
+                    sedeEmserh: true,
+                    foraDoPlano: true,
+                    objeto: true,
+                    custeio: true,
+                    quantidade: true,
+                    valorPdt: true,
+                    valorMapaApuracao: true,
+                    valorLicitado: true,
+                  },
+                },
+                itensOrdem: {
+                  select: { id: true, ordemId: true, quantidade: true, valorUnitario: true, valorTotal: true },
+                },
               },
             },
             ordens: {
               orderBy: [{ inicio: "desc" }, { id: "desc" }],
-              include: {
+              select: {
+                id: true,
+                contratoId: true,
+                tipo: true,
+                numero: true,
+                inicio: true,
+                createdAt: true,
                 itens: {
                   orderBy: { id: "asc" },
-                  include: {
+                  select: {
+                    id: true,
+                    coberturaId: true,
+                    quantidade: true,
+                    valorUnitario: true,
+                    valorTotal: true,
                     cobertura: {
-                      include: {
+                      select: {
+                        descricaoObjeto: true,
+                        custeio: true,
+                        sedeEmserh: true,
+                        foraDoPlano: true,
                         unidade: { select: { nome: true } },
                         linha: { select: { descricao: true, unidade: { select: { nome: true } } } },
                         item: { select: { objeto: true } },
@@ -588,10 +809,32 @@ export async function detalharProcesso(id: string) {
             },
             aditivos: {
               orderBy: { createdAt: "desc" },
-              include: {
+              select: {
+                id: true,
+                contratoId: true,
+                numero: true,
+                aditivoPrazo: true,
+                aditivoQuantidade: true,
+                aditivoValor: true,
+                fimVigenciaAnterior: true,
+                novoFimVigencia: true,
+                valorGlobalAnterior: true,
+                novoValorGlobal: true,
+                motivoValor: true,
+                observacao: true,
+                createdAt: true,
                 itens: {
                   orderBy: { id: "asc" },
-                  include: {
+                  select: {
+                    id: true,
+                    aditivoId: true,
+                    coberturaId: true,
+                    quantidadeAnterior: true,
+                    novaQuantidade: true,
+                    valorUnitarioAnterior: true,
+                    novoValorUnitario: true,
+                    valorContratoAnterior: true,
+                    novoValorContrato: true,
                     cobertura: {
                       select: {
                         id: true,
@@ -612,7 +855,20 @@ export async function detalharProcesso(id: string) {
         },
         indenizatorios: {
           orderBy: { inicio: "desc" },
-          include: { linha: { select: referenciaLinha } },
+          select: {
+            id: true,
+            processoId: true,
+            linhaId: true,
+            fornecedor: true,
+            quantidade: true,
+            valorUnitario: true,
+            inicio: true,
+            tipoOrdem: true,
+            numeroOrdem: true,
+            archivedAt: true,
+            createdAt: true,
+            linha: { select: referenciaLinha },
+          },
         },
       },
     }),
@@ -623,11 +879,35 @@ export async function detalharProcesso(id: string) {
       select: { id: true, action: true, motivo: true, userName: true, createdAt: true },
     }),
   ]);
-  if (!processo) throw new ErroContratacao("Processo não encontrado.", 404);
+  if (!processo) return null;
 
-  const disputasOrdenadas = [...processo.disputas].sort((a, b) =>
-    a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true }),
-  );
+  const disputasOrdenadas = [...processo.disputas]
+    .sort((a, b) => a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true }))
+    .map((disputa) => ({
+      ...disputa,
+      itens: disputa.itens.map((item) => ({
+        ...item,
+        quantidade: item.quantidade.toNumber(),
+        valorPdt: decToNum(item.valorPdt),
+        valorMapaApuracao: decToNum(item.valorMapaApuracao),
+        valorLicitado: decToNum(item.valorLicitado),
+        linha: item.linha
+          ? {
+              ...item.linha,
+              archivedAt: dateToIso(item.linha.archivedAt),
+              unidade: {
+                ...item.linha.unidade,
+                archivedAt: dateToIso(item.linha.unidade.archivedAt),
+              },
+            }
+          : null,
+      })),
+      tentativas: disputa.tentativas.map((t) => ({
+        ...t,
+        data: dateToIso(t.data),
+        createdAt: t.createdAt.toISOString(),
+      })),
+    }));
 
   const contratos = processo.contratos.map((contrato) => {
     const linhaIds = [
@@ -651,17 +931,45 @@ export async function detalharProcesso(id: string) {
       const valores = efetivoValoresCobertura(cob);
       return {
         ...cob,
+        quantidade: valores.quantidade,
         quantidadeOrdenada: valores.quantidadeOrdenada,
         saldoContratual: valores.saldoContratual,
-        valorUnitario:
-          cob.valorUnitario ?? (valores.valorUnitario !== null ? new Prisma.Decimal(valores.valorUnitario) : null),
-        valorContrato:
-          cob.valorContrato ?? (valores.valorContrato !== null ? new Prisma.Decimal(valores.valorContrato) : null),
+        valorPdt: decToNum(cob.valorPdt),
+        valorUnitario: valores.valorUnitario,
+        valorContrato: valores.valorContrato,
+        linha: cob.linha
+          ? {
+              ...cob.linha,
+              archivedAt: dateToIso(cob.linha.archivedAt),
+              unidade: {
+                ...cob.linha.unidade,
+                archivedAt: dateToIso(cob.linha.unidade.archivedAt),
+              },
+            }
+          : null,
+        item: cob.item
+          ? {
+              ...cob.item,
+              quantidade: cob.item.quantidade.toNumber(),
+              valorPdt: decToNum(cob.item.valorPdt),
+              valorMapaApuracao: decToNum(cob.item.valorMapaApuracao),
+              valorLicitado: decToNum(cob.item.valorLicitado),
+            }
+          : null,
+        itensOrdem: cob.itensOrdem.map((io) => ({
+          id: io.id,
+          ordemId: io.ordemId,
+          quantidade: io.quantidade.toNumber(),
+          valorUnitario: decToNum(io.valorUnitario),
+          valorTotal: decToNum(io.valorTotal),
+        })),
       };
     });
 
     const ordensEnriquecidas = contrato.ordens.map((ordem) => ({
       ...ordem,
+      inicio: ordem.inicio.toISOString(),
+      createdAt: ordem.createdAt.toISOString(),
       itens: ordem.itens.map((io) => {
         const cob = io.cobertura;
         const unidadeNome = cob.sedeEmserh
@@ -673,8 +981,8 @@ export async function detalharProcesso(id: string) {
           id: io.id,
           coberturaId: io.coberturaId,
           quantidade: io.quantidade.toNumber(),
-          valorUnitario: io.valorUnitario !== null ? io.valorUnitario.toNumber() : null,
-          valorTotal: io.valorTotal !== null ? io.valorTotal.toNumber() : null,
+          valorUnitario: decToNum(io.valorUnitario),
+          valorTotal: decToNum(io.valorTotal),
           custeio: cob.custeio,
           descricaoObjeto,
           unidadeNome,
@@ -686,6 +994,11 @@ export async function detalharProcesso(id: string) {
 
     const aditivosEnriquecidos = contrato.aditivos.map((aditivo) => ({
       ...aditivo,
+      fimVigenciaAnterior: dateToIso(aditivo.fimVigenciaAnterior),
+      novoFimVigencia: dateToIso(aditivo.novoFimVigencia),
+      valorGlobalAnterior: decToNum(aditivo.valorGlobalAnterior),
+      novoValorGlobal: decToNum(aditivo.novoValorGlobal),
+      createdAt: aditivo.createdAt.toISOString(),
       itens: aditivo.itens.map((ia) => {
         const cob = ia.cobertura;
         const unidadeNome = cob.sedeEmserh
@@ -695,6 +1008,12 @@ export async function detalharProcesso(id: string) {
           cob.descricaoObjeto ?? cob.linha?.descricao ?? cob.item?.objeto ?? "Item sem descrição";
         return {
           ...ia,
+          quantidadeAnterior: decToNum(ia.quantidadeAnterior),
+          novaQuantidade: decToNum(ia.novaQuantidade),
+          valorUnitarioAnterior: decToNum(ia.valorUnitarioAnterior),
+          novoValorUnitario: decToNum(ia.novoValorUnitario),
+          valorContratoAnterior: decToNum(ia.valorContratoAnterior),
+          novoValorContrato: decToNum(ia.novoValorContrato),
           descricaoObjeto,
           unidadeNome,
           custeio: cob.custeio,
@@ -709,6 +1028,12 @@ export async function detalharProcesso(id: string) {
 
     return {
       ...contrato,
+      assinatura: dateToIso(contrato.assinatura),
+      inicioVigencia: contrato.inicioVigencia.toISOString(),
+      fimVigencia: contrato.fimVigencia.toISOString(),
+      valorGlobal: contrato.valorGlobal.toNumber(),
+      archivedAt: dateToIso(contrato.archivedAt),
+      createdAt: contrato.createdAt.toISOString(),
       coberturas: coberturasEnriquecidas,
       ordens: ordensEnriquecidas,
       aditivos: aditivosEnriquecidos,
@@ -726,18 +1051,59 @@ export async function detalharProcesso(id: string) {
     };
   });
 
+  const resumo = resumoProcesso(processo, hoje);
+
   return {
     ...processo,
-    ...resumoProcesso(processo, hoje),
+    ...resumo,
+    dataAbertura: dateToIso(processo.dataAbertura),
+    dataAutorizacao: dateToIso(processo.dataAutorizacao),
+    updatedAt: processo.updatedAt.toISOString(),
     disputas: disputasOrdenadas,
     hoje,
     contratos,
-    auditoria,
+    auditoria: auditoria.map((log) => ({
+      ...log,
+      createdAt: log.createdAt.toISOString(),
+    })),
     indenizatorios: processo.indenizatorios.map((row) => ({
       ...row,
+      quantidade: row.quantidade.toNumber(),
+      valorUnitario: row.valorUnitario.toNumber(),
+      inicio: row.inicio.toISOString(),
+      archivedAt: dateToIso(row.archivedAt),
+      createdAt: row.createdAt.toISOString(),
+      linha: {
+        ...row.linha,
+        archivedAt: dateToIso(row.linha.archivedAt),
+        unidade: {
+          ...row.linha.unidade,
+          archivedAt: dateToIso(row.linha.unidade.archivedAt),
+        },
+      },
       comparativo: valoresLinha(row.linha, [{ ...row, base: "MENSAL" }]),
     })),
   };
+}
+
+export async function detalharProcesso(id: string) {
+  const hoje = hojeSaoPaulo();
+  const cached = unstable_cache(
+    async (processoId: string) => fetchDetalheProcesso(processoId, hoje),
+    ["detalhar-processo", id, hoje],
+    {
+      tags: [
+        CACHE_TAGS.CONTRATOS,
+        processoTag(id),
+        CACHE_TAGS.UNIDADES,
+        CACHE_TAGS.LINHAS,
+      ],
+      revalidate: 60,
+    },
+  );
+  const result = await cached(id);
+  if (!result) throw new ErroContratacao("Processo não encontrado.", 404);
+  return result;
 }
 
 export type DetalheProcesso = Awaited<ReturnType<typeof detalharProcesso>>;
@@ -782,20 +1148,56 @@ export async function situacaoContratualLinhas(
           { itensOrdem: { some: { ordem: { inicio: { lte: hojeDate } } } } },
         ],
       },
-      include: {
-        ordem: true,
-        itensOrdem: { include: { ordem: true } },
-        contrato: { include: { processo: true } },
+      select: {
+        contratoId: true,
+        linhaId: true,
+        base: true,
+        quantidade: true,
+        valorUnitario: true,
+        valorContrato: true,
+        ordem: { select: { id: true, numero: true, inicio: true } },
+        itensOrdem: {
+          select: { ordem: { select: { id: true, numero: true, inicio: true } } },
+        },
+        contrato: {
+          select: {
+            id: true,
+            processoId: true,
+            numero: true,
+            fornecedor: true,
+            seiKitContrato: true,
+            inicioVigencia: true,
+            fimVigencia: true,
+            archivedAt: true,
+            processo: { select: { modalidade: true, sei: true, legado: true } },
+          },
+        },
       },
     }),
     prisma.atendimentoIndenizatorio.findMany({
       where: { linhaId, archivedAt: null },
-      include: { processo: true },
+      select: {
+        id: true,
+        processoId: true,
+        linhaId: true,
+        fornecedor: true,
+        quantidade: true,
+        valorUnitario: true,
+        inicio: true,
+        numeroOrdem: true,
+        processo: { select: { sei: true } },
+      },
     }),
     prisma.itemDisputa.findMany({
       where: { linhaId, disputa: { processo: { archivedAt: null, legado: false } } },
-      include: {
-        disputa: { include: { processo: true, tentativas: { orderBy: { rodada: "desc" }, take: 1 } } },
+      select: {
+        linhaId: true,
+        disputa: {
+          select: {
+            processo: { select: { id: true, objeto: true, modalidade: true, sei: true } },
+            tentativas: { orderBy: { rodada: "desc" }, take: 1, select: { resultado: true } },
+          },
+        },
         coberturas: { where: { contrato: { archivedAt: null } }, select: { id: true } },
       },
       orderBy: { id: "asc" },

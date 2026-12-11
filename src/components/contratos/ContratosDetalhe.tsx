@@ -69,14 +69,16 @@ const eventos: Record<string, string> = {
 export function ContratosDetalhe({
   id,
   modulo = "contratos",
+  initialData,
 }: {
   id: string;
   modulo?: "licitacoes" | "contratos";
+  initialData?: DetalheProcesso;
 }) {
   const endpoint = "/api/contratos/" + id;
   const router = useRouter();
   const gerente = canManageUnit(useSessionUser());
-  const [dados, setDados] = useState<DetalheProcesso>();
+  const [dados, setDados] = useState<DetalheProcesso | undefined>(initialData);
   const [catalogo, setCatalogo] = useState<CatalogoContratacao>();
   const [erro, setErro] = useState("");
   const [erroCatalogo, setErroCatalogo] = useState("");
@@ -88,6 +90,9 @@ export function ContratosDetalhe({
   const labelVoltar = isLicitacoes ? "← Gestão de Licitações" : "← Gestão de Contratos";
 
   useEffect(() => {
+    if (ciclo === 0 && initialData && initialData.id === id) {
+      return;
+    }
     const abort = new AbortController();
     jsonApi<DetalheProcesso>(endpoint, { signal: abort.signal })
       .then((data) => {
@@ -98,7 +103,7 @@ export function ContratosDetalhe({
         if (!abort.signal.aborted) setErro(error.message);
       });
     return () => abort.abort();
-  }, [endpoint, ciclo]);
+  }, [endpoint, ciclo, id, initialData]);
 
   function abrir(formulario: string, usaCatalogo = false) {
     setForm(form === formulario ? null : formulario);

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache-tags";
 import { canManageUnit } from "@/lib/permissions";
 import { gerarModelo, lerPlanilha, processarPlanilha } from "@/lib/contratos/planilha";
 import { autorizarContratos, erroContratos } from "../_helpers";
@@ -48,6 +49,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "O arquivo mudou. Gere uma nova prévia." }, { status: 409 });
     }
     const resultado = await processarPlanilha(user, dados, modo === "confirmar");
+    if (modo === "confirmar" && resultado.erros.length === 0) {
+      invalidateCacheTags(CACHE_TAGS.CONTRATOS, CACHE_TAGS.LINHAS, CACHE_TAGS.UNIDADES);
+    }
     return NextResponse.json(resultado, { status: resultado.erros.length && modo === "confirmar" ? 422 : 200 });
   } catch (error) {
     return erroContratos(error);

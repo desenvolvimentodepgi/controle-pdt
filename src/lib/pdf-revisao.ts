@@ -1,5 +1,5 @@
-import { jsPDF } from "jspdf";
-import autoTable, { type CellDef, type RowInput } from "jspdf-autotable";
+import type { jsPDF } from "jspdf";
+import type { CellDef, RowInput, UserOptions } from "jspdf-autotable";
 import {
   CUSTEIO_LABELS,
   RESULTADO_RETORNO_LABELS,
@@ -70,6 +70,8 @@ type JsPdfWithAutoTable = jsPDF & {
     finalY?: number;
   };
 };
+
+type AutoTableFn = (doc: jsPDF, options: UserOptions) => void;
 
 type RgbTuple = [number, number, number];
 
@@ -176,6 +178,7 @@ function drawSectionBanner(doc: jsPDF, title: string, startY: number): number {
 
 function drawUnitInstitutionalHeader(
   doc: jsPDF,
+  autoTable: AutoTableFn,
   revisao: PdfRevisaoInput,
   unidadeNome: string,
   unidadeAditivoAtual?: string,
@@ -305,6 +308,7 @@ function drawUnitInstitutionalHeader(
 
 function drawBlocoLinhasAtuais(
   doc: jsPDF,
+  autoTable: AutoTableFn,
   itens: PdfItemRevisaoInput[],
   startY: number
 ): { nextY: number; totalVigente: number; totalProposto: number } {
@@ -488,6 +492,7 @@ function drawBlocoLinhasAtuais(
 
 function drawBlocoSugestoesInclusao(
   doc: jsPDF,
+  autoTable: AutoTableFn,
   title: string,
   subtotalLabel: string,
   emptyMessage: string,
@@ -633,6 +638,7 @@ function drawBlocoSugestoesInclusao(
 
 function drawFinancialSummary(
   doc: jsPDF,
+  autoTable: AutoTableFn,
   summary: {
     totalVigenteLinhasAtuais: number;
     totalPropostoLinhasAtuais: number;
@@ -757,11 +763,16 @@ function drawPageFooters(doc: jsPDF, revisao: PdfRevisaoInput, generatedAt: stri
  * grouped by health unit and ordered into existing lines, regular inclusions,
  * investment inclusions, and unit financial summary.
  */
-export function generateRevisaoPdf({
+export async function generateRevisaoPdf({
   revisao,
   itens,
   unidadeFiltroId,
-}: GenerateRevisaoPdfParams): void {
+}: GenerateRevisaoPdfParams): Promise<void> {
+  const [{ jsPDF: JsPDFCtor }, { default: autoTableFn }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+
   const filteredItens =
     unidadeFiltroId && unidadeFiltroId !== "TODAS"
       ? itens.filter((item) => item.unidadeId === unidadeFiltroId)
@@ -791,7 +802,7 @@ export function generateRevisaoPdf({
     a.unidade.nome.localeCompare(b.unidade.nome, "pt-BR", { sensitivity: "base" })
   );
 
-  const doc = new jsPDF({
+  const doc = new JsPDFCtor({
     orientation: "landscape",
     unit: "mm",
     format: "a4",
@@ -802,6 +813,7 @@ export function generateRevisaoPdf({
   if (unitGroups.length === 0) {
     let cursorY = drawUnitInstitutionalHeader(
       doc,
+      autoTableFn,
       revisao,
       "Sem itens registrados para o filtro selecionado"
     );
@@ -827,6 +839,7 @@ export function generateRevisaoPdf({
 
     let cursorY = drawUnitInstitutionalHeader(
       doc,
+      autoTableFn,
       revisao,
       group.unidade.nome,
       group.unidade.aditivoAtual,
@@ -845,11 +858,12 @@ export function generateRevisaoPdf({
         item.origemItem === "SUGESTAO_INCLUSAO" && item.custeio === "INVESTIMENTO"
     );
 
-    const bloco1 = drawBlocoLinhasAtuais(doc, linhasAtuais, cursorY);
+    const bloco1 = drawBlocoLinhasAtuais(doc, autoTableFn, linhasAtuais, cursorY);
     cursorY = bloco1.nextY;
 
     const bloco2 = drawBlocoSugestoesInclusao(
       doc,
+      autoTableFn,
       "Bloco 2 — Sugestões de Inclusão — Custeio Regular (Valor Mensal)",
       "Subtotal — Sugestões de Inclusão (Custeio Regular)",
       "Nenhuma sugestão de inclusão de Custeio Regular registrada para esta unidade.",
@@ -860,6 +874,7 @@ export function generateRevisaoPdf({
 
     const bloco3 = drawBlocoSugestoesInclusao(
       doc,
+      autoTableFn,
       "Bloco 3 — Sugestões de Inclusão — Investimento (Valor Único)",
       "Subtotal — Sugestões de Inclusão (Investimento)",
       "Nenhuma sugestão de inclusão de Investimento registrada para esta unidade.",
@@ -874,6 +889,7 @@ export function generateRevisaoPdf({
 
     drawFinancialSummary(
       doc,
+      autoTableFn,
       {
         totalVigenteLinhasAtuais: bloco1.totalVigente,
         totalPropostoLinhasAtuais: bloco1.totalProposto,
@@ -909,11 +925,16 @@ function getEffectiveReturnedValueForPdf(item: PdfItemRevisaoInput): number {
  * Generates and downloads a PDF containing only items with APROVADO_PARCIAL or NEGADO
  * return outcomes, keeping the same institutional header per unit.
  */
-export function generateRetornoParcialNegadoPdf({
+export async function generateRetornoParcialNegadoPdf({
   revisao,
   itens,
   unidadeFiltroId,
-}: GenerateRevisaoPdfParams): void {
+}: GenerateRevisaoPdfParams): Promise<void> {
+  const [{ jsPDF: JsPDFCtor }, { default: autoTableFn }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
+
   const scopedByUnit =
     unidadeFiltroId && unidadeFiltroId !== "TODAS"
       ? itens.filter((item) => item.unidadeId === unidadeFiltroId)
@@ -949,7 +970,7 @@ export function generateRetornoParcialNegadoPdf({
     a.unidade.nome.localeCompare(b.unidade.nome, "pt-BR", { sensitivity: "base" })
   );
 
-  const doc = new jsPDF({
+  const doc = new JsPDFCtor({
     orientation: "landscape",
     unit: "mm",
     format: "a4",
@@ -961,6 +982,7 @@ export function generateRetornoParcialNegadoPdf({
   if (unitGroups.length === 0) {
     let cursorY = drawUnitInstitutionalHeader(
       doc,
+      autoTableFn,
       revisao,
       "Sem itens com retorno parcial ou negado para o filtro selecionado",
       undefined,
@@ -993,6 +1015,7 @@ export function generateRetornoParcialNegadoPdf({
 
     const cursorY = drawUnitInstitutionalHeader(
       doc,
+      autoTableFn,
       revisao,
       group.unidade.nome,
       group.unidade.aditivoAtual,
@@ -1100,7 +1123,7 @@ export function generateRetornoParcialNegadoPdf({
       },
     ]);
 
-    autoTable(doc, {
+    autoTableFn(doc, {
       startY: tableStartY,
       margin: {
         left: PAGE_MARGIN_X,

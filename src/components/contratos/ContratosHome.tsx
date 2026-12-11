@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useSessionUser } from "@/components/AppShell";
 import { formatCurrencyBRL } from "@/lib/format";
@@ -29,10 +29,10 @@ import {
 const etapasContrato = ["EM_EXECUCAO", "ASSINADO", "ENCERRADO", "ARQUIVADO"];
 const filtro = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900";
 
-export function ContratosHome() {
+export function ContratosHome({ initialData }: { initialData?: ListaContratos } = {}) {
   const router = useRouter();
   const gerente = canManageUnit(useSessionUser());
-  const [data, setData] = useState<ListaContratos>();
+  const [data, setData] = useState<ListaContratos | undefined>(initialData);
   const [catalogo, setCatalogo] = useState<CatalogoContratacao>();
   const [q, setQ] = useState("");
   const [modalidade, setModalidade] = useState("");
@@ -45,10 +45,36 @@ export function ContratosHome() {
   const [erro, setErro] = useState("");
   const [erroCatalogo, setErroCatalogo] = useState("");
   const [expandidos, setExpandidos] = useState<Set<string>>(() => new Set());
+  const lastLoadedKeyRef = useRef<string | null>(
+    initialData
+      ? JSON.stringify({
+          q: "",
+          modalidade: "",
+          etapa: "",
+          origem: "",
+          arquivados: false,
+          page: 1,
+          refresh: 0,
+        })
+      : null,
+  );
 
   useEffect(() => {
+    const currentKey = JSON.stringify({
+      q,
+      modalidade,
+      etapa,
+      origem,
+      arquivados,
+      page,
+      refresh,
+    });
+    if (lastLoadedKeyRef.current === currentKey) {
+      return;
+    }
     const abort = new AbortController();
     const task = window.setTimeout(() => {
+      lastLoadedKeyRef.current = currentKey;
       const query = new URLSearchParams({
         escopo: "contratos",
         q,
@@ -62,7 +88,10 @@ export function ContratosHome() {
       jsonApi<ListaContratos>("/api/contratos?" + query, { signal: abort.signal })
         .then(setData)
         .catch((error) => {
-          if (!abort.signal.aborted) setErro(error.message);
+          if (!abort.signal.aborted) {
+            lastLoadedKeyRef.current = null;
+            setErro(error.message);
+          }
         });
     }, 180);
     return () => {

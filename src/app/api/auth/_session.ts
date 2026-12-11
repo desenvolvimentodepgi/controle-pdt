@@ -1,5 +1,8 @@
+import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
+import { CACHE_TAGS, userTag } from "@/lib/cache-tags";
 import { prisma } from "@/lib/prisma";
 import { RoleSchema, type Role } from "@/types/domain";
 
@@ -12,12 +15,50 @@ export interface AuthenticatedDbUser {
   mustChangePassword: boolean;
 }
 
+export interface ActiveDbUserRow {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  active: boolean;
+  mustChangePassword: boolean;
+}
+
 export type AuthCheckResult =
   | { user: AuthenticatedDbUser; errorResponse: null }
   | { user: null; errorResponse: NextResponse };
 
 /**
- * Validates the JWT cookie and verifies in SQLite that the user still exists and is active.
+ * Deduplicated (per-request via React `cache`) + cross-request (`unstable_cache`, 60s)
+ * user lookup invalidated on any user/password mutation.
+ */
+export const getActiveDbUser = cache(
+  async (userId: string): Promise<ActiveDbUserRow | null> => {
+    const load = unstable_cache(
+      async (id: string) =>
+        prisma.user.findUnique({
+          where: { id },
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            role: true,
+            active: true,
+            mustChangePassword: true,
+          },
+        }),
+      ["active-db-user", userId],
+      {
+        tags: [CACHE_TAGS.USERS, userTag(userId)],
+        revalidate: 60,
+      }
+    );
+    return load(userId);
+  }
+);
+
+/**
+ * Validates the JWT cookie and verifies that the user still exists and is active.
  */
 export async function requireActiveUser(
   request: Request,
@@ -31,17 +72,7 @@ export async function requireActiveUser(
     };
   }
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: session.id },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      active: true,
-      mustChangePassword: true,
-    },
-  });
+  const dbUser = await getActiveDbUser(session.id);
 
   if (!dbUser || !dbUser.active) {
     return {
