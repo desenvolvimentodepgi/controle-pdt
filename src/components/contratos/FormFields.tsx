@@ -3,7 +3,7 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { formatCurrencyBRL, formatDateBR } from "@/lib/format";
 import { normalizeSearchPT } from "@/components/cadastro-unidades/types";
-import { custeiosItem, hojeSaoPaulo, labels } from "@/lib/contratos/domain";
+import { custeiosItem, hojeSaoPaulo, labels, type ModoAlocacao } from "@/lib/contratos/domain";
 import type {
   CatalogoContratacao,
   LinhaCatalogo,
@@ -923,5 +923,806 @@ export function Comparativo({
         {destaque}
       </strong>
     </p>
+  );
+}
+
+export function PorLoteBadge({ compacto = false }: { compacto?: boolean }) {
+  return (
+    <span className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-xs font-semibold text-violet-900">
+      {compacto ? "Por Lote" : "Por Lote (Saldo Compartilhado)"}
+    </span>
+  );
+}
+
+export function ModoAlocacaoToggle({
+  value,
+  onChange,
+}: {
+  value: ModoAlocacao;
+  onChange: (next: ModoAlocacao) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <span className="block text-sm font-medium text-slate-800">Modo de alocação do contrato</span>
+      <div
+        role="radiogroup"
+        aria-label="Modo de alocação do contrato"
+        className="inline-flex flex-wrap rounded-lg border border-slate-300 bg-slate-100 p-1 gap-1"
+      >
+        <button
+          type="button"
+          role="radio"
+          aria-checked={value === "POR_UNIDADE"}
+          onClick={() => onChange("POR_UNIDADE")}
+          className={
+            "rounded-md px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-colors " +
+            (value === "POR_UNIDADE"
+              ? "bg-white text-slate-950 shadow-xs"
+              : "text-slate-600 hover:text-slate-900")
+          }
+        >
+          Por Unidade (padrão)
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={value === "POR_LOTE"}
+          onClick={() => onChange("POR_LOTE")}
+          className={
+            "rounded-md px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-colors " +
+            (value === "POR_LOTE"
+              ? "bg-violet-700 text-white shadow-xs"
+              : "text-slate-600 hover:text-slate-900")
+          }
+        >
+          Por Lote (Saldo Compartilhado)
+        </button>
+      </div>
+      <p className="text-xs text-slate-600">
+        {value === "POR_LOTE"
+          ? "Ideal para contratos como Outsourcing de Impressão (ARP): o saldo dos itens é compartilhado entre todas as unidades do lote e consumido a cada ordem emitida."
+          : "Cada item contratado é vinculado diretamente a uma unidade específica (ou Sede EMSERH)."}
+      </p>
+    </div>
+  );
+}
+
+export type LoteUnidadeDraft = {
+  key: string;
+  sedeEmserh: boolean;
+  unidadeId: string | null;
+  unidadeNome: string;
+  linhaId: string | null;
+  codigoLinha: string | null;
+  foraDoPlano: boolean;
+  descricaoObjeto: string;
+  valorPdt: number | null;
+  locked?: boolean;
+};
+
+export type LoteItemDraft = {
+  key: string;
+  descricaoObjeto: string;
+  custeio: "REGULAR" | "INVESTIMENTO";
+  quantidade: number;
+  valorUnitario: number | null;
+  valorContrato: number | null;
+};
+
+export type LoteDraft = {
+  key: string;
+  codigo: string;
+  descricao: string;
+  unidades: LoteUnidadeDraft[];
+  itens: LoteItemDraft[];
+};
+
+export function criarLoteVazio(numero: number): LoteDraft {
+  return {
+    key: `lote-${Date.now()}-${numero}-${Math.random().toString(36).slice(2, 6)}`,
+    codigo: `Lote ${numero}`,
+    descricao: "",
+    unidades: [],
+    itens: [],
+  };
+}
+
+export function validarLotesDraft(lotes: LoteDraft[]): string | null {
+  if (!lotes.length) return "Adicione ao menos um lote ao contrato.";
+  const codigos = new Set<string>();
+  for (const lote of lotes) {
+    const cod = lote.codigo.trim();
+    if (!cod) return "Informe o código de cada lote (ex.: Lote 1).";
+    const norm = cod.toLowerCase();
+    if (codigos.has(norm)) return `O código "${cod}" está repetido entre os lotes.`;
+    codigos.add(norm);
+    if (!lote.unidades.length) {
+      return `Vincule ao menos uma unidade (ou Sede EMSERH) ao ${cod}.`;
+    }
+    if (!lote.itens.length) {
+      return `Adicione ao menos um item ao pool de saldo do ${cod}.`;
+    }
+  }
+  return null;
+}
+
+export function serializarLotesPayload(lotes: LoteDraft[]) {
+  return lotes.map((lote) => ({
+    codigo: lote.codigo.trim(),
+    descricao: lote.descricao.trim() || undefined,
+    unidades: lote.unidades.map((u) => ({
+      sedeEmserh: u.sedeEmserh,
+      unidadeId: u.unidadeId,
+      linhaId: u.linhaId,
+      foraDoPlano: u.foraDoPlano,
+      descricaoObjeto: u.descricaoObjeto,
+    })),
+    itens: lote.itens.map((item) => ({
+      descricaoObjeto: item.descricaoObjeto,
+      custeio: item.custeio,
+      quantidade: item.quantidade,
+      valorUnitario: item.valorUnitario,
+      valorContrato: item.valorContrato,
+      base: item.custeio === "INVESTIMENTO" ? "PONTUAL" : "MENSAL",
+    })),
+  }));
+}
+
+export function SeletorUnidadesLote({
+  catalogo,
+  unidades,
+  onChange,
+}: {
+  catalogo: CatalogoContratacao;
+  unidades: LoteUnidadeDraft[];
+  onChange: (next: LoteUnidadeDraft[]) => void;
+}) {
+  const [modo, setModo] = useState<"servico" | "avulsa">("servico");
+  const [servicoBusca, setServicoBusca] = useState("");
+  const [servicoSelecionado, setServicoSelecionado] = useState("");
+  const [marcadasServico, setMarcadasServico] = useState<Set<string>>(() => new Set());
+  const [selecaoAvulsa, setSelecaoAvulsa] = useState<ItemSelecaoState>(criarSelecaoVazia);
+  const [erroLocal, setErroLocal] = useState("");
+
+  const existingLinhaIds = useMemo(
+    () => new Set(unidades.map((u) => u.linhaId).filter((id): id is string => !!id)),
+    [unidades],
+  );
+
+  // Agrupa serviços distintos presentes nas linhas ativas do PDT
+  const servicosAgrupados = useMemo(() => {
+    const map = new Map<string, { label: string; linhas: LinhaCatalogo[] }>();
+    for (const linha of catalogo.linhas) {
+      const norm = normalizeSearchPT(linha.descricao);
+      if (!norm) continue;
+      const existing = map.get(norm);
+      if (existing) {
+        existing.linhas.push(linha);
+      } else {
+        map.set(norm, { label: linha.descricao.trim(), linhas: [linha] });
+      }
+    }
+    return [...map.entries()]
+      .map(([key, val]) => ({
+        key,
+        label: val.label,
+        linhas: [...val.linhas].sort((a, b) => a.unidade.nome.localeCompare(b.unidade.nome, "pt-BR")),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+  }, [catalogo.linhas]);
+
+  const servicosFiltrados = useMemo(() => {
+    const q = normalizeSearchPT(servicoBusca);
+    if (!q) return servicosAgrupados;
+    return servicosAgrupados.filter((s) => normalizeSearchPT(s.label).includes(q));
+  }, [servicosAgrupados, servicoBusca]);
+
+  const grupoAtual = useMemo(
+    () => servicosAgrupados.find((s) => s.key === servicoSelecionado) ?? null,
+    [servicosAgrupados, servicoSelecionado],
+  );
+
+  const linhasDisponiveisServico = useMemo(
+    () => (grupoAtual ? grupoAtual.linhas.filter((l) => !existingLinhaIds.has(l.id)) : []),
+    [grupoAtual, existingLinhaIds],
+  );
+
+  function selecionarServico(key: string) {
+    setServicoSelecionado(key);
+    setMarcadasServico(new Set());
+    setErroLocal("");
+  }
+
+  function toggleLinhaServico(linhaId: string) {
+    setMarcadasServico((prev) => {
+      const next = new Set(prev);
+      if (next.has(linhaId)) next.delete(linhaId);
+      else next.add(linhaId);
+      return next;
+    });
+  }
+
+  function selecionarTodasDoServico() {
+    setMarcadasServico(new Set(linhasDisponiveisServico.map((l) => l.id)));
+  }
+
+  function adicionarSelecionadasDoServico() {
+    setErroLocal("");
+    if (!grupoAtual || marcadasServico.size === 0) {
+      setErroLocal("Marque ao menos uma unidade para adicionar ao lote.");
+      return;
+    }
+    const novas: LoteUnidadeDraft[] = [];
+    for (const linha of grupoAtual.linhas) {
+      if (!marcadasServico.has(linha.id) || existingLinhaIds.has(linha.id)) continue;
+      novas.push({
+        key: `lu-${linha.id}`,
+        sedeEmserh: false,
+        unidadeId: linha.unidadeId,
+        unidadeNome: linha.unidade.nome,
+        linhaId: linha.id,
+        codigoLinha: linha.codigoLinha,
+        foraDoPlano: false,
+        descricaoObjeto: linha.descricao,
+        valorPdt: linha.valorAtual,
+      });
+    }
+    if (!novas.length) return;
+    onChange([...unidades, ...novas]);
+    setMarcadasServico(new Set());
+  }
+
+  function adicionarAvulsa() {
+    setErroLocal("");
+    const valid = validarSelecaoItem(selecaoAvulsa, catalogo);
+    if (!valid.ok) {
+      setErroLocal(valid.erro);
+      return;
+    }
+    if (valid.resolved.linhaId && existingLinhaIds.has(valid.resolved.linhaId)) {
+      setErroLocal("Esta linha do PDT já está vinculada a este lote.");
+      return;
+    }
+    const nova: LoteUnidadeDraft = {
+      key: `lu-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      sedeEmserh: valid.resolved.sedeEmserh,
+      unidadeId: valid.resolved.unidadeId,
+      unidadeNome: valid.resolved.unidadeNome,
+      linhaId: valid.resolved.linhaId,
+      codigoLinha: valid.resolved.codigoLinha,
+      foraDoPlano: valid.resolved.foraDoPlano,
+      descricaoObjeto: valid.resolved.descricao,
+      valorPdt: valid.resolved.valorPdt,
+    };
+    onChange([...unidades, nova]);
+    setSelecaoAvulsa(criarSelecaoVazia());
+  }
+
+  function removerUnidade(key: string) {
+    onChange(unidades.filter((u) => u.key !== key));
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+          Unidades / Linhas do PDT elegíveis ({unidades.length})
+        </span>
+        <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => {
+              setModo("servico");
+              setErroLocal("");
+            }}
+            className={
+              "rounded px-2.5 py-1 font-semibold " +
+              (modo === "servico" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900")
+            }
+          >
+            Seleção rápida por Serviço
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setModo("avulsa");
+              setErroLocal("");
+            }}
+            className={
+              "rounded px-2.5 py-1 font-semibold " +
+              (modo === "avulsa" ? "bg-slate-900 text-white" : "text-slate-600 hover:text-slate-900")
+            }
+          >
+            Unidade avulsa / OUTRO / Sede
+          </button>
+        </div>
+      </div>
+
+      {modo === "servico" ? (
+        <div className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3">
+          <div className="grid gap-2 sm:grid-cols-2">
+            <input
+              type="search"
+              className={inputClass}
+              value={servicoBusca}
+              onChange={(e) => setServicoBusca(e.target.value)}
+              placeholder="Filtrar serviço (ex.: Outsourcing de Impressão)…"
+              aria-label="Filtrar serviço do PDT"
+            />
+            <select
+              className={inputClass}
+              value={servicoSelecionado}
+              onChange={(e) => selecionarServico(e.target.value)}
+              aria-label="Selecionar serviço do PDT"
+            >
+              <option value="">Selecione um serviço do PDT…</option>
+              {servicosFiltrados.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label} ({s.linhas.length} {s.linhas.length === 1 ? "unidade" : "unidades"})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {grupoAtual && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-slate-700">
+                  {linhasDisponiveisServico.length} de {grupoAtual.linhas.length} unidade(s) disponíveis
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={linhasDisponiveisServico.length === 0}
+                    onClick={selecionarTodasDoServico}
+                    className="rounded border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    Selecionar todas
+                  </button>
+                  <button
+                    type="button"
+                    disabled={marcadasServico.size === 0}
+                    onClick={adicionarSelecionadasDoServico}
+                    className="rounded bg-slate-900 px-2.5 py-1 font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
+                  >
+                    Adicionar selecionadas ({marcadasServico.size})
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-48 overflow-auto rounded-lg border border-slate-200 divide-y divide-slate-100">
+                {grupoAtual.linhas.map((linha) => {
+                  const jaNoLote = existingLinhaIds.has(linha.id);
+                  const checked = marcadasServico.has(linha.id);
+                  return (
+                    <label
+                      key={linha.id}
+                      className={
+                        "flex items-center justify-between gap-3 px-3 py-2 text-xs " +
+                        (jaNoLote ? "bg-slate-50 text-slate-400" : "cursor-pointer hover:bg-blue-50/50")
+                      }
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          disabled={jaNoLote}
+                          checked={jaNoLote || checked}
+                          onChange={() => toggleLinhaServico(linha.id)}
+                        />
+                        <span className="truncate font-medium text-slate-800">{linha.unidade.nome}</span>
+                        {jaNoLote && (
+                          <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                            No lote
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 font-semibold text-slate-700">
+                        Teto PDT: {formatCurrencyBRL(linha.valorAtual)}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <SeletorItemUnidade
+            catalogo={catalogo}
+            value={selecaoAvulsa}
+            onChange={setSelecaoAvulsa}
+            disabledLinhaIds={existingLinhaIds}
+          />
+          <button type="button" className={botaoSecundario} onClick={adicionarAvulsa}>
+            + Adicionar unidade ao lote
+          </button>
+        </div>
+      )}
+
+      <CaixaErro erro={erroLocal} />
+
+      {unidades.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
+              <tr>
+                <th className="px-2.5 py-2">Unidade / Origem</th>
+                <th className="px-2.5 py-2">Serviço / Objeto</th>
+                <th className="px-2.5 py-2 whitespace-nowrap">Teto PDT</th>
+                <th className="px-2.5 py-2 text-right">Remover</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {unidades.map((u) => (
+                <tr key={u.key} className="align-top">
+                  <td className="px-2.5 py-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {u.sedeEmserh ? (
+                        <SedeEmserhBadge />
+                      ) : (
+                        <span className="font-semibold text-slate-900">{u.unidadeNome}</span>
+                      )}
+                      {u.foraDoPlano && <ForaDoPlanoBadge />}
+                    </div>
+                  </td>
+                  <td className="px-2.5 py-2 text-slate-700">
+                    {u.codigoLinha ? `${u.codigoLinha} · ` : ""}
+                    {u.descricaoObjeto}
+                  </td>
+                  <td className="px-2.5 py-2 whitespace-nowrap font-semibold text-slate-800">
+                    {u.valorPdt !== null ? formatCurrencyBRL(u.valorPdt) : "Não aplicável"}
+                  </td>
+                  <td className="px-2.5 py-2 text-right">
+                    {u.locked ? (
+                      <span
+                        className="text-[11px] text-slate-400"
+                        title="Unidade com ordens emitidas não pode ser removida"
+                      >
+                        Com ordens
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => removerUnidade(u.key)}
+                        className="font-semibold text-red-700 hover:underline"
+                        aria-label={`Remover ${u.unidadeNome}`}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function EditorItensLote({
+  itens,
+  onChange,
+}: {
+  itens: LoteItemDraft[];
+  onChange: (next: LoteItemDraft[]) => void;
+}) {
+  const [descricao, setDescricao] = useState("");
+  const [custeio, setCusteio] = useState<"REGULAR" | "INVESTIMENTO">("REGULAR");
+  const [qtdRaw, setQtdRaw] = useState("1");
+  const [unitRaw, setUnitRaw] = useState("");
+  const [totalRaw, setTotalRaw] = useState("");
+  const [erro, setErro] = useState("");
+
+  function handleQtd(val: string) {
+    setQtdRaw(val);
+    const q = Number(val.trim().replace(",", "."));
+    const u = Number(unitRaw.trim().replace(",", "."));
+    if (val.trim() && Number.isFinite(q) && q > 0 && unitRaw.trim() && Number.isFinite(u) && u >= 0) {
+      setTotalRaw(String(round2(q * u)));
+    }
+  }
+
+  function handleUnit(val: string) {
+    setUnitRaw(val);
+    if (!val.trim()) {
+      setTotalRaw("");
+      return;
+    }
+    const q = Number(qtdRaw.trim().replace(",", "."));
+    const u = Number(val.trim().replace(",", "."));
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(u) && u >= 0) {
+      setTotalRaw(String(round2(q * u)));
+    }
+  }
+
+  function handleTotal(val: string) {
+    setTotalRaw(val);
+    if (!val.trim()) {
+      setUnitRaw("");
+      return;
+    }
+    const q = Number(qtdRaw.trim().replace(",", "."));
+    const t = Number(val.trim().replace(",", "."));
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(t) && t >= 0) {
+      setUnitRaw(String(round2(t / q)));
+    }
+  }
+
+  function adicionar() {
+    setErro("");
+    const desc = descricao.trim();
+    if (!desc) {
+      setErro("Informe a descrição do item do lote (ex.: Locação de Impressora).");
+      return;
+    }
+    let quantidade: number;
+    let valorUnitario: number | null;
+    let valorContrato: number | null;
+    try {
+      quantidade = parseQuantity(qtdRaw);
+      valorUnitario = parseOptionalMoney(unitRaw);
+      valorContrato = parseOptionalMoney(totalRaw);
+      if (valorContrato === null && valorUnitario !== null) {
+        valorContrato = round2(quantidade * valorUnitario);
+      } else if (valorUnitario === null && valorContrato !== null && quantidade > 0) {
+        valorUnitario = round2(valorContrato / quantidade);
+      }
+    } catch (error) {
+      setErro((error as Error).message);
+      return;
+    }
+
+    onChange([
+      ...itens,
+      {
+        key: `li-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        descricaoObjeto: desc,
+        custeio,
+        quantidade,
+        valorUnitario,
+        valorContrato,
+      },
+    ]);
+    setDescricao("");
+    setQtdRaw("1");
+    setUnitRaw("");
+    setTotalRaw("");
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+      <span className="block text-xs font-semibold uppercase tracking-wide text-slate-700">
+        Itens do Lote — Pool de Saldo Compartilhado ({itens.length})
+      </span>
+
+      <div className="grid gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:grid-cols-2 lg:grid-cols-5">
+        <label className="grid content-start gap-1 text-xs font-medium text-slate-800 sm:col-span-2">
+          Descrição do item *
+          <input
+            type="text"
+            className={inputClass}
+            value={descricao}
+            onChange={(e) => setDescricao(e.target.value)}
+            placeholder="Ex.: Locação de Impressora / Franquia de Impressões"
+            maxLength={1500}
+          />
+        </label>
+
+        <label className="grid content-start gap-1 text-xs font-medium text-slate-800">
+          Custeio
+          <select
+            className={inputClass}
+            value={custeio}
+            onChange={(e) => setCusteio(e.target.value as "REGULAR" | "INVESTIMENTO")}
+          >
+            {custeiosItem.map((opt) => (
+              <option key={opt} value={opt}>
+                {labels[opt] ?? opt}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="grid content-start gap-1 text-xs font-medium text-slate-800">
+          Quantidade *
+          <input
+            type="number"
+            className={inputClass}
+            min={0.0001}
+            step={0.0001}
+            value={qtdRaw}
+            onChange={(e) => handleQtd(e.target.value)}
+          />
+        </label>
+
+        <label className="grid content-start gap-1 text-xs font-medium text-slate-800">
+          Valor unitário (R$)
+          <input
+            type="number"
+            className={inputClass}
+            min={0}
+            step={0.01}
+            value={unitRaw}
+            onChange={(e) => handleUnit(e.target.value)}
+            placeholder="Opcional"
+          />
+        </label>
+
+        <label className="grid content-start gap-1 text-xs font-medium text-slate-800 sm:col-span-2">
+          {custeio === "INVESTIMENTO"
+            ? "Valor Total do item (R$) — opcional"
+            : "Valor Mensal do item (R$) — opcional"}
+          <input
+            type="number"
+            className={inputClass}
+            min={0}
+            step={0.01}
+            value={totalRaw}
+            onChange={(e) => handleTotal(e.target.value)}
+            placeholder="Calculado automaticamente ou preencha"
+          />
+        </label>
+
+        <div className="flex items-end sm:col-span-2 lg:col-span-3">
+          <button type="button" className={botao} onClick={adicionar}>
+            + Adicionar item ao lote
+          </button>
+        </div>
+      </div>
+
+      <CaixaErro erro={erro} />
+
+      {itens.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
+              <tr>
+                <th className="px-2.5 py-2">Descrição</th>
+                <th className="px-2.5 py-2">Custeio</th>
+                <th className="px-2.5 py-2">Quantidade</th>
+                <th className="px-2.5 py-2">Valor Unitário</th>
+                <th className="px-2.5 py-2">Valor Mensal / Total</th>
+                <th className="px-2.5 py-2 text-right">Ação</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {itens.map((item) => (
+                <tr key={item.key} className="align-top">
+                  <td className="px-2.5 py-2 font-medium text-slate-900">{item.descricaoObjeto}</td>
+                  <td className="px-2.5 py-2">
+                    <CusteioBadge custeio={item.custeio} />
+                  </td>
+                  <td className="px-2.5 py-2 font-semibold text-slate-800">
+                    {formatQuantityBR(item.quantidade)}
+                  </td>
+                  <td className="px-2.5 py-2 text-slate-800">
+                    {item.valorUnitario !== null ? formatCurrencyBRL(item.valorUnitario) : "—"}
+                  </td>
+                  <td className="px-2.5 py-2 font-semibold text-slate-900">
+                    {item.valorContrato !== null ? (
+                      <div>
+                        <span>{formatCurrencyBRL(item.valorContrato)}</span>
+                        <span className="block text-[11px] font-normal text-slate-500">
+                          {item.custeio === "INVESTIMENTO" ? "Valor total" : "Mensal"}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="font-normal text-slate-500">A preencher</span>
+                    )}
+                  </td>
+                  <td className="px-2.5 py-2 text-right">
+                    <button
+                      type="button"
+                      onClick={() => onChange(itens.filter((i) => i.key !== item.key))}
+                      className="font-semibold text-red-700 hover:underline"
+                    >
+                      Remover
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ConstrutorLotes({
+  catalogo,
+  lotes,
+  onChange,
+}: {
+  catalogo: CatalogoContratacao;
+  lotes: LoteDraft[];
+  onChange: (next: LoteDraft[]) => void;
+}) {
+  function atualizarLote(key: string, patch: Partial<LoteDraft>) {
+    onChange(lotes.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  }
+
+  function adicionarLote() {
+    onChange([...lotes, criarLoteVazio(lotes.length + 1)]);
+  }
+
+  function removerLote(key: string) {
+    if (lotes.length <= 1) return;
+    onChange(lotes.filter((l) => l.key !== key));
+  }
+
+  return (
+    <div className="space-y-4">
+      {lotes.map((lote, idx) => (
+        <div
+          key={lote.key}
+          className="space-y-3 rounded-xl border border-violet-200 bg-white p-3.5 sm:p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+            <div className="flex items-center gap-2">
+              <PorLoteBadge compacto />
+              <span className="text-sm font-semibold text-slate-900">
+                {lote.codigo || `Lote ${idx + 1}`}
+              </span>
+            </div>
+            {lotes.length > 1 && (
+              <button
+                type="button"
+                onClick={() => removerLote(lote.key)}
+                className="text-xs font-semibold text-red-700 hover:underline"
+              >
+                Remover lote
+              </button>
+            )}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid content-start gap-1 text-sm font-medium text-slate-800">
+              Código do lote *
+              <input
+                type="text"
+                className={inputClass}
+                value={lote.codigo}
+                onChange={(e) => atualizarLote(lote.key, { codigo: e.target.value })}
+                placeholder="Ex.: Lote 1"
+                maxLength={120}
+                required
+              />
+            </label>
+            <label className="grid content-start gap-1 text-sm font-medium text-slate-800">
+              Descrição / Regional (opcional)
+              <input
+                type="text"
+                className={inputClass}
+                value={lote.descricao}
+                onChange={(e) => atualizarLote(lote.key, { descricao: e.target.value })}
+                placeholder="Ex.: Regional São Luís"
+                maxLength={1500}
+              />
+            </label>
+          </div>
+
+          <SeletorUnidadesLote
+            catalogo={catalogo}
+            unidades={lote.unidades}
+            onChange={(unidades) => atualizarLote(lote.key, { unidades })}
+          />
+
+          <EditorItensLote
+            itens={lote.itens}
+            onChange={(itens) => atualizarLote(lote.key, { itens })}
+          />
+        </div>
+      ))}
+
+      <div>
+        <button type="button" className={botaoSecundario} onClick={adicionarLote}>
+          + Adicionar Lote
+        </button>
+      </div>
+    </div>
   );
 }

@@ -1,14 +1,17 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
+import { normalizeSearchPT } from "@/components/cadastro-unidades/types";
 import { formatCurrencyBRL } from "@/lib/format";
-import { tiposOrdem } from "@/lib/contratos/domain";
+import { tiposOrdem, type ModoAlocacao } from "@/lib/contratos/domain";
 import type { DetalheProcesso } from "@/lib/contratos/consultas";
 import {
   botao,
   botaoSecundario,
   CaixaErro,
   Campo,
+  ConstrutorLotes,
+  criarLoteVazio,
   criarSelecaoVazia,
   CusteioBadge,
   dataLocal,
@@ -21,6 +24,7 @@ import {
   IdentificacaoInstrumento,
   inputClass,
   instrumento,
+  ModoAlocacaoToggle,
   OUTRO_KEY,
   parseOptionalMoney,
   parseQuantity,
@@ -29,11 +33,16 @@ import {
   SEDE_EMSERH_KEY,
   SedeEmserhBadge,
   SeletorItemUnidade,
+  SeletorUnidadesLote,
+  serializarLotesPayload,
   toIsoDateString,
   toNumberOrNull,
+  validarLotesDraft,
   validarSelecaoItem,
   type CatalogoContratacao,
   type ItemSelecaoState,
+  type LoteDraft,
+  type LoteUnidadeDraft,
 } from "./FormFields";
 
 type CommonProps = { endpoint: string; salvar: () => void; cancelar: () => void };
@@ -533,7 +542,14 @@ export function FormAssinatura({
   cancelar,
   itens,
   objetoPadrao,
-}: CommonProps & { itens: ItemAssinavel[]; objetoPadrao?: string }) {
+  catalogo,
+}: CommonProps & {
+  itens: ItemAssinavel[];
+  objetoPadrao?: string;
+  catalogo?: CatalogoContratacao;
+}) {
+  const [modoAlocacao, setModoAlocacao] = useState<ModoAlocacao>("POR_UNIDADE");
+  const [lotes, setLotes] = useState<LoteDraft[]>(() => [criarLoteVazio(1)]);
   const [selecionados, selecionar] = useState<string[]>(() => itens.map((i) => i.id));
   const [custos, setCustos] = useState<Record<string, CustoAssinaturaState>>(() => {
     const initial: Record<string, CustoAssinaturaState> = {};
@@ -602,10 +618,21 @@ export function FormAssinatura({
       cancelar={cancelar}
       label="Registrar contrato assinado"
       montar={(form) => {
+        if (modoAlocacao === "POR_LOTE") {
+          const erroLotes = validarLotesDraft(lotes);
+          if (erroLotes) throw new Error(erroLotes);
+          return {
+            acao: "assinar",
+            ...instrumento(form),
+            modoAlocacao: "POR_LOTE",
+            lotes: serializarLotesPayload(lotes),
+          };
+        }
         if (!selecionados.length) throw new Error("Selecione os itens abrangidos pelo contrato.");
         return {
           acao: "assinar",
           ...instrumento(form),
+          modoAlocacao: "POR_UNIDADE",
           coberturas: itens
             .filter((item) => selecionados.includes(item.id))
             .map((item) => {
@@ -641,6 +668,17 @@ export function FormAssinatura({
         incluirValorGlobal={true}
       />
 
+      <ModoAlocacaoToggle value={modoAlocacao} onChange={setModoAlocacao} />
+
+      {modoAlocacao === "POR_LOTE" ? (
+        catalogo ? (
+          <ConstrutorLotes catalogo={catalogo} lotes={lotes} onChange={setLotes} />
+        ) : (
+          <p role="status" className="text-sm text-slate-600">
+            Carregando unidades e itens do PDT…
+          </p>
+        )
+      ) : (
       <div className="grid gap-2">
         <p className="text-sm font-semibold text-slate-900">Itens disponíveis para contratação</p>
         {itens.map((item) => {
@@ -728,6 +766,7 @@ export function FormAssinatura({
           );
         })}
       </div>
+      )}
     </FormAcao>
   );
 }
@@ -738,19 +777,116 @@ export function FormOrdem({
   cancelar,
   contrato,
 }: CommonProps & { contrato: Contrato }) {
-  const disponiveis = contrato.coberturas.filter((cob) => cob.saldoContratual > 0);
-  const [marcados, setMarcados] = useState<string[]>(() => disponiveis.map((c) => c.id));
+  const isPorLote = contrato.modoAlocacao === "POR_LOTE";
+  const lotesComSaldo = useMemo(
+    () => contrato.lotes.filter((l) => l.coberturas.some((c) => c.saldoContratual > 0)),
+    [contrato.lotes],
+  );
+  const [loteId, setLoteId] = useState<string>(() => {
+    if (!isPorLote) return "";
+    return lotesComSaldo[0]?.id ?? contrato.lotes[0]?.id ?? "";
+  });
+  const loteAtual = useMemo(
+    () => (isPorLote ? contrato.lotes.find((l) => l.id === loteId) ?? null : null),
+    [isPorLote, contrato.lotes, loteId],
+  );
+
+  const [buscaUnidadeDestino, setBuscaUnidadeDestino] = useState("");
+  const [loteUnidadeId, setLoteUnidadeId] = useState("");
+  const [justificativaTetoPdt, setJustificativaTetoPdt] = useState("");
+
+  const disponiveis = useMemo(() => {
+    if (isPorLote) {
+      return loteAtual ? loteAtual.coberturas.filter((cob) => cob.saldoContratual > 0) : [];
+    }
+    return contrato.coberturas.filter((cob) => cob.saldoContratual > 0);
+  }, [isPorLote, loteAtual, contrato.coberturas]);
+
+  const [marcados, setMarcados] = useState<string[]>(() =>
+    isPorLote
+      ? (loteAtual ? loteAtual.coberturas.filter((c) => c.saldoContratual > 0).map((c) => c.id) : [])
+      : contrato.coberturas.filter((c) => c.saldoContratual > 0).map((c) => c.id),
+  );
   const [quantidades, setQuantidades] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
-    for (const cob of disponiveis) {
-      initial[cob.id] = String(cob.saldoContratual);
+    const base = isPorLote
+      ? (loteAtual ? loteAtual.coberturas.filter((c) => c.saldoContratual > 0) : [])
+      : contrato.coberturas.filter((c) => c.saldoContratual > 0);
+    for (const cob of base) {
+      initial[cob.id] = isPorLote ? "" : String(cob.saldoContratual);
     }
     return initial;
   });
 
+  function handleTrocarLote(nextLoteId: string) {
+    setLoteId(nextLoteId);
+    setLoteUnidadeId("");
+    setBuscaUnidadeDestino("");
+    setJustificativaTetoPdt("");
+    const nextLote = contrato.lotes.find((l) => l.id === nextLoteId);
+    const nextDisp = nextLote ? nextLote.coberturas.filter((c) => c.saldoContratual > 0) : [];
+    setMarcados(nextDisp.map((c) => c.id));
+    const nextQtds: Record<string, string> = {};
+    for (const cob of nextDisp) {
+      nextQtds[cob.id] = "";
+    }
+    setQuantidades(nextQtds);
+  }
+
   function toggleItem(id: string) {
     setMarcados((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   }
+
+  const unidadesFiltradasLote = useMemo(() => {
+    if (!loteAtual) return [];
+    const q = normalizeSearchPT(buscaUnidadeDestino);
+    if (!q) return loteAtual.unidades;
+    return loteAtual.unidades.filter((u) =>
+      normalizeSearchPT([u.unidadeNome, u.descricaoObjeto].filter(Boolean).join(" ")).includes(q),
+    );
+  }, [loteAtual, buscaUnidadeDestino]);
+
+  const unidadeDestinoAtual = useMemo(
+    () => (loteAtual ? loteAtual.unidades.find((u) => u.id === loteUnidadeId) ?? null : null),
+    [loteAtual, loteUnidadeId],
+  );
+
+  const analiseTeto = useMemo(() => {
+    if (!isPorLote || !unidadeDestinoAtual) return null;
+    let ordemRegular = 0;
+    let ordemInvest = 0;
+    for (const cob of disponiveis) {
+      if (!marcados.includes(cob.id)) continue;
+      const qNum = Number((quantidades[cob.id] ?? "").trim().replace(",", "."));
+      const uVal = toNumberOrNull(cob.valorUnitario);
+      if (!Number.isFinite(qNum) || qNum <= 0 || uVal === null) continue;
+      const parcela = round2(qNum * uVal);
+      if (cob.custeio === "INVESTIMENTO") {
+        ordemInvest = round2(ordemInvest + parcela);
+      } else {
+        ordemRegular = round2(ordemRegular + parcela);
+      }
+    }
+    const comprometidoMensal = round2(unidadeDestinoAtual.valorComprometidoMensal + ordemRegular);
+    const comprometidoPontual = round2(unidadeDestinoAtual.valorComprometidoPontual + ordemInvest);
+    const valorPdt = unidadeDestinoAtual.valorPdt;
+    const totalReferencia =
+      ordemInvest > 0 && ordemRegular === 0 && unidadeDestinoAtual.valorComprometidoMensal === 0
+        ? comprometidoPontual
+        : comprometidoMensal;
+    const excedente =
+      valorPdt !== null ? round2(totalReferencia - valorPdt) : null;
+    return {
+      ordemRegular,
+      ordemInvest,
+      comprometidoMensal,
+      comprometidoPontual,
+      totalReferencia,
+      valorPdt,
+      excedente,
+      ultrapassou: excedente !== null && excedente > 0,
+    };
+  }, [isPorLote, unidadeDestinoAtual, disponiveis, marcados, quantidades]);
 
   return (
     <FormAcao
@@ -759,6 +895,10 @@ export function FormOrdem({
       cancelar={cancelar}
       label="Cadastrar ordem"
       montar={(form) => {
+        if (isPorLote) {
+          if (!loteId) throw new Error("Selecione o lote da ordem.");
+          if (!loteUnidadeId) throw new Error("Selecione a unidade destinatária da ordem.");
+        }
         if (!marcados.length) throw new Error("Selecione ao menos um item abrangido pela ordem.");
         const itensPayload = disponiveis
           .filter((cob) => marcados.includes(cob.id))
@@ -776,6 +916,15 @@ export function FormOrdem({
         return {
           acao: "ordinacao",
           contratoId: contrato.id,
+          ...(isPorLote
+            ? {
+                loteId,
+                loteUnidadeId,
+                ...(justificativaTetoPdt.trim()
+                  ? { justificativaTetoPdt: justificativaTetoPdt.trim() }
+                  : {}),
+              }
+            : {}),
           tipo: getString(form, "tipo"),
           numero: getString(form, "numero"),
           inicio: getString(form, "inicio"),
@@ -789,9 +938,73 @@ export function FormOrdem({
         <DateField name="inicio" label="Data de início" prefill />
       </div>
 
+      {isPorLote && (
+        <div className="space-y-3 rounded-lg border border-violet-200 bg-white p-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
+              Lote *
+              <select
+                className={inputClass}
+                value={loteId}
+                onChange={(e) => handleTrocarLote(e.target.value)}
+                required
+              >
+                {contrato.lotes.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.codigo}
+                    {l.descricao ? ` · ${l.descricao}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
+              Buscar unidade destinatária
+              <input
+                type="search"
+                className={inputClass}
+                value={buscaUnidadeDestino}
+                onChange={(e) => setBuscaUnidadeDestino(e.target.value)}
+                placeholder="Filtrar unidades vinculadas ao lote…"
+              />
+            </label>
+          </div>
+
+          <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
+            Unidade destinatária *
+            <select
+              className={inputClass}
+              value={loteUnidadeId}
+              onChange={(e) => setLoteUnidadeId(e.target.value)}
+              required
+            >
+              <option value="">Selecione a unidade que receberá esta ordem…</option>
+              {unidadesFiltradasLote.map((u) => {
+                const tetoText =
+                  u.valorPdt !== null ? `Teto PDT: ${formatCurrencyBRL(u.valorPdt)}` : "Sem teto PDT";
+                const compText =
+                  u.valorComprometidoMensal > 0
+                    ? ` · Já em ordens: ${formatCurrencyBRL(u.valorComprometidoMensal)}/mês`
+                    : u.valorComprometidoPontual > 0
+                      ? ` · Já em ordens: ${formatCurrencyBRL(u.valorComprometidoPontual)}`
+                      : "";
+                return (
+                  <option key={u.id} value={u.id}>
+                    {u.unidadeNome ?? "Unidade"} — {tetoText}
+                    {compText}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+        </div>
+      )}
+
       <div className="grid gap-2">
         <p className="text-sm font-semibold text-slate-900">
-          Itens com saldo contratual disponível (ordens parciais permitidas)
+          {isPorLote
+            ? `Itens do ${loteAtual?.codigo ?? "Lote"} com saldo disponível`
+            : "Itens com saldo contratual disponível (ordens parciais permitidas)"}
         </p>
         {disponiveis.map((cob) => {
           const checked = marcados.includes(cob.id);
@@ -819,11 +1032,12 @@ export function FormOrdem({
                 />
                 <span className="space-y-1">
                   <span className="flex flex-wrap items-center gap-1.5">
-                    {cob.sedeEmserh ? (
-                      <SedeEmserhBadge />
-                    ) : (
-                      unidadeNome && <strong className="text-slate-900">{unidadeNome}</strong>
-                    )}
+                    {!isPorLote &&
+                      (cob.sedeEmserh ? (
+                        <SedeEmserhBadge />
+                      ) : (
+                        unidadeNome && <strong className="text-slate-900">{unidadeNome}</strong>
+                      ))}
                     {cob.foraDoPlano && <ForaDoPlanoBadge />}
                     <CusteioBadge custeio={cob.custeio} />
                   </span>
@@ -833,7 +1047,8 @@ export function FormOrdem({
                   </span>
                   <span className="block text-xs text-slate-600">
                     Contratado: <strong>{formatQuantityBR(qtdContratada)}</strong> · Já solicitado:{" "}
-                    <strong>{formatQuantityBR(cob.quantidadeOrdenada)}</strong> · Saldo disponível:{" "}
+                    <strong>{formatQuantityBR(cob.quantidadeOrdenada)}</strong> ·{" "}
+                    {isPorLote ? "Saldo do Lote: " : "Saldo disponível: "}
                     <strong className="text-emerald-800">{formatQuantityBR(cob.saldoContratual)}</strong>
                   </span>
                 </span>
@@ -851,6 +1066,7 @@ export function FormOrdem({
                       step={0.0001}
                       required
                       value={qtdRaw}
+                      placeholder={`Máx. ${formatQuantityBR(cob.saldoContratual)}`}
                       onChange={(e) =>
                         setQuantidades((prev) => ({ ...prev, [cob.id]: e.target.value }))
                       }
@@ -883,6 +1099,110 @@ export function FormOrdem({
           );
         })}
       </div>
+
+      {/* Live Validação do Teto PDT da Unidade (POR_LOTE — alerta visual sem bloqueio) */}
+      {isPorLote && analiseTeto && analiseTeto.valorPdt !== null && (
+        <div
+          role={analiseTeto.ultrapassou ? "alert" : "status"}
+          className={
+            "space-y-2.5 rounded-lg border p-3 text-xs " +
+            (analiseTeto.ultrapassou
+              ? "border-amber-300 bg-amber-50 text-amber-950"
+              : "border-emerald-200 bg-emerald-50 text-emerald-950")
+          }
+        >
+          {analiseTeto.ultrapassou ? (
+            <>
+              <p className="font-semibold text-rose-900">
+                Atenção: o valor total ({formatCurrencyBRL(analiseTeto.totalReferencia)}) ultrapassa o teto
+                do PDT desta unidade ({formatCurrencyBRL(analiseTeto.valorPdt)}) em{" "}
+                <strong>{formatCurrencyBRL(analiseTeto.excedente ?? 0)}</strong>.
+              </p>
+              <p className="text-amber-900">
+                O salvamento continua permitido. Caso deseje, registre uma justificativa abaixo para
+                acompanhamento gerencial.
+              </p>
+              <label className="grid gap-1 text-xs font-medium text-slate-900">
+                Justificativa (ex.: revisão de PDT em andamento)
+                <textarea
+                  className={inputClass}
+                  rows={2}
+                  value={justificativaTetoPdt}
+                  onChange={(e) => setJustificativaTetoPdt(e.target.value)}
+                  placeholder="Informe o motivo ou número do processo de revisão do PDT (opcional)"
+                  maxLength={1500}
+                />
+              </label>
+            </>
+          ) : (
+            <p className="font-semibold text-emerald-900">
+              Dentro do teto do PDT: {formatCurrencyBRL(analiseTeto.totalReferencia)} /{" "}
+              {formatCurrencyBRL(analiseTeto.valorPdt)} — restante{" "}
+              <strong>{formatCurrencyBRL(Math.max(0, round2(analiseTeto.valorPdt - analiseTeto.totalReferencia)))}</strong>
+            </p>
+          )}
+        </div>
+      )}
+    </FormAcao>
+  );
+}
+
+export function FormUnidadesLote({
+  endpoint,
+  salvar,
+  cancelar,
+  contratoId,
+  lote,
+  catalogo,
+}: CommonProps & {
+  contratoId: string;
+  lote: Contrato["lotes"][number];
+  catalogo: CatalogoContratacao;
+}) {
+  const [unidades, setUnidades] = useState<LoteUnidadeDraft[]>(() =>
+    lote.unidades.map((u) => ({
+      key: u.id,
+      sedeEmserh: u.sedeEmserh,
+      unidadeId: u.unidadeId,
+      unidadeNome: u.unidadeNome ?? (u.sedeEmserh ? "Sede EMSERH" : "Unidade"),
+      linhaId: u.linhaId,
+      codigoLinha: null,
+      foraDoPlano: u.foraDoPlano,
+      descricaoObjeto: u.descricaoObjeto ?? "",
+      valorPdt: u.valorPdt,
+      locked: u.ordensCount > 0,
+    })),
+  );
+
+  return (
+    <FormAcao
+      endpoint={endpoint}
+      onSaved={salvar}
+      cancelar={cancelar}
+      label="Salvar unidades do lote"
+      montar={() => {
+        if (!unidades.length) {
+          throw new Error("Mantenha ao menos uma unidade vinculada ao lote.");
+        }
+        return {
+          acao: "atualizarUnidadesLote",
+          contratoId,
+          loteId: lote.id,
+          unidades: unidades.map((u) => ({
+            sedeEmserh: u.sedeEmserh,
+            unidadeId: u.unidadeId,
+            linhaId: u.linhaId,
+            foraDoPlano: u.foraDoPlano,
+            descricaoObjeto: u.descricaoObjeto || undefined,
+          })),
+        };
+      }}
+    >
+      <p className="text-xs font-semibold text-slate-700">
+        Gerenciar unidades vinculadas ao <strong>{lote.codigo}</strong>
+        {lote.descricao ? ` (${lote.descricao})` : ""}
+      </p>
+      <SeletorUnidadesLote catalogo={catalogo} unidades={unidades} onChange={setUnidades} />
     </FormAcao>
   );
 }

@@ -386,9 +386,121 @@ async function conferirContratoPendente(db: DbContrato, ids: string[], hoje: str
 
 type ContratoInput = Pick<
   Extract<ContractAction, { acao: "assinar" }>,
-  "numero" | "numeroAditivo" | "objeto" | "seiKitContrato" | "fornecedor" | "cnpj" | "assinatura" | "inicioVigencia" | "fimVigencia" | "valorGlobal"
+  "numero" | "numeroAditivo" | "objeto" | "seiKitContrato" | "modoAlocacao" | "fornecedor" | "cnpj" | "assinatura" | "inicioVigencia" | "fimVigencia" | "valorGlobal"
 >;
 type CoberturaInput = Prisma.CoberturaInstrumentoUncheckedCreateWithoutContratoInput;
+type LoteInput = NonNullable<Extract<ContractAction, { acao: "assinar" }>["lotes"]>[number];
+type LoteUnidadeInput = LoteInput["unidades"][number];
+
+async function resolverUnidadesLote(db: DbContrato, rawUnidades: LoteUnidadeInput[]) {
+  const linhaIds: string[] = [];
+  const unidadeIds: string[] = [];
+
+  for (const u of rawUnidades) {
+    if (u.sedeEmserh) {
+      exigir(!u.unidadeId && !u.linhaId, "Sede EMSERH não deve ser vinculada a unidade nem linha do PDT.");
+    } else if (u.foraDoPlano || !u.linhaId) {
+      exigir(u.unidadeId, "Selecione a unidade ou linha do PDT para o lote.");
+      exigir(!u.linhaId, "Item fora do PDT (OUTRO) não deve ter linha do PDT vinculada.");
+      unidadeIds.push(u.unidadeId);
+    } else {
+      linhaIds.push(u.linhaId);
+    }
+  }
+
+  exigir(
+    new Set(linhaIds).size === linhaIds.length,
+    "Uma mesma linha do PDT foi repetida no mesmo lote.",
+  );
+
+  const [linhasMap, unidadesMap] = await Promise.all([
+    linhasAtivas(db, linhaIds),
+    unidadesAtivas(db, unidadeIds),
+  ]);
+
+  return rawUnidades.map((u) => {
+    if (u.sedeEmserh) {
+      return {
+        sedeEmserh: true,
+        unidadeId: null as string | null,
+        linhaId: null as string | null,
+        foraDoPlano: false,
+        descricaoObjeto: u.descricaoObjeto?.trim() || "Sede EMSERH",
+        valorPdt: null as number | null,
+      };
+    }
+    if (u.foraDoPlano || !u.linhaId) {
+      exigir(unidadesMap.has(u.unidadeId!), "Unidade não encontrada.");
+      return {
+        sedeEmserh: false,
+        unidadeId: u.unidadeId!,
+        linhaId: null as string | null,
+        foraDoPlano: true,
+        descricaoObjeto: u.descricaoObjeto?.trim() || null,
+        valorPdt: null as number | null,
+      };
+    }
+    const linha = linhasMap.get(u.linhaId)!;
+    if (u.unidadeId) {
+      exigir(linha.unidadeId === u.unidadeId, "A linha do PDT selecionada não pertence à unidade informada.");
+    }
+    return {
+      sedeEmserh: false,
+      unidadeId: linha.unidadeId,
+      linhaId: linha.id,
+      foraDoPlano: false,
+      descricaoObjeto: u.descricaoObjeto?.trim() || linha.descricao,
+      valorPdt: linha.valorAtual,
+    };
+  });
+}
+
+async function criarLotesContrato(db: DbContrato, contratoId: string, rawLotes: LoteInput[]) {
+  exigir(rawLotes.length > 0, "Informe ao menos um lote para o contrato.");
+  const codigos = new Set<string>();
+  for (const lote of rawLotes) {
+    const key = lote.codigo.trim().toLowerCase();
+    exigir(!codigos.has(key), `O código de lote "${lote.codigo}" está repetido neste contrato.`);
+    codigos.add(key);
+    exigir(lote.unidades.length > 0, `O lote "${lote.codigo}" precisa de ao menos uma unidade elegível.`);
+    exigir(lote.itens.length > 0, `O lote "${lote.codigo}" precisa de ao menos um item de saldo.`);
+  }
+
+  for (const lote of rawLotes) {
+    const unidadesResolvidas = await resolverUnidadesLote(db, lote.unidades);
+    const loteCriado = await db.loteInstrumento.create({
+      data: {
+        contratoId,
+        codigo: lote.codigo.trim(),
+        descricao: lote.descricao?.trim() || null,
+        unidades: { create: unidadesResolvidas },
+      },
+      select: { id: true },
+    });
+
+    const coberturasLote: Prisma.CoberturaInstrumentoCreateManyInput[] = lote.itens.map((item) => {
+      const valores = resolverValoresCobertura(item.quantidade, item.valorContrato, item.valorUnitario);
+      const base = item.base ?? (item.custeio === "INVESTIMENTO" ? "PONTUAL" : "MENSAL");
+      return {
+        contratoId,
+        loteId: loteCriado.id,
+        linhaId: null,
+        unidadeId: null,
+        sedeEmserh: false,
+        foraDoPlano: false,
+        descricaoObjeto: item.descricaoObjeto.trim(),
+        custeio: item.custeio,
+        valorPdt: null,
+        base,
+        quantidade: item.quantidade,
+        valorUnitario: valores.valorUnitario,
+        valorContrato: valores.valorContrato,
+      };
+    });
+
+    await db.coberturaInstrumento.createMany({ data: coberturasLote });
+  }
+}
 
 function resolverValoresCobertura(
   quantidade: number,
@@ -451,6 +563,7 @@ async function criarInstrumento(
     numeroAditivo,
     objeto,
     seiKitContrato,
+    modoAlocacao,
     fornecedor,
     cnpj,
     assinatura,
@@ -466,13 +579,14 @@ async function criarInstrumento(
       numeroAditivo: numeroAditivo ?? null,
       objeto: objeto ?? null,
       seiKitContrato: seiKitContrato ?? null,
+      modoAlocacao: modoAlocacao ?? "POR_UNIDADE",
       fornecedor,
       cnpj,
       valorGlobal,
       assinatura: assinatura ? diaBanco(assinatura) : null,
       inicioVigencia: diaBanco(inicioVigencia),
       fimVigencia: diaBanco(fimVigencia),
-      coberturas: { create: coberturas },
+      ...(coberturas.length > 0 ? { coberturas: { create: coberturas } } : {}),
     },
     include: { coberturas: true },
   });
@@ -484,6 +598,12 @@ async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) 
   const contrato = await db.instrumentoFornecedor.findFirst({
     where: { id: data.contratoId, processoId, archivedAt: null },
     include: {
+      lotes: {
+        select: {
+          id: true,
+          unidades: { select: { id: true } },
+        },
+      },
       coberturas: {
         include: {
           itensOrdem: { select: { quantidade: true } },
@@ -496,6 +616,21 @@ async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) 
     data.inicio >= diaISO(contrato.inicioVigencia) && data.inicio <= diaISO(contrato.fimVigencia),
     "O início da ordem precisa estar dentro da vigência do contrato.",
   );
+
+  const isPorLote = contrato.modoAlocacao === "POR_LOTE";
+  let loteId: string | null = null;
+  let loteUnidadeId: string | null = null;
+
+  if (isPorLote) {
+    exigir(data.loteId, "Selecione o lote para emitir a ordem.");
+    const lote = contrato.lotes.find((l) => l.id === data.loteId);
+    exigir(lote, "Lote não encontrado neste contrato.", 404);
+    exigir(data.loteUnidadeId, "Selecione a unidade de destino do lote para emitir a ordem.");
+    const unidadeDestino = lote.unidades.find((u) => u.id === data.loteUnidadeId);
+    exigir(unidadeDestino, "Unidade de destino não pertence a este lote.", 400);
+    loteId = lote.id;
+    loteUnidadeId = unidadeDestino.id;
+  }
 
   const coberturasMap = new Map(contrato.coberturas.map((row) => [row.id, row]));
 
@@ -535,6 +670,9 @@ async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) 
   for (const { coberturaId, quantidade } of itensSolicitados) {
     const cob = coberturasMap.get(coberturaId);
     exigir(cob, "Confira os itens selecionados para a ordem.");
+    if (isPorLote) {
+      exigir(cob.loteId === loteId, `O item "${cob.descricaoObjeto ?? cob.id}" não pertence ao lote selecionado.`);
+    }
     const ordenada = cob.itensOrdem.reduce(
       (acc, row) => acc.add(row.quantidade),
       new Prisma.Decimal(0),
@@ -569,6 +707,9 @@ async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) 
   return db.ordemInstrumento.create({
     data: {
       contratoId: contrato.id,
+      loteId,
+      loteUnidadeId,
+      justificativaTetoPdt: data.justificativaTetoPdt?.trim() || null,
       tipo: data.tipo,
       numero: data.numero,
       inicio: diaBanco(data.inicio),
@@ -576,6 +717,71 @@ async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) 
     },
     include: { itens: true },
   });
+}
+
+type AtualizarUnidadesLoteInput = Omit<Extract<ContractAction, { acao: "atualizarUnidadesLote" }>, "acao">;
+
+function chaveUnidadeLote(u: {
+  sedeEmserh: boolean;
+  unidadeId: string | null;
+  linhaId: string | null;
+  foraDoPlano: boolean;
+  descricaoObjeto: string | null;
+}): string {
+  if (u.linhaId) return `linha:${u.linhaId}`;
+  if (u.sedeEmserh) return `sede:${(u.descricaoObjeto ?? "").toLowerCase()}`;
+  return `outro:${u.unidadeId ?? ""}:${(u.descricaoObjeto ?? "").toLowerCase()}`;
+}
+
+async function atualizarUnidadesLote(
+  db: DbContrato,
+  processoId: string,
+  data: AtualizarUnidadesLoteInput,
+) {
+  const lote = await db.loteInstrumento.findFirst({
+    where: {
+      id: data.loteId,
+      contratoId: data.contratoId,
+      contrato: { processoId, archivedAt: null },
+    },
+    include: {
+      unidades: {
+        include: { _count: { select: { ordens: true } } },
+      },
+    },
+  });
+  exigir(lote, "Lote não encontrado neste contrato.", 404);
+
+  const novas = await resolverUnidadesLote(db, data.unidades);
+  const chavesNovas = new Set(novas.map(chaveUnidadeLote));
+  const chavesPreservadas = new Set<string>();
+  const removerIds: string[] = [];
+
+  for (const existente of lote.unidades) {
+    const chave = chaveUnidadeLote(existente);
+    if (existente._count.ordens > 0 || chavesNovas.has(chave)) {
+      chavesPreservadas.add(chave);
+    } else {
+      removerIds.push(existente.id);
+    }
+  }
+
+  if (removerIds.length > 0) {
+    await db.loteUnidadeInstrumento.deleteMany({ where: { id: { in: removerIds } } });
+  }
+
+  const paraCriar = novas.filter((u) => {
+    const chave = chaveUnidadeLote(u);
+    if (chavesPreservadas.has(chave)) return false;
+    chavesPreservadas.add(chave);
+    return true;
+  });
+
+  if (paraCriar.length > 0) {
+    await db.loteUnidadeInstrumento.createMany({
+      data: paraCriar.map((u) => ({ ...u, loteId: lote.id })),
+    });
+  }
 }
 
 type AditivoInput = Omit<Extract<ContractAction, { acao: "aditivo" }>, "acao">;
@@ -834,6 +1040,25 @@ async function cadastrarLegado(
     : await criarProcesso(db, data, hoje);
   exigir(processo, "Processo de cadastro direto não encontrado.", 404);
 
+  const objetoInstrumento = data.contrato.objeto?.trim() || data.objeto?.trim() || processo.objeto;
+  const seiKitContrato = data.contrato.seiKitContrato ?? data.sei ?? undefined;
+  const modoAlocacao = data.contrato.modoAlocacao ?? "POR_UNIDADE";
+
+  if (modoAlocacao === "POR_LOTE") {
+    const rawLotes = data.contrato.lotes ?? [];
+    exigir(rawLotes.length > 0, "Informe ao menos um lote com itens e unidades elegíveis.");
+    const contrato = await criarInstrumento(
+      db,
+      processo.id,
+      { ...data.contrato, objeto: objetoInstrumento, seiKitContrato, modoAlocacao: "POR_LOTE" },
+      [],
+      hoje,
+    );
+    await criarLotesContrato(db, contrato.id, rawLotes);
+    return { processo, contrato };
+  }
+
+  exigir(data.contrato.linhas.length > 0, "Adicione ao menos um item ao contrato.");
   const { coberturas, linhaIds } = await resolverItensLegado(db, data.contrato.linhas);
 
   if (linhaIds.length > 0 && data.contrato.inicioVigencia > hoje && data.contrato.fimVigencia >= hoje) {
@@ -841,13 +1066,10 @@ async function cadastrarLegado(
     await conferirContratoPendente(db, linhaIds, hoje);
   }
 
-  const objetoInstrumento = data.contrato.objeto?.trim() || data.objeto?.trim() || processo.objeto;
-  const seiKitContrato = data.contrato.seiKitContrato ?? data.sei ?? undefined;
-
   const contrato = await criarInstrumento(
     db,
     processo.id,
-    { ...data.contrato, objeto: objetoInstrumento, seiKitContrato },
+    { ...data.contrato, objeto: objetoInstrumento, seiKitContrato, modoAlocacao: "POR_UNIDADE" },
     coberturas,
     hoje,
   );
@@ -1054,6 +1276,26 @@ export async function executarAcao(
           );
         }
       }
+      if (action.modoAlocacao === "POR_LOTE") {
+        const rawLotes = action.lotes ?? [];
+        exigir(rawLotes.length > 0, "Informe ao menos um lote com itens e unidades elegíveis.");
+        const contrato = await criarInstrumento(
+          db,
+          id,
+          {
+            ...action,
+            modoAlocacao: "POR_LOTE",
+            objeto: action.objeto?.trim() || processo.objeto,
+            seiKitContrato: action.seiKitContrato,
+          },
+          [],
+          hoje,
+        );
+        await criarLotesContrato(db, contrato.id, rawLotes);
+        break;
+      }
+
+      exigir(action.coberturas.length > 0, "Selecione ao menos um item para compor o contrato.");
       const ids = action.coberturas.map((row) => row.itemId);
       exigir(new Set(ids).size === ids.length, "Um item foi repetido no instrumento.");
       const itens = await db.itemDisputa.findMany({
@@ -1127,6 +1369,9 @@ export async function executarAcao(
     }
     case "ordinacao":
       await criarOrdem(db, id, action);
+      break;
+    case "atualizarUnidadesLote":
+      await atualizarUnidadesLote(db, id, action);
       break;
     case "aditivo":
       await registrarAditivo(db, id, action);

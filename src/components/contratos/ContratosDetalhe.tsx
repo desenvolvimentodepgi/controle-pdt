@@ -21,6 +21,7 @@ import {
   FormDisputa,
   FormEditarContrato,
   FormOrdem,
+  FormUnidadesLote,
   FormValorCobertura,
   FormValoresItem,
 } from "./DetalheForms";
@@ -40,6 +41,7 @@ import {
   getString,
   jsonApi,
   Painel,
+  PorLoteBadge,
   round2,
   SedeEmserhBadge,
   Selo,
@@ -58,6 +60,7 @@ const eventos: Record<string, string> = {
   editarDisputa: "Item editado",
   atualizarValoresItem: "Valores do item atualizados",
   atualizarValorCobertura: "Valor contratual atualizado",
+  atualizarUnidadesLote: "Unidades do lote atualizadas",
   registrarResultado: "Resultado registrado",
   repetir: "Nova tentativa aberta",
   assinar: "Contrato assinado registrado",
@@ -548,7 +551,7 @@ export function ContratosDetalhe({
             gerenciar("legado", "Adicionar contrato existente", true)
           ) : (
             !!assinaveis.length && (
-              <button className={botao} onClick={() => abrir("assinar")}>
+              <button className={botao} onClick={() => abrir("assinar", true)}>
                 Registrar contrato assinado
               </button>
             )
@@ -556,7 +559,12 @@ export function ContratosDetalhe({
         }
       >
         {form === "assinar" && (
-          <FormAssinatura {...access} itens={assinaveis} objetoPadrao={dados.objeto} />
+          <FormAssinatura
+            {...access}
+            itens={assinaveis}
+            objetoPadrao={dados.objeto}
+            catalogo={catalogo}
+          />
         )}
         {form === "legado" &&
           (catalogo ? (
@@ -579,6 +587,7 @@ export function ContratosDetalhe({
         )}
 
         {dados.contratos.map((contrato) => {
+          const isPorLote = contrato.modoAlocacao === "POR_LOTE";
           const temSaldoParaOrdem = contrato.coberturas.some((c) => c.saldoContratual > 0);
           const objetoContrato = contrato.objeto?.trim() || dados.objeto;
 
@@ -602,6 +611,7 @@ export function ContratosDetalhe({
                       {contrato.fornecedor}
                     </h3>
                     <Selo value={contrato.etapa} />
+                    {isPorLote && <PorLoteBadge />}
                   </div>
                   <p className="text-sm text-slate-800">{objetoContrato}</p>
                   <p className="text-xs text-slate-700">
@@ -671,7 +681,268 @@ export function ContratosDetalhe({
                 </FormAcao>
               )}
 
-              {/* Itens contratados */}
+              {/* Itens contratados (POR_LOTE vs POR_UNIDADE) */}
+              {isPorLote ? (
+                <div className="space-y-4">
+                  {contrato.lotes.map((lote) => (
+                    <div
+                      key={lote.id}
+                      className="space-y-4 rounded-xl border border-violet-200 bg-violet-50/25 p-3 sm:p-4"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-violet-100 pb-2.5">
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <PorLoteBadge compacto />
+                            <h4 className="text-sm font-bold text-slate-950">{lote.codigo}</h4>
+                          </div>
+                          {lote.descricao && (
+                            <p className="text-xs text-slate-600">{lote.descricao}</p>
+                          )}
+                        </div>
+                        {editar && !contrato.archivedAt && (
+                          <button
+                            type="button"
+                            className={botaoSecundario}
+                            onClick={() => abrir("unidadesLote:" + lote.id, true)}
+                          >
+                            Gerenciar unidades do lote
+                          </button>
+                        )}
+                      </div>
+
+                      {form === "unidadesLote:" + lote.id &&
+                        (catalogo ? (
+                          <FormUnidadesLote
+                            {...access}
+                            contratoId={contrato.id}
+                            lote={lote}
+                            catalogo={catalogo}
+                          />
+                        ) : (
+                          !erroCatalogo && (
+                            <p role="status" className="text-sm text-slate-600">
+                              Carregando unidades e itens do PDT…
+                            </p>
+                          )
+                        ))}
+
+                      {/* Itens do Lote (Pool de Saldo Compartilhado) */}
+                      <div className="space-y-2">
+                        <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                          Itens do Lote — Saldo Compartilhado ({lote.coberturas.length})
+                        </h5>
+                        <ul className="divide-y divide-slate-200/70 rounded-lg border border-slate-200 bg-white">
+                          {lote.coberturas.map((cobertura) => {
+                            const descricao =
+                              cobertura.descricaoObjeto ||
+                              cobertura.linha?.descricao ||
+                              cobertura.item?.objeto ||
+                              "Item do lote";
+                            const qtd = toNumberOrNull(cobertura.quantidade);
+                            const valorUnit = toNumberOrNull(cobertura.valorUnitario);
+                            const valorContratoDireto = toNumberOrNull(cobertura.valorContrato);
+                            const valorContratoExibido =
+                              valorContratoDireto !== null
+                                ? valorContratoDireto
+                                : valorUnit !== null && qtd !== null
+                                  ? round2(qtd * valorUnit)
+                                  : null;
+                            const isInvest = cobertura.custeio === "INVESTIMENTO";
+
+                            return (
+                              <li key={cobertura.id} className="space-y-2 p-3">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-sm font-semibold text-slate-900">{descricao}</p>
+                                    <CusteioBadge custeio={cobertura.custeio} />
+                                  </div>
+                                  {editar && !contrato.archivedAt && (
+                                    <button
+                                      type="button"
+                                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-500 hover:bg-slate-50"
+                                      onClick={() => abrir("valorCob:" + cobertura.id)}
+                                    >
+                                      Informar / Editar valor
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="grid gap-2 text-xs text-slate-700 sm:grid-cols-3 lg:grid-cols-5">
+                                  <div className="rounded-md border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5">
+                                    <span className="block text-[11px] text-slate-500">Contratado</span>
+                                    <strong className="text-slate-900">
+                                      {formatQuantityBR(cobertura.quantidade)}
+                                    </strong>
+                                  </div>
+                                  <div className="rounded-md border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5">
+                                    <span className="block text-[11px] text-slate-500">
+                                      Solicitado em ordens
+                                    </span>
+                                    <strong className="text-slate-900">
+                                      {formatQuantityBR(cobertura.quantidadeOrdenada)}
+                                    </strong>
+                                  </div>
+                                  <div className="rounded-md border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5">
+                                    <span className="block text-[11px] text-slate-500">Saldo do Lote</span>
+                                    <strong
+                                      className={
+                                        cobertura.saldoContratual > 0
+                                          ? "text-emerald-800"
+                                          : "text-slate-600"
+                                      }
+                                    >
+                                      {formatQuantityBR(cobertura.saldoContratual)}
+                                    </strong>
+                                  </div>
+                                  <div className="rounded-md border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5">
+                                    <span className="block text-[11px] text-slate-500">
+                                      Valor unitário
+                                    </span>
+                                    <strong
+                                      className={
+                                        valorUnit !== null
+                                          ? "text-slate-900"
+                                          : "font-normal text-slate-500"
+                                      }
+                                    >
+                                      {valorUnit !== null ? formatCurrencyBRL(valorUnit) : "A preencher"}
+                                    </strong>
+                                  </div>
+                                  <div className="rounded-md border border-slate-200/80 bg-slate-50/70 px-2.5 py-1.5">
+                                    <span className="block text-[11px] text-slate-500">
+                                      {isInvest ? "Valor Total" : "Valor Mensal"}
+                                    </span>
+                                    <strong
+                                      className={
+                                        valorContratoExibido !== null
+                                          ? "text-slate-900"
+                                          : "font-normal text-slate-500"
+                                      }
+                                    >
+                                      {valorContratoExibido !== null
+                                        ? formatCurrencyBRL(valorContratoExibido)
+                                        : "A preencher"}
+                                    </strong>
+                                  </div>
+                                </div>
+
+                                {form === "valorCob:" + cobertura.id && (
+                                  <FormValorCobertura
+                                    {...access}
+                                    contratoId={contrato.id}
+                                    cobertura={cobertura}
+                                  />
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+
+                      {/* Unidades vinculadas ao Lote */}
+                      <div className="space-y-2">
+                        <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                          Unidades vinculadas ao {lote.codigo} ({lote.unidades.length})
+                        </h5>
+                        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                          <table className="w-full text-left text-xs">
+                            <thead className="border-b border-slate-200 bg-slate-50 text-slate-700">
+                              <tr>
+                                <th className="px-3 py-2">Unidade / Origem</th>
+                                <th className="px-3 py-2">Serviço</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Teto PDT</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Alocado em ordens</th>
+                                <th className="px-3 py-2 whitespace-nowrap">Saldo PDT</th>
+                                <th className="px-3 py-2">Status</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {lote.unidades.map((u) => {
+                                const alocado =
+                                  u.valorComprometidoMensal > 0
+                                    ? u.valorComprometidoMensal
+                                    : u.valorComprometidoPontual;
+                                const saldoPdt =
+                                  u.valorPdt !== null ? round2(u.valorPdt - alocado) : null;
+                                const acimaTeto = saldoPdt !== null && saldoPdt < 0;
+
+                                return (
+                                  <tr key={u.id} className="align-top">
+                                    <td className="px-3 py-2">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        {u.sedeEmserh ? (
+                                          <SedeEmserhBadge />
+                                        ) : u.unidadeId && u.unidadeNome ? (
+                                          <Link
+                                            href={"/unidades/" + u.unidadeId}
+                                            className="font-semibold text-blue-800 hover:underline"
+                                          >
+                                            {u.unidadeNome}
+                                          </Link>
+                                        ) : (
+                                          <span className="font-semibold text-slate-800">
+                                            {u.unidadeNome ?? "Unidade"}
+                                          </span>
+                                        )}
+                                        {u.foraDoPlano && <ForaDoPlanoBadge />}
+                                      </div>
+                                    </td>
+                                    <td className="px-3 py-2 text-slate-700">
+                                      {u.descricaoObjeto || "—"}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap font-semibold text-slate-800">
+                                      {u.valorPdt !== null ? formatCurrencyBRL(u.valorPdt) : "Não aplicável"}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap text-slate-800">
+                                      {u.valorComprometidoMensal > 0 && (
+                                        <div>
+                                          <strong>{formatCurrencyBRL(u.valorComprometidoMensal)}</strong>
+                                          <span className="ml-1 text-[11px] text-slate-500">mensal</span>
+                                        </div>
+                                      )}
+                                      {u.valorComprometidoPontual > 0 && (
+                                        <div>
+                                          <strong>{formatCurrencyBRL(u.valorComprometidoPontual)}</strong>
+                                          <span className="ml-1 text-[11px] text-slate-500">total</span>
+                                        </div>
+                                      )}
+                                      {u.valorComprometidoMensal === 0 &&
+                                        u.valorComprometidoPontual === 0 && (
+                                          <span className="text-slate-500">Sem ordens</span>
+                                        )}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      {saldoPdt === null ? (
+                                        <span className="text-slate-500">—</span>
+                                      ) : acimaTeto ? (
+                                        <span className="inline-flex rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 font-semibold text-rose-800">
+                                          Acima do teto PDT ({formatCurrencyBRL(Math.abs(saldoPdt))})
+                                        </span>
+                                      ) : (
+                                        <span className="font-semibold text-emerald-800">
+                                          {formatCurrencyBRL(saldoPdt)}
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      <Selo
+                                        value={u.emExecucao ? "EM_EXECUCAO" : "ASSINADO"}
+                                        rotulo={
+                                          u.emExecucao ? "Contrato em Execução" : "Contrato Assinado"
+                                        }
+                                      />
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
               <div className="space-y-2">
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
                   Itens contratados e saldo contratual
@@ -804,6 +1075,7 @@ export function ContratosDetalhe({
                   })}
                 </ul>
               </div>
+              )}
 
               {/* Ordens emitidas */}
               <div className="space-y-2">
@@ -812,7 +1084,7 @@ export function ContratosDetalhe({
                 </h4>
                 {contrato.ordens.length === 0 ? (
                   <p className="text-xs text-slate-600">
-                    {dados.legado
+                    {dados.legado && !isPorLote
                       ? "Nenhuma ordem registrada (contrato existente em execução pela vigência)."
                       : "Nenhuma ordem emitida até o momento."}
                   </p>
@@ -824,11 +1096,28 @@ export function ContratosDetalhe({
                         className="rounded-lg border border-slate-200 bg-white p-3 space-y-2"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="font-semibold text-slate-900">
-                            {labels[ordem.tipo] ?? ordem.tipo} {ordem.numero}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-slate-900">
+                              {labels[ordem.tipo] ?? ordem.tipo} {ordem.numero}
+                            </span>
+                            {ordem.loteCodigo && (
+                              <span className="rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-900">
+                                {ordem.loteCodigo}
+                              </span>
+                            )}
+                            {ordem.unidadeDestinoNome && (
+                              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-900">
+                                Destino: {ordem.unidadeDestinoNome}
+                              </span>
+                            )}
+                          </div>
                           <span className="text-slate-600">Início: {dataLocal(ordem.inicio)}</span>
                         </div>
+                        {ordem.justificativaTetoPdt && (
+                          <div className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-950">
+                            <strong>Justificativa (teto PDT):</strong> {ordem.justificativaTetoPdt}
+                          </div>
+                        )}
                         {ordem.itens.length > 0 && (
                           <ul className="divide-y divide-slate-100 border-t border-slate-100 pt-1.5 text-xs">
                             {ordem.itens.map((oi) => {

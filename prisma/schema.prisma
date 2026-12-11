@@ -40,6 +40,7 @@ model Unidade {
   fatosRelevantes        FatoRelevanteUnidade[]
   itensDisputa           ItemDisputa[]
   coberturasContratuais  CoberturaInstrumento[]
+  lotesContratuais       LoteUnidadeInstrumento[]
 
   @@index([categoria])
   @@index([contratoGestao])
@@ -70,6 +71,7 @@ model LinhaPdt {
   itensRevisao           ItemRevisaoPdt[]
   itensContratacao       ItemDisputa[]
   coberturasContratuais  CoberturaInstrumento[]
+  lotesContratuais       LoteUnidadeInstrumento[]
   indenizatorios         AtendimentoIndenizatorio[]
 
   @@index([unidadeId])
@@ -296,6 +298,7 @@ model InstrumentoFornecedor {
   numeroAditivo   String?
   objeto          String?
   seiKitContrato  String?
+  modoAlocacao    String                 @default("POR_UNIDADE")
   fornecedor      String
   cnpj            String
   assinatura      DateTime?              @db.Date
@@ -307,15 +310,52 @@ model InstrumentoFornecedor {
   coberturas      CoberturaInstrumento[]
   ordens          OrdemInstrumento[]
   aditivos        AditivoInstrumento[]
+  lotes           LoteInstrumento[]
 
   @@unique([numero, cnpj])
   @@index([processoId])
+}
+
+model LoteInstrumento {
+  id          String                   @id @default(cuid())
+  contratoId  String
+  contrato    InstrumentoFornecedor    @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  codigo      String
+  descricao   String?
+  createdAt   DateTime                 @default(now())
+  coberturas  CoberturaInstrumento[]
+  unidades    LoteUnidadeInstrumento[]
+  ordens      OrdemInstrumento[]
+
+  @@unique([contratoId, codigo])
+  @@index([contratoId])
+}
+
+model LoteUnidadeInstrumento {
+  id              String             @id @default(cuid())
+  loteId          String
+  lote            LoteInstrumento    @relation(fields: [loteId], references: [id], onDelete: Cascade)
+  unidadeId       String?
+  unidade         Unidade?           @relation(fields: [unidadeId], references: [id], onDelete: SetNull)
+  linhaId         String?
+  linha           LinhaPdt?          @relation(fields: [linhaId], references: [id], onDelete: SetNull)
+  sedeEmserh      Boolean            @default(false)
+  foraDoPlano     Boolean            @default(false)
+  descricaoObjeto String?
+  valorPdt        Decimal?           @db.Decimal(16, 2)
+  ordens          OrdemInstrumento[]
+
+  @@index([loteId])
+  @@index([unidadeId])
+  @@index([linhaId])
 }
 
 model CoberturaInstrumento {
   id              String                   @id @default(cuid())
   contratoId      String
   contrato        InstrumentoFornecedor    @relation(fields: [contratoId], references: [id])
+  loteId          String?
+  lote            LoteInstrumento?         @relation(fields: [loteId], references: [id], onDelete: SetNull)
   itemId          String?
   item            ItemDisputa?             @relation(fields: [itemId], references: [id])
   tentativaId     String?
@@ -339,6 +379,7 @@ model CoberturaInstrumento {
   itensAditivo    ItemAditivoInstrumento[]
 
   @@index([contratoId])
+  @@index([loteId])
   @@index([itemId])
   @@index([tentativaId])
   @@index([linhaId])
@@ -347,17 +388,24 @@ model CoberturaInstrumento {
 }
 
 model OrdemInstrumento {
-  id          String                 @id @default(cuid())
-  contratoId  String
-  contrato    InstrumentoFornecedor  @relation(fields: [contratoId], references: [id])
-  tipo        String
-  numero      String
-  inicio      DateTime               @db.Date
-  createdAt   DateTime               @default(now())
-  coberturas  CoberturaInstrumento[]
-  itens       ItemOrdemInstrumento[]
+  id                   String                  @id @default(cuid())
+  contratoId           String
+  contrato             InstrumentoFornecedor   @relation(fields: [contratoId], references: [id])
+  loteId               String?
+  lote                 LoteInstrumento?        @relation(fields: [loteId], references: [id], onDelete: SetNull)
+  loteUnidadeId        String?
+  loteUnidade          LoteUnidadeInstrumento? @relation(fields: [loteUnidadeId], references: [id], onDelete: SetNull)
+  justificativaTetoPdt String?
+  tipo                 String
+  numero               String
+  inicio               DateTime                @db.Date
+  createdAt            DateTime                @default(now())
+  coberturas           CoberturaInstrumento[]
+  itens                ItemOrdemInstrumento[]
 
   @@unique([contratoId, tipo, numero])
+  @@index([loteId])
+  @@index([loteUnidadeId])
 }
 
 model ItemOrdemInstrumento {

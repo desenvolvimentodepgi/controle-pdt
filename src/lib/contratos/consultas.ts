@@ -51,6 +51,7 @@ const entidadeResumo = Prisma.validator<Prisma.ProcessoContratacaoDefaultArgs>()
     },
     contratos: {
       select: {
+        modoAlocacao: true,
         inicioVigencia: true,
         fimVigencia: true,
         archivedAt: true,
@@ -121,6 +122,7 @@ export function resumoProcesso(processo: ProcessoResumo, hoje: string) {
       contrato.ordens.map((ordem) => diaISO(ordem.inicio)),
       !!contrato.archivedAt,
       processo.legado,
+      contrato.modoAlocacao,
     ),
   );
   const etapa =
@@ -296,6 +298,7 @@ export async function listarProcessos(search: {
 
 export type ItemContratoListado = {
   id: string;
+  loteCodigo: string | null;
   descricaoObjeto: string;
   unidadeNome: string | null;
   sedeEmserh: boolean;
@@ -315,6 +318,8 @@ export type ContratoListado = {
   numeroAditivo: string | null;
   objeto: string;
   seiKitContrato: string | null;
+  modoAlocacao: string;
+  totalLotes: number;
   fornecedor: string;
   cnpj: string;
   inicioVigencia: string;
@@ -398,6 +403,35 @@ async function fetchContratos(
                   },
                 },
               },
+              {
+                lotes: {
+                  some: {
+                    OR: [
+                      { codigo: match },
+                      { descricao: match },
+                      {
+                        unidades: {
+                          some: {
+                            OR: [
+                              { descricaoObjeto: match },
+                              { unidade: { nome: match } },
+                              {
+                                linha: {
+                                  OR: [
+                                    { descricao: match },
+                                    { codigoLinha: match },
+                                    { unidade: { nome: match } },
+                                  ],
+                                },
+                              },
+                            ],
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
             ],
           }
         : {}),
@@ -409,6 +443,7 @@ async function fetchContratos(
       numeroAditivo: true,
       objeto: true,
       seiKitContrato: true,
+      modoAlocacao: true,
       fornecedor: true,
       cnpj: true,
       inicioVigencia: true,
@@ -426,6 +461,20 @@ async function fetchContratos(
         },
       },
       ordens: { select: { inicio: true } },
+      lotes: {
+        orderBy: { codigo: "asc" },
+        select: {
+          id: true,
+          codigo: true,
+          unidades: {
+            select: {
+              sedeEmserh: true,
+              unidade: { select: { nome: true } },
+              linha: { select: { unidade: { select: { nome: true } } } },
+            },
+          },
+        },
+      },
       coberturas: {
         orderBy: { id: "asc" },
         select: {
@@ -437,6 +486,7 @@ async function fetchContratos(
           quantidade: true,
           valorUnitario: true,
           valorContrato: true,
+          lote: { select: { codigo: true } },
           unidade: { select: { nome: true } },
           linha: { select: { descricao: true, unidade: { select: { nome: true } } } },
           item: { select: { objeto: true } },
@@ -459,8 +509,15 @@ async function fetchContratos(
         contrato.ordens.map((o) => diaISO(o.inicio)),
         arquivado,
         contrato.processo.legado,
+        contrato.modoAlocacao,
       );
       const unidadesSet = new Set<string>();
+      for (const lote of contrato.lotes) {
+        for (const u of lote.unidades) {
+          const nome = u.sedeEmserh ? "Sede EMSERH" : (u.unidade?.nome ?? u.linha?.unidade.nome ?? null);
+          if (nome) unidadesSet.add(nome);
+        }
+      }
       const itens: ItemContratoListado[] = contrato.coberturas.map((cob) => {
         const unidadeNome = cob.sedeEmserh
           ? "Sede EMSERH"
@@ -471,6 +528,7 @@ async function fetchContratos(
         const valores = efetivoValoresCobertura(cob);
         return {
           id: cob.id,
+          loteCodigo: cob.lote?.codigo ?? null,
           descricaoObjeto,
           unidadeNome,
           sedeEmserh: cob.sedeEmserh,
@@ -494,6 +552,8 @@ async function fetchContratos(
         numeroAditivo: contrato.numeroAditivo,
         objeto,
         seiKitContrato,
+        modoAlocacao: contrato.modoAlocacao,
+        totalLotes: contrato.lotes.length,
         fornecedor: contrato.fornecedor,
         cnpj: contrato.cnpj,
         inicioVigencia,
@@ -725,6 +785,7 @@ async function fetchDetalheProcesso(id: string, hoje: string) {
             numeroAditivo: true,
             objeto: true,
             seiKitContrato: true,
+            modoAlocacao: true,
             fornecedor: true,
             cnpj: true,
             assinatura: true,
@@ -733,11 +794,48 @@ async function fetchDetalheProcesso(id: string, hoje: string) {
             valorGlobal: true,
             archivedAt: true,
             createdAt: true,
+            lotes: {
+              orderBy: { codigo: "asc" },
+              select: {
+                id: true,
+                codigo: true,
+                descricao: true,
+                unidades: {
+                  orderBy: { id: "asc" },
+                  select: {
+                    id: true,
+                    unidadeId: true,
+                    linhaId: true,
+                    sedeEmserh: true,
+                    foraDoPlano: true,
+                    descricaoObjeto: true,
+                    valorPdt: true,
+                    unidade: { select: { nome: true } },
+                    linha: { select: { descricao: true, unidade: { select: { nome: true } } } },
+                    ordens: {
+                      select: {
+                        id: true,
+                        inicio: true,
+                        itens: {
+                          select: {
+                            quantidade: true,
+                            valorUnitario: true,
+                            valorTotal: true,
+                            cobertura: { select: { base: true } },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
             coberturas: {
               orderBy: { id: "asc" },
               select: {
                 id: true,
                 contratoId: true,
+                loteId: true,
                 itemId: true,
                 tentativaId: true,
                 linhaId: true,
@@ -780,6 +878,18 @@ async function fetchDetalheProcesso(id: string, hoje: string) {
               select: {
                 id: true,
                 contratoId: true,
+                loteId: true,
+                lote: { select: { codigo: true } },
+                loteUnidadeId: true,
+                loteUnidade: {
+                  select: {
+                    sedeEmserh: true,
+                    descricaoObjeto: true,
+                    unidade: { select: { nome: true } },
+                    linha: { select: { unidade: { select: { nome: true } } } },
+                  },
+                },
+                justificativaTetoPdt: true,
                 tipo: true,
                 numero: true,
                 inicio: true,
@@ -966,31 +1076,98 @@ async function fetchDetalheProcesso(id: string, hoje: string) {
       };
     });
 
-    const ordensEnriquecidas = contrato.ordens.map((ordem) => ({
-      ...ordem,
-      inicio: ordem.inicio.toISOString(),
-      createdAt: ordem.createdAt.toISOString(),
-      itens: ordem.itens.map((io) => {
-        const cob = io.cobertura;
-        const unidadeNome = cob.sedeEmserh
+    const ordensEnriquecidas = contrato.ordens.map((ordem) => {
+      const lu = ordem.loteUnidade;
+      const unidadeDestinoNome = lu
+        ? lu.sedeEmserh
           ? "Sede EMSERH"
-          : (cob.unidade?.nome ?? cob.linha?.unidade.nome ?? null);
-        const descricaoObjeto =
-          cob.descricaoObjeto ?? cob.linha?.descricao ?? cob.item?.objeto ?? "Item sem descrição";
+          : (lu.unidade?.nome ?? lu.linha?.unidade.nome ?? null)
+        : null;
+      return {
+        id: ordem.id,
+        contratoId: ordem.contratoId,
+        loteId: ordem.loteId,
+        loteCodigo: ordem.lote?.codigo ?? null,
+        loteUnidadeId: ordem.loteUnidadeId,
+        unidadeDestinoNome,
+        justificativaTetoPdt: ordem.justificativaTetoPdt,
+        tipo: ordem.tipo,
+        numero: ordem.numero,
+        inicio: ordem.inicio.toISOString(),
+        createdAt: ordem.createdAt.toISOString(),
+        itens: ordem.itens.map((io) => {
+          const cob = io.cobertura;
+          const unidadeNome = cob.sedeEmserh
+            ? "Sede EMSERH"
+            : (cob.unidade?.nome ?? cob.linha?.unidade.nome ?? null);
+          const descricaoObjeto =
+            cob.descricaoObjeto ?? cob.linha?.descricao ?? cob.item?.objeto ?? "Item sem descrição";
+          return {
+            id: io.id,
+            coberturaId: io.coberturaId,
+            quantidade: io.quantidade.toNumber(),
+            valorUnitario: decToNum(io.valorUnitario),
+            valorTotal: decToNum(io.valorTotal),
+            custeio: cob.custeio,
+            descricaoObjeto,
+            unidadeNome,
+            sedeEmserh: cob.sedeEmserh,
+            foraDoPlano: cob.foraDoPlano,
+          };
+        }),
+      };
+    });
+
+    const contratoVigente = diaISO(contrato.fimVigencia) >= hoje && !contrato.archivedAt;
+    const lotesEnriquecidos = [...contrato.lotes]
+      .sort((a, b) => a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true }))
+      .map((lote) => {
+        const coberturasDoLote = coberturasEnriquecidas.filter((c) => c.loteId === lote.id);
+        const unidadesDoLote = lote.unidades.map((lu) => {
+          const unidadeNome = lu.sedeEmserh
+            ? "Sede EMSERH"
+            : (lu.unidade?.nome ?? lu.linha?.unidade.nome ?? null);
+          let valorComprometidoMensal = 0;
+          let valorComprometidoPontual = 0;
+          for (const ord of lu.ordens) {
+            for (const io of ord.itens) {
+              const total =
+                io.valorTotal !== null
+                  ? io.valorTotal.toNumber()
+                  : io.valorUnitario !== null
+                    ? round2(io.quantidade.toNumber() * io.valorUnitario.toNumber())
+                    : 0;
+              if (io.cobertura.base === "PONTUAL") {
+                valorComprometidoPontual = round2(valorComprometidoPontual + total);
+              } else {
+                valorComprometidoMensal = round2(valorComprometidoMensal + total);
+              }
+            }
+          }
+          const emExecucao = contratoVigente && lu.ordens.some((o) => diaISO(o.inicio) <= hoje);
+          return {
+            id: lu.id,
+            unidadeId: lu.unidadeId,
+            unidadeNome,
+            linhaId: lu.linhaId,
+            sedeEmserh: lu.sedeEmserh,
+            foraDoPlano: lu.foraDoPlano,
+            descricaoObjeto: lu.descricaoObjeto ?? lu.linha?.descricao ?? null,
+            valorPdt: decToNum(lu.valorPdt),
+            valorComprometidoMensal,
+            valorComprometidoPontual,
+            ordensCount: lu.ordens.length,
+            emExecucao,
+          };
+        });
         return {
-          id: io.id,
-          coberturaId: io.coberturaId,
-          quantidade: io.quantidade.toNumber(),
-          valorUnitario: decToNum(io.valorUnitario),
-          valorTotal: decToNum(io.valorTotal),
-          custeio: cob.custeio,
-          descricaoObjeto,
-          unidadeNome,
-          sedeEmserh: cob.sedeEmserh,
-          foraDoPlano: cob.foraDoPlano,
+          id: lote.id,
+          codigo: lote.codigo,
+          descricao: lote.descricao,
+          coberturas: coberturasDoLote,
+          unidades: unidadesDoLote,
         };
-      }),
-    }));
+      });
 
     const aditivosEnriquecidos = contrato.aditivos.map((aditivo) => ({
       ...aditivo,
@@ -1036,6 +1213,7 @@ async function fetchDetalheProcesso(id: string, hoje: string) {
       createdAt: contrato.createdAt.toISOString(),
       coberturas: coberturasEnriquecidas,
       ordens: ordensEnriquecidas,
+      lotes: lotesEnriquecidos,
       aditivos: aditivosEnriquecidos,
       aditivosPrazoCount,
       jaTeveAditivoQuantidade,
@@ -1046,6 +1224,7 @@ async function fetchDetalheProcesso(id: string, hoje: string) {
         contrato.ordens.map((r) => diaISO(r.inicio)),
         !!contrato.archivedAt,
         processo.legado,
+        contrato.modoAlocacao,
       ),
       comparativos,
     };
@@ -1138,7 +1317,7 @@ export async function situacaoContratualLinhas(
   const linhaId = { in: linhas.map(({ id }) => id) };
   const hojeDate = diaBanco(hoje);
 
-  const [coberturas, indenizatorios, itens] = await Promise.all([
+  const [coberturas, indenizatorios, itens, lotesUnidades] = await Promise.all([
     prisma.coberturaInstrumento.findMany({
       where: {
         linhaId,
@@ -1204,6 +1383,50 @@ export async function situacaoContratualLinhas(
       },
       orderBy: { id: "asc" },
     }),
+    prisma.loteUnidadeInstrumento.findMany({
+      where: {
+        linhaId,
+        lote: { contrato: { archivedAt: null } },
+      },
+      select: {
+        id: true,
+        linhaId: true,
+        lote: {
+          select: {
+            id: true,
+            codigo: true,
+            contrato: {
+              select: {
+                id: true,
+                processoId: true,
+                numero: true,
+                fornecedor: true,
+                seiKitContrato: true,
+                inicioVigencia: true,
+                fimVigencia: true,
+                archivedAt: true,
+                processo: { select: { modalidade: true, sei: true, legado: true } },
+              },
+            },
+          },
+        },
+        ordens: {
+          select: {
+            id: true,
+            numero: true,
+            inicio: true,
+            itens: {
+              select: {
+                quantidade: true,
+                valorUnitario: true,
+                valorTotal: true,
+                cobertura: { select: { base: true } },
+              },
+            },
+          },
+        },
+      },
+    }),
   ]);
 
   const situacoes = new Map<string, SituacaoContratualLinha>();
@@ -1261,6 +1484,57 @@ export async function situacaoContratualLinhas(
         ordem: ordemRef?.numero ?? null,
         comparativo: valoresLinha(linha, rows),
       });
+    }
+    for (const lu of lotesUnidades.filter((row) => row.linhaId === linha.id)) {
+      const contrato = lu.lote.contrato;
+      const fim = diaISO(contrato.fimVigencia);
+      const ordensAtivas = lu.ordens
+        .filter((o) => diaISO(o.inicio) <= hoje)
+        .sort((a, b) => diaISO(a.inicio).localeCompare(diaISO(b.inicio)));
+
+      if (ordensAtivas.length > 0) {
+        const earliestInicio = diaISO(ordensAtivas[0].inicio);
+        const latestOrdem = ordensAtivas[ordensAtivas.length - 1];
+        const custos = ordensAtivas.flatMap((o) =>
+          o.itens.map((io) => ({
+            base: io.cobertura.base,
+            quantidade: io.quantidade,
+            valorUnitario: io.valorUnitario,
+            valorContrato: io.valorTotal,
+          })),
+        );
+        timeline.push({
+          processoId: contrato.processoId,
+          rota: "/contratos",
+          ancora: "instrumento-" + contrato.id,
+          estagio: "EM_EXECUCAO",
+          contratoNumero: contrato.numero,
+          nome: "Contrato " + contrato.numero,
+          fornecedor: contrato.fornecedor,
+          tipo: normalizarModalidade(contrato.processo.modalidade),
+          sei: contrato.seiKitContrato ?? contrato.processo.sei,
+          inicio: earliestInicio,
+          fim,
+          ordem: latestOrdem.numero,
+          comparativo: custos.length > 0 ? valoresLinha(linha, custos) : null,
+        });
+      } else if (fim >= hoje) {
+        timeline.push({
+          processoId: contrato.processoId,
+          rota: "/contratos",
+          ancora: "instrumento-" + contrato.id,
+          estagio: "ASSINADO",
+          contratoNumero: contrato.numero,
+          nome: "Contrato " + contrato.numero,
+          fornecedor: contrato.fornecedor,
+          tipo: normalizarModalidade(contrato.processo.modalidade),
+          sei: contrato.seiKitContrato ?? contrato.processo.sei,
+          inicio: null,
+          fim,
+          ordem: null,
+          comparativo: null,
+        });
+      }
     }
     for (const indenizatorio of indenizatorios.filter((row) => row.linhaId === linha.id)) {
       timeline.push({

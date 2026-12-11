@@ -7,12 +7,15 @@ import {
   modalidadeComDisputa,
   modalidades,
   tiposOrdem,
+  type ModoAlocacao,
 } from "@/lib/contratos/domain";
 import {
   botao,
   botaoSecundario,
   CaixaErro,
   Campo,
+  ConstrutorLotes,
+  criarLoteVazio,
   criarSelecaoVazia,
   CusteioBadge,
   DateField,
@@ -24,14 +27,18 @@ import {
   IdentificacaoInstrumento,
   inputClass,
   instrumento,
+  ModoAlocacaoToggle,
   parseOptionalMoney,
   parseQuantity,
   round2,
   SedeEmserhBadge,
   SeletorItemUnidade,
+  serializarLotesPayload,
+  validarLotesDraft,
   validarSelecaoItem,
   type CatalogoContratacao,
   type ItemSelecaoState,
+  type LoteDraft,
 } from "./FormFields";
 
 function DadosProcesso({
@@ -137,6 +144,8 @@ export function ContratoExistente({
   cancelar: () => void;
   processoId?: string;
 }) {
+  const [modoAlocacao, setModoAlocacao] = useState<ModoAlocacao>("POR_UNIDADE");
+  const [lotes, setLotes] = useState<LoteDraft[]>(() => [criarLoteVazio(1)]);
   const [itens, setItens] = useState<ItemContratoDraft[]>([]);
   const [selecao, setSelecao] = useState<ItemSelecaoState>(criarSelecaoVazia);
   const [quantidadeRaw, setQuantidadeRaw] = useState("1");
@@ -253,15 +262,34 @@ export function ContratoExistente({
     <FormAcao
       endpoint={processoId ? "/api/contratos/" + processoId : "/api/contratos"}
       montar={(form) => {
-        if (!itens.length) {
-          throw new Error("Adicione ao menos um item ao contrato antes de cadastrar.");
-        }
         const modalidade = processoId ? "LICITATORIO" : getString(form, "modalidade");
         const dadosInst = instrumento(form);
         const seiKit = dadosInst.seiKitContrato || undefined;
         const objetoContrato = dadosInst.objeto;
         if (!objetoContrato) {
           throw new Error("Informe o objeto do contrato.");
+        }
+
+        if (modoAlocacao === "POR_LOTE") {
+          const erroLotes = validarLotesDraft(lotes);
+          if (erroLotes) throw new Error(erroLotes);
+          return {
+            acao: "legado",
+            modalidade,
+            objeto: objetoContrato,
+            sei: seiKit,
+            contrato: {
+              ...dadosInst,
+              modoAlocacao: "POR_LOTE",
+              objeto: objetoContrato,
+              seiKitContrato: seiKit,
+              lotes: serializarLotesPayload(lotes),
+            },
+          };
+        }
+
+        if (!itens.length) {
+          throw new Error("Adicione ao menos um item ao contrato antes de cadastrar.");
         }
 
         return {
@@ -271,6 +299,7 @@ export function ContratoExistente({
           sei: seiKit,
           contrato: {
             ...dadosInst,
+            modoAlocacao: "POR_UNIDADE",
             objeto: objetoContrato,
             seiKitContrato: seiKit,
             linhas: itens.map((item) => ({
@@ -318,7 +347,13 @@ export function ContratoExistente({
         incluirValorGlobal={true}
       />
 
-      {/* Construtor de Itens do Contrato */}
+      <ModoAlocacaoToggle value={modoAlocacao} onChange={setModoAlocacao} />
+
+      {modoAlocacao === "POR_LOTE" ? (
+        <ConstrutorLotes catalogo={catalogo} lotes={lotes} onChange={setLotes} />
+      ) : (
+        <>
+          {/* Construtor de Itens do Contrato */}
       <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -513,6 +548,8 @@ export function ContratoExistente({
             Adicionar ordem já emitida (opcional)
           </button>
         </div>
+      )}
+        </>
       )}
     </FormAcao>
   );

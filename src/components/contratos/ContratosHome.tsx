@@ -21,6 +21,7 @@ import {
   formatQuantityBR,
   jsonApi,
   Painel,
+  PorLoteBadge,
   SedeEmserhBadge,
   Selo,
   type CatalogoContratacao,
@@ -318,13 +319,16 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
                             )}
                           </button>
                           <div className="min-w-0">
-                            <Link
-                              href={hrefContrato}
-                              className="text-sm font-semibold text-blue-800 hover:underline"
-                            >
-                              Contrato {row.numero}
-                              {row.numeroAditivo ? ` · ${row.numeroAditivo}` : ""}
-                            </Link>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <Link
+                                href={hrefContrato}
+                                className="text-sm font-semibold text-blue-800 hover:underline"
+                              >
+                                Contrato {row.numero}
+                                {row.numeroAditivo ? ` · ${row.numeroAditivo}` : ""}
+                              </Link>
+                              {row.modoAlocacao === "POR_LOTE" && <PorLoteBadge compacto />}
+                            </div>
                             <p className="text-xs font-medium text-slate-800">
                               {row.fornecedor} · CNPJ {row.cnpj}
                             </p>
@@ -380,6 +384,11 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
                                 return (
                                   <li key={item.id} className="space-y-1 py-2 first:pt-0 last:pb-0 text-xs">
                                     <div className="flex flex-wrap items-center gap-1.5">
+                                      {item.loteCodigo && (
+                                        <span className="rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-900">
+                                          [{item.loteCodigo}]
+                                        </span>
+                                      )}
                                       {item.sedeEmserh ? (
                                         <SedeEmserhBadge />
                                       ) : (
@@ -421,6 +430,12 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
                                 );
                               })}
                             </ul>
+                          )}
+                          {row.modoAlocacao === "POR_LOTE" && row.unidades.length > 0 && (
+                            <p className="border-t border-slate-200 pt-2 text-[11px] text-slate-600">
+                              <strong>Unidades atendidas pelo contrato ({row.unidades.length}):</strong>{" "}
+                              {row.unidades.join(", ")}
+                            </p>
                           )}
                         </div>
                       )}
@@ -484,6 +499,7 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
                                         {row.numeroAditivo}
                                       </span>
                                     )}
+                                    {row.modoAlocacao === "POR_LOTE" && <PorLoteBadge compacto />}
                                   </div>
                                   <p className="text-xs font-medium text-slate-800">
                                     {row.fornecedor} · CNPJ {row.cnpj}
@@ -563,6 +579,11 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
                                             <tr key={item.id} className="align-top">
                                               <td className="px-3 py-2 space-y-1">
                                                 <div className="flex flex-wrap items-center gap-1.5">
+                                                  {item.loteCodigo && (
+                                                    <span className="rounded border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-semibold text-violet-900">
+                                                      [{item.loteCodigo}]
+                                                    </span>
+                                                  )}
                                                   {item.sedeEmserh ? (
                                                     <SedeEmserhBadge />
                                                   ) : (
@@ -614,6 +635,12 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
                                       </tbody>
                                     </table>
                                   </div>
+                                )}
+                                {row.modoAlocacao === "POR_LOTE" && row.unidades.length > 0 && (
+                                  <p className="mt-2.5 text-xs text-slate-600">
+                                    <strong>Unidades atendidas pelo contrato ({row.unidades.length}):</strong>{" "}
+                                    {row.unidades.join(", ")}
+                                  </p>
                                 )}
                               </td>
                             </tr>

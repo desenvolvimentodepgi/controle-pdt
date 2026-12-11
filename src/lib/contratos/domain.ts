@@ -15,6 +15,8 @@ export const resultados = ["HOMOLOGADA", "FRACASSADA"] as const;
 export const bases = ["MENSAL", "PONTUAL"] as const;
 export const tiposOrdem = ["SERVICO", "FORNECIMENTO"] as const;
 export const custeiosItem = ["REGULAR", "INVESTIMENTO"] as const;
+export const modosAlocacao = ["POR_UNIDADE", "POR_LOTE"] as const;
+export type ModoAlocacao = (typeof modosAlocacao)[number];
 
 export function modalidadeComDisputa(modalidade: string): boolean {
   return modalidade === "LICITATORIO" || modalidade === "ATA_REGISTRO_PRECO";
@@ -28,7 +30,8 @@ export const labels: Record<string, string> = {
   ATA_REGISTRO_PRECO: "Ata de Registro de Preço",
   LOTE_UNICO: "Lote único",
   POR_ITEM: "Por item",
-  POR_LOTE: "Por lote",
+  POR_LOTE: "Por Lote (Saldo Compartilhado)",
+  POR_UNIDADE: "Por Unidade",
   REGULAR: "Regular (Mensal)",
   INVESTIMENTO: "Investimento (Pontual)",
   PENDENTE: "Pendente",
@@ -99,11 +102,36 @@ const processFields = {
   legado: z.boolean().default(false),
 };
 
+export const loteUnidadeInputSchema = z.object({
+  sedeEmserh: z.boolean().default(false),
+  unidadeId: optionalId,
+  linhaId: optionalId,
+  foraDoPlano: z.boolean().default(false),
+  descricaoObjeto: optionalLongText,
+});
+
+export const loteItemInputSchema = z.object({
+  descricaoObjeto: longText,
+  custeio: z.enum(custeiosItem),
+  quantidade: quantity,
+  valorUnitario: money.nullable().optional(),
+  valorContrato: money.nullable().optional(),
+  base: z.enum(bases).optional(),
+});
+
+export const loteInputSchema = z.object({
+  codigo: shortText,
+  descricao: optionalLongText,
+  unidades: z.array(loteUnidadeInputSchema).min(1).max(500),
+  itens: z.array(loteItemInputSchema).min(1).max(500),
+});
+
 export const contractSchema = z.object({
   numero: shortText,
   numeroAditivo: optionalShortText,
   objeto: optionalLongText,
   seiKitContrato: optionalShortText,
+  modoAlocacao: z.enum(modosAlocacao).default("POR_UNIDADE"),
   fornecedor: shortText,
   cnpj,
   assinatura: optionalDate,
@@ -117,7 +145,8 @@ export const contractSchema = z.object({
     valorContrato: money.nullable().optional(),
     valorUnitario: money.nullable().optional(),
     base: z.enum(bases).optional(),
-  })).min(1).max(2000),
+  })).max(2000).default([]),
+  lotes: z.array(loteInputSchema).max(200).optional(),
 });
 
 export const orderItemSchema = z.object({
@@ -127,6 +156,9 @@ export const orderItemSchema = z.object({
 
 export const orderSchema = z.object({
   contratoId: id,
+  loteId: optionalId,
+  loteUnidadeId: optionalId,
+  justificativaTetoPdt: optionalLongText,
   tipo: z.enum(tiposOrdem),
   numero: shortText,
   inicio: date,
@@ -194,13 +226,15 @@ const referenceInput = z.object({
   numeroAditivo: optionalShortText,
   objeto: optionalLongText,
   seiKitContrato: optionalShortText,
+  modoAlocacao: z.enum(modosAlocacao).default("POR_UNIDADE"),
   fornecedor: shortText,
   cnpj,
   assinatura: optionalDate,
   inicioVigencia: date,
   fimVigencia: date,
   valorGlobal: money,
-  linhas: z.array(legacyItem).min(1).max(2000),
+  linhas: z.array(legacyItem).max(2000).default([]),
+  lotes: z.array(loteInputSchema).max(200).optional(),
   ordens: z.array(z.object({
     tipo: z.enum(tiposOrdem),
     numero: shortText,
@@ -256,6 +290,12 @@ export const actionSchema = z.discriminatedUnion("acao", [
   z.object({ acao: z.literal("repetir"), disputaId: id }),
   z.object({ acao: z.literal("assinar"), ...contractSchema.shape }),
   z.object({ acao: z.literal("ordinacao"), ...orderSchema.shape }),
+  z.object({
+    acao: z.literal("atualizarUnidadesLote"),
+    contratoId: id,
+    loteId: id,
+    unidades: z.array(loteUnidadeInputSchema).min(1).max(500),
+  }),
   z.object({ acao: z.literal("aditivo"), ...aditivoSchema.shape }),
   z.object({ acao: z.literal("indenizatorio"), ...indemnitySchema.shape }),
   z.object({ acao: z.literal("arquivar"), contratoId: id.optional(), motivo: longText }),
@@ -330,10 +370,11 @@ export function statusInstrumento(
   iniciosOrdens: string[],
   arquivado = false,
   legado = false,
+  modoAlocacao: string = "POR_UNIDADE",
 ): StatusInstrumento {
   if (arquivado) return "ARQUIVADO";
   if (fimVigencia < hoje) return "ENCERRADO";
-  if (legado) {
+  if (legado && modoAlocacao === "POR_UNIDADE") {
     return inicioVigencia <= hoje ? "EM_EXECUCAO" : "ASSINADO";
   }
   return iniciosOrdens.some((inicio) => inicio <= hoje) ? "EM_EXECUCAO" : "ASSINADO";
