@@ -74,9 +74,7 @@ export function UnitLinesSection({
       }
 
       if (statusFilter !== "TODOS") {
-        if (statusFilter === "__SEM_STATUS__") {
-          if (campos.statusContratoAtual) return false;
-        } else if (campos.statusContratoAtual !== statusFilter) {
+        if (campos.statusContratoAtual !== statusFilter) {
           return false;
         }
       }
@@ -217,7 +215,6 @@ export function UnitLinesSection({
                   {STATUS_CONTRATO_LABELS[status]}
                 </option>
               ))}
-              <option value="__SEM_STATUS__">Não informado</option>
             </select>
           </div>
         </div>
@@ -271,26 +268,21 @@ export function UnitLinesSection({
       ) : (
         <>
           {/* Tabela Desktop */}
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+          <div className="hidden xl:block overflow-x-auto">
+            <table className="w-full table-auto border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-                  <th className="px-3 py-3 whitespace-nowrap">Código</th>
-                  <th className="px-3 py-3 whitespace-nowrap">Área</th>
-                  <th className="px-3 py-3 min-w-[210px]">Descrição</th>
-                  <th className="px-3 py-3 whitespace-nowrap">Custeio</th>
+                  <th className="px-3 py-3 whitespace-nowrap">Código / Área</th>
+                  <th className="px-3 py-3">Descrição</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap">Custeio</th>
                   <th className="px-3 py-3 whitespace-nowrap text-right">
                     Valor Atual
                   </th>
-                  <th className="px-3 py-3 whitespace-nowrap">
-                    Status Contrato
+                  <th className="px-2.5 py-3 whitespace-nowrap">
+                    Status / Tipo
                   </th>
-                  <th className="px-3 py-3 whitespace-nowrap">Tipo Contrato</th>
-                  <th className="px-3 py-3 whitespace-nowrap">
-                    Processo SEI Contratação
-                  </th>
-                  <th className="px-3 py-3 min-w-[140px]">Fornecedor</th>
-                  <th className="px-3 py-3 min-w-[160px]">Observação</th>
+                  <th className="px-2.5 py-3">Fornecedor / SEI</th>
+                  <th className="px-2.5 py-3">Observação</th>
                   {canFullEdit || canContractOnlyEdit ? (
                     <th className="px-3 py-3 whitespace-nowrap text-right">
                       Ações
@@ -312,13 +304,17 @@ export function UnitLinesSection({
                         !linha.ativa ? "bg-slate-50/70 opacity-75" : ""
                       }`}
                     >
-                      <td className="px-3 py-3 whitespace-nowrap font-mono font-semibold text-slate-800">
-                        {linha.codigoLinha || "—"}
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <div className="font-mono font-semibold text-slate-800">
+                          {linha.codigoLinha || "—"}
+                        </div>
+                        {linha.area ? (
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {linha.area}
+                          </div>
+                        ) : null}
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap text-slate-600">
-                        {linha.area || "—"}
-                      </td>
-                      <td className="px-3 py-3 text-slate-900 font-medium leading-relaxed">
+                      <td className="px-3 py-3 text-slate-900 font-medium leading-relaxed break-words">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>{linha.descricao}</span>
                           {!linha.ativa ? (
@@ -331,7 +327,7 @@ export function UnitLinesSection({
                         </div>
                         <LinhaContratacao linha={linha} />
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
+                      <td className="px-2.5 py-3 whitespace-nowrap">
                         <StatusBadge
                           kind="custeio"
                           value={linha.custeio}
@@ -341,45 +337,51 @@ export function UnitLinesSection({
                       <td className="px-3 py-3 whitespace-nowrap text-right font-bold text-slate-900 tabular-nums">
                         {formatCurrencyBRL(linha.valorAtual)}
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        {campos.statusContratoAtual ? (
-                          <StatusBadge
-                            kind="statusContrato"
-                            value={campos.statusContratoAtual}
-                            size="sm"
-                          />
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
+                      <td className="px-2.5 py-3">
+                        <div className="flex flex-col items-start gap-1">
+                          {campos.statusContratoAtual ? (
+                            <StatusBadge
+                              kind="statusContrato"
+                              value={campos.statusContratoAtual}
+                              size="sm"
+                            />
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                          {campos.tipoContratoAtual &&
+                          campos.tipoContratoAtual !== "NAO_CONTRATADO" &&
+                          campos.tipoContratoAtual !== "N_A" ? (
+                            <StatusBadge
+                              kind="tipoContrato"
+                              value={campos.tipoContratoAtual}
+                              size="sm"
+                            />
+                          ) : null}
+                        </div>
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        {campos.tipoContratoAtual ? (
-                          <StatusBadge
-                            kind="tipoContrato"
-                            value={campos.tipoContratoAtual}
-                            size="sm"
-                          />
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
+                      <td className="px-2.5 py-3 max-w-[220px]">
+                        <div className="space-y-0.5">
+                          <div className="text-slate-700 break-words leading-snug">
+                            {campos.fornecedorNome || (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </div>
+                          {campos.processoSeiContratacao ? (
+                            <div className="font-mono text-[11px] text-slate-500 break-all">
+                              SEI {campos.processoSeiContratacao}
+                            </div>
+                          ) : null}
+                        </div>
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap font-mono text-[11px] text-slate-700">
-                        {campos.processoSeiContratacao || (
-                          <span className="font-sans text-slate-400">—</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3 text-slate-700">
-                        {campos.fornecedorNome || (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3 text-slate-600 leading-relaxed">
+                      <td className="px-2.5 py-3 max-w-[210px] text-slate-600 leading-relaxed">
                         <div className="space-y-1.5">
                           {linha.observacao ? (
                             <div>
                               <p
                                 className={
-                                  obsExpanded ? "whitespace-pre-wrap" : "line-clamp-2"
+                                  obsExpanded
+                                    ? "whitespace-pre-wrap break-words"
+                                    : "line-clamp-2 break-words"
                                 }
                                 title={linha.observacao}
                               >
@@ -476,8 +478,8 @@ export function UnitLinesSection({
             </table>
           </div>
 
-          {/* Cards Mobile */}
-          <div className="divide-y divide-slate-200 md:hidden">
+          {/* Cards Mobile / Tablet */}
+          <div className="divide-y divide-slate-200 xl:hidden">
             {filteredLinhas.map(({ linha, campos }) => (
               <article key={linha.id} className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">

@@ -343,7 +343,7 @@ export function AppShell({ user, children }: AppShellProps) {
 
           {/* Área de conteúdo principal */}
           <main className="min-w-0 flex-1 overflow-x-hidden px-4 py-5 pb-24 sm:px-6 lg:px-8 md:pb-8">
-            <div className="mx-auto max-w-7xl">{children}</div>
+            <div className="mx-auto max-w-[1600px]">{children}</div>
           </main>
         </div>
 

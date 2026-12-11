@@ -227,9 +227,10 @@ export function UnitItemsPanel({
                     <StatusBadge
                       kind="statusContrato"
                       value={linha.statusContratoAtual}
-                      fallbackLabel="Não informado"
+                      fallbackLabel="Não Contratado"
                     />
                     {linha.tipoContratoAtual &&
+                    linha.tipoContratoAtual !== "NAO_CONTRATADO" &&
                     linha.tipoContratoAtual !== "N_A" ? (
                       <StatusBadge
                         kind="tipoContrato"
@@ -402,9 +403,10 @@ export function UnitItemsPanel({
                           <StatusBadge
                             kind="statusContrato"
                             value={linha.statusContratoAtual}
-                            fallbackLabel="Não informado"
+                            fallbackLabel="Não Contratado"
                           />
                           {linha.tipoContratoAtual &&
+                          linha.tipoContratoAtual !== "NAO_CONTRATADO" &&
                           linha.tipoContratoAtual !== "N_A" ? (
                             <StatusBadge
                               kind="tipoContrato"

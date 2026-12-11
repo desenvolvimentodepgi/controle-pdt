@@ -135,7 +135,7 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
     router.push("/contratos/" + processoId + (contratoId ? "#instrumento-" + contratoId : ""));
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="mx-auto max-w-[1600px] space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-950 sm:text-3xl">Gestão de Contratos</h1>

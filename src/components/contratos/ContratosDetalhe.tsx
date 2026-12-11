@@ -179,7 +179,7 @@ export function ContratosDetalhe({
     editar && gerente && dados.contratos.every((c) => !!c.archivedAt) && dados.indenizatorios.length === 0;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="mx-auto max-w-[1600px] space-y-5">
       <header className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link href={rotaVoltar} className="text-sm font-semibold text-blue-800 hover:underline">

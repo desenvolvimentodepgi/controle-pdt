@@ -5,7 +5,11 @@ import {
   situacaoContratualLinhas,
   type SituacaoContratualLinha,
 } from "@/lib/contratos/consultas";
-import { derivarCamposContratuais } from "@/lib/contratos/situacao";
+import {
+  derivarCamposContratuais,
+  normalizarStatusContrato,
+  normalizarTipoContrato,
+} from "@/lib/contratos/situacao";
 import {
   roundCurrency,
   STATUS_CONTRATO_LABELS,
@@ -48,6 +52,7 @@ import type {
   RadarVigenciasData,
   ServicoFilterOption,
   TipoUnidadeResumo,
+  UnidadeFilterOption,
 } from "@/components/dashboard-gerencial/types";
 
 export interface PainelInicialKpis {
@@ -274,6 +279,7 @@ export async function getPainelInicialData(): Promise<PainelInicialData> {
 
 export interface DashboardGerencialFilters {
   categoria?: string;
+  unidadeId?: string;
   contratoGestao?: string;
   custeio?: string;
   subcategoria?: string;
@@ -282,11 +288,8 @@ export interface DashboardGerencialFilters {
   tipoContrato?: string;
 }
 
-const NAO_INFORMADO_KEY = "NAO_INFORMADO";
-const NAO_INFORMADO_LABEL = "Não Informado";
-
-const STATUS_CONTRATO_ORDER = [...STATUS_CONTRATO, NAO_INFORMADO_KEY] as const;
-const TIPO_CONTRATO_ORDER = [...TIPO_CONTRATO, NAO_INFORMADO_KEY] as const;
+const STATUS_CONTRATO_ORDER = [...STATUS_CONTRATO] as const;
+const TIPO_CONTRATO_ORDER = [...TIPO_CONTRATO] as const;
 
 function roundPct(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -300,12 +303,10 @@ function annualizedLineValue(custeio: string, valorAtual: number): number {
 }
 
 function getStatusContratoLabel(key: string): string {
-  if (key === NAO_INFORMADO_KEY) return NAO_INFORMADO_LABEL;
   return (STATUS_CONTRATO_LABELS as Record<string, string>)[key] ?? key;
 }
 
 function getTipoContratoLabel(key: string): string {
-  if (key === NAO_INFORMADO_KEY) return NAO_INFORMADO_LABEL;
   return (TIPO_CONTRATO_LABELS as Record<string, string>)[key] ?? key;
 }
 
@@ -459,6 +460,7 @@ export async function getDashboardGerencialData(
   filters: DashboardGerencialFilters = {}
 ): Promise<DashboardGerencialResponse> {
   const filterCategoria = filters.categoria?.trim() || "";
+  const filterUnidadeId = filters.unidadeId?.trim() || "";
   const filterContrato = filters.contratoGestao?.trim() || "";
   const filterCusteio = filters.custeio?.trim().toUpperCase() || "";
   const filterSubcategoria = filters.subcategoria?.trim() || "";
@@ -517,6 +519,14 @@ export async function getDashboardGerencialData(
     if (idxA !== idxB) return idxA - idxB;
     return a.localeCompare(b, "pt-BR");
   });
+
+  const unidadesOptions: UnidadeFilterOption[] = unidadesAtivas
+    .map((u) => ({
+      id: u.id,
+      nome: u.nome,
+      categoria: u.categoria,
+    }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 
   const contratosOptions = Array.from(contratosSet).sort((a, b) =>
     a.localeCompare(b, "pt-BR", { numeric: true })
@@ -577,6 +587,7 @@ export async function getDashboardGerencialData(
 
   for (const unidade of unidadesAtivas) {
     if (filterCategoria && unidade.categoria !== filterCategoria) continue;
+    if (filterUnidadeId && unidade.id !== filterUnidadeId) continue;
     if (filterContrato && unidade.contratoGestao !== filterContrato) continue;
 
     const matchingLines: EnrichedLine[] = [];
@@ -592,8 +603,8 @@ export async function getDashboardGerencialData(
         },
         situacoes?.[linha.id]
       );
-      const statusKey = campos.statusContratoAtual?.trim() || NAO_INFORMADO_KEY;
-      const tipoKey = campos.tipoContratoAtual?.trim() || NAO_INFORMADO_KEY;
+      const statusKey = normalizarStatusContrato(campos.statusContratoAtual);
+      const tipoKey = normalizarTipoContrato(campos.tipoContratoAtual);
 
       if (filterCusteio && linha.custeio !== filterCusteio) continue;
       if (
@@ -656,8 +667,8 @@ export async function getDashboardGerencialData(
   let totalClassificadosTipo = 0;
   let totalNaoContratado = 0;
   let valorAnualNaoContratado = 0;
-  let totalNaoInformadoStatus = 0;
-  let valorAnualNaoInformadoStatus = 0;
+  const totalNaoInformadoStatus = 0;
+  const valorAnualNaoInformadoStatus = 0;
   let totalIndenizatorio = 0;
   let valorAnualIndenizatorio = 0;
 
@@ -676,23 +687,16 @@ export async function getDashboardGerencialData(
       regularMensalSum += linha.valorAtual;
     }
 
-    if (linha.statusKey !== NAO_INFORMADO_KEY) {
-      totalClassificadosStatus += 1;
-      if (linha.statusKey === "CONTRATO_EM_EXECUCAO") {
-        totalEmExecucao += 1;
-      }
-    } else {
-      totalNaoInformadoStatus += 1;
-      valorAnualNaoInformadoStatus += linha.valorAnualizado;
+    totalClassificadosStatus += 1;
+    if (linha.statusKey === "CONTRATO_EM_EXECUCAO") {
+      totalEmExecucao += 1;
     }
     if (linha.statusKey === "NAO_CONTRATADO") {
       totalNaoContratado += 1;
       valorAnualNaoContratado += linha.valorAnualizado;
     }
 
-    if (linha.tipoKey !== NAO_INFORMADO_KEY) {
-      totalClassificadosTipo += 1;
-    }
+    totalClassificadosTipo += 1;
     if (linha.tipoKey === "INDENIZATORIO") {
       totalIndenizatorio += 1;
       valorAnualIndenizatorio += linha.valorAnualizado;
@@ -1097,7 +1101,7 @@ export async function getDashboardGerencialData(
     filteredUnits.map((u) => u.contratoGestao)
   );
   const hasAnyFilter = Boolean(
-    filterCategoria || filterContrato || hasLineLevelFilter
+    filterCategoria || filterUnidadeId || filterContrato || hasLineLevelFilter
   );
 
   const revisoesNoEscopo = hasAnyFilter
@@ -1117,6 +1121,7 @@ export async function getDashboardGerencialData(
   return {
     filterOptions: {
       categorias: categoriasOptions,
+      unidades: unidadesOptions,
       contratos: contratosOptions,
       subcategorias: subcategoriasOptions,
       servicos: servicosOptions,

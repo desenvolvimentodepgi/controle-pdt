@@ -94,7 +94,7 @@ function mapStatusContrato(value: unknown): StatusContrato | null {
   if (normalized === "NÃO CONTRATADO" || normalized === "NAO CONTRATADO") {
     return "NAO_CONTRATADO";
   }
-  if (normalized === "N/A") return "N_A";
+  if (normalized === "N/A") return "NAO_CONTRATADO";
   return null;
 }
 
@@ -121,7 +121,7 @@ function mapTipoContrato(value: unknown): TipoContrato | null {
   ) {
     return "ATA_REGISTRO_PRECO";
   }
-  if (normalized === "N/A") return "N_A";
+  if (normalized === "N/A") return "NAO_CONTRATADO";
   return null;
 }
 

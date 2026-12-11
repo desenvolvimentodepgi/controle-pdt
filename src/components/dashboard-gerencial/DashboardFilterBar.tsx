@@ -28,6 +28,14 @@ const CUSTEIO_OPTIONS = [
   { value: "INVESTIMENTO", label: "Investimento (Único)" },
 ];
 
+function normalizeFilterText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
 export function DashboardFilterBar({
   filters,
   options,
@@ -35,9 +43,38 @@ export function DashboardFilterBar({
   onChange,
   onClearAll,
 }: DashboardFilterBarProps) {
+  const [unidadeOpen, setUnidadeOpen] = useState(false);
+  const [unidadeQuery, setUnidadeQuery] = useState("");
+  const unidadeBoxRef = useRef<HTMLDivElement | null>(null);
+
   const [serviceOpen, setServiceOpen] = useState(false);
   const [serviceQuery, setServiceQuery] = useState("");
   const serviceBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!unidadeOpen) return;
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        unidadeBoxRef.current &&
+        !unidadeBoxRef.current.contains(event.target as Node)
+      ) {
+        setUnidadeOpen(false);
+        setUnidadeQuery("");
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setUnidadeOpen(false);
+        setUnidadeQuery("");
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [unidadeOpen]);
 
   useEffect(() => {
     if (!serviceOpen) return;
@@ -49,19 +86,47 @@ export function DashboardFilterBar({
         setServiceOpen(false);
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setServiceOpen(false);
+      }
+    }
     document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [serviceOpen]);
 
-  const filteredServices = useMemo(() => {
-    const list = options?.servicos ?? [];
-    const q = serviceQuery.trim().toLowerCase();
+  const selectedUnidade = useMemo(() => {
+    if (!filters.unidadeId) return null;
+    return (
+      options?.unidades.find((item) => item.id === filters.unidadeId) ?? null
+    );
+  }, [filters.unidadeId, options?.unidades]);
+
+  const filteredUnidades = useMemo(() => {
+    const list = options?.unidades ?? [];
+    const q = normalizeFilterText(unidadeQuery);
     if (!q) return list;
     return list.filter(
       (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.subcategoria.toLowerCase().includes(q) ||
-        item.categoriaObjeto.toLowerCase().includes(q)
+        normalizeFilterText(item.nome).includes(q) ||
+        normalizeFilterText(item.categoria).includes(q) ||
+        normalizeFilterText(formatUnitCategoryLabel(item.categoria)).includes(q)
+    );
+  }, [options?.unidades, unidadeQuery]);
+
+  const filteredServices = useMemo(() => {
+    const list = options?.servicos ?? [];
+    const q = normalizeFilterText(serviceQuery);
+    if (!q) return list;
+    return list.filter(
+      (item) =>
+        normalizeFilterText(item.label).includes(q) ||
+        normalizeFilterText(item.subcategoria).includes(q) ||
+        normalizeFilterText(item.categoriaObjeto).includes(q)
     );
   }, [options?.servicos, serviceQuery]);
 
@@ -72,6 +137,13 @@ export function DashboardFilterBar({
       valueLabel: string;
     }> = [];
 
+    if (filters.unidadeId) {
+      chips.push({
+        key: "unidadeId",
+        label: "Unidade",
+        valueLabel: selectedUnidade?.nome ?? filters.unidadeId,
+      });
+    }
     if (filters.categoria) {
       chips.push({
         key: "categoria",
@@ -130,7 +202,12 @@ export function DashboardFilterBar({
     }
 
     return chips;
-  }, [filters, options?.statusContratos, options?.tiposContrato]);
+  }, [
+    filters,
+    options?.statusContratos,
+    options?.tiposContrato,
+    selectedUnidade?.nome,
+  ]);
 
   const selectClass =
     "w-full rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-60 transition-colors";
@@ -158,7 +235,127 @@ export function DashboardFilterBar({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2.5">
+        {/* Unidade (searchable/typeable combobox) */}
+        <div className="space-y-1 relative" ref={unidadeBoxRef}>
+          <label
+            htmlFor="dash-filter-unidade"
+            className="block text-[11px] font-medium text-slate-500"
+          >
+            Unidade
+          </label>
+          <div className="relative">
+            <input
+              id="dash-filter-unidade"
+              type="text"
+              role="combobox"
+              aria-expanded={unidadeOpen}
+              aria-autocomplete="list"
+              aria-controls="dash-filter-unidade-listbox"
+              value={unidadeOpen ? unidadeQuery : (selectedUnidade?.nome ?? "")}
+              onFocus={() => setUnidadeOpen(true)}
+              onChange={(e) => {
+                setUnidadeQuery(e.target.value);
+                if (!unidadeOpen) setUnidadeOpen(true);
+              }}
+              placeholder="Todas as unidades (digite para buscar)..."
+              disabled={loading && !options}
+              title={selectedUnidade?.nome || "Todas as unidades"}
+              className={`${selectClass} pr-7 truncate`}
+            />
+            {filters.unidadeId || unidadeQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange({ unidadeId: "" });
+                  setUnidadeQuery("");
+                  setUnidadeOpen(false);
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+                aria-label="Limpar filtro de unidade"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setUnidadeOpen((prev) => !prev)}
+                disabled={loading && !options}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                aria-label="Abrir lista de unidades"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {unidadeOpen ? (
+            <div
+              id="dash-filter-unidade-listbox"
+              role="listbox"
+              className="absolute left-0 z-30 mt-1 w-full sm:w-80 rounded-xl border border-slate-200 bg-white shadow-lg"
+            >
+              <div className="max-h-64 overflow-y-auto p-1">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={!filters.unidadeId}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onChange({ unidadeId: "" });
+                    setUnidadeOpen(false);
+                    setUnidadeQuery("");
+                  }}
+                  className={`w-full rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                    !filters.unidadeId
+                      ? "bg-blue-50 font-semibold text-blue-700"
+                      : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  Todas as unidades
+                </button>
+
+                {filteredUnidades.length === 0 ? (
+                  <div className="px-3 py-4 text-center text-xs text-slate-500">
+                    Nenhuma unidade encontrada.
+                  </div>
+                ) : (
+                  filteredUnidades.map((item) => {
+                    const active = filters.unidadeId === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          onChange({ unidadeId: item.id });
+                          setUnidadeOpen(false);
+                          setUnidadeQuery("");
+                        }}
+                        className={`w-full rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+                          active
+                            ? "bg-blue-50 text-blue-800"
+                            : "text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        <div className="text-xs font-medium leading-snug line-clamp-2">
+                          {item.nome}
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-500">
+                          {formatUnitCategoryLabel(item.categoria)}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
+
         {/* Tipo da Unidade */}
         <div className="space-y-1">
           <label

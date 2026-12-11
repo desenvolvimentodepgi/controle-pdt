@@ -39,7 +39,7 @@ export const labels: Record<string, string> = {
   SERVICO: "Ordem de Serviço",
   FORNECIMENTO: "Ordem de Fornecimento",
   NAO_INICIADO: "Não Iniciado",
-  ABERTA_LICITACAO: "Abertura do Processo Licitatório",
+  ABERTA_LICITACAO: "Processo Licitatório Aberto",
   ABERTA_ATA: "Abertura de Ata de Registro de Preço",
   ABERTA_EMERGENCIAL: "Abertura de Processo Emergencial",
   ABERTA_INDENIZATORIO: "Abertura de Processo Indenizatório",

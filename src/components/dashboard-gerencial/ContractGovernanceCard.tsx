@@ -26,6 +26,7 @@ const STATUS_COLORS: Record<string, string> = {
   CONTRATO_EM_EXECUCAO: "#059669", // emerald-600
   CONTRATO_ASSINADO: "#2563eb", // blue-600
   CONTRATACAO_EM_ANDAMENTO: "#d97706", // amber-600
+  PROCESSO_LICITATORIO_ABERTO: "#0284c7", // sky-600
   NAO_CONTRATADO: "#e11d48", // rose-600
   N_A: "#94a3b8", // slate-400
   NAO_INFORMADO: "#cbd5e1", // slate-300
@@ -36,6 +37,7 @@ const TIPO_COLORS: Record<string, string> = {
   EMERGENCIAL: "#7c3aed", // violet-600
   INDENIZATORIO: "#ea580c", // orange-600
   ATA_REGISTRO_PRECO: "#0891b2", // cyan-600
+  NAO_CONTRATADO: "#e11d48", // rose-600
   DISPENSA_LICITACAO: "#7c3aed", // violet-600 (legado)
   N_A: "#94a3b8", // slate-400
   NAO_INFORMADO: "#cbd5e1", // slate-300
@@ -52,7 +54,7 @@ function CustomGovernanceTooltip({ active, payload }: GovernanceTooltipProps) {
   if (!slice) return null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white/95 p-3 shadow-lg text-xs backdrop-blur-xs min-w-[200px]">
+    <div className="relative z-50 rounded-xl border border-slate-200 bg-white p-3 shadow-lg text-xs min-w-[200px]">
       <div className="font-semibold text-slate-900">{slice.label}</div>
       <div className="mt-2 space-y-1 tabular-nums">
         <div className="flex items-center justify-between gap-4">
@@ -168,48 +170,53 @@ export function ContractGovernanceCard({
         <div className="grid grid-cols-1 sm:grid-cols-12 items-center gap-3">
           {/* Donut Chart */}
           <div className="sm:col-span-5 relative h-[196px] w-full">
-            <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-              <PieChart>
-                <Pie
-                  data={slices}
-                  dataKey="qtdLinhas"
-                  nameKey="label"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={54}
-                  outerRadius={80}
-                  paddingAngle={2}
-                  stroke="#ffffff"
-                  strokeWidth={2}
-                  onClick={(_data, index) => {
-                    const slice = slices[index];
-                    if (slice?.key) handleSelect(slice.key);
-                  }}
-                  className="cursor-pointer focus:outline-none"
-                >
-                  {slices.map((slice) => {
-                    const dimmed = Boolean(activeKey) && activeKey !== slice.key;
-                    return (
-                      <Cell
-                        key={slice.key}
-                        fill={colorMap[slice.key] ?? "#64748b"}
-                        fillOpacity={dimmed ? 0.25 : 1}
-                      />
-                    );
-                  })}
-                </Pie>
-                <Tooltip content={<CustomGovernanceTooltip />} />
-              </PieChart>
-            </ResponsiveContainer>
-
             {/* Centered Total */}
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+            <div className="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center text-center">
               <span className="text-xl font-bold text-slate-900 tabular-nums leading-none">
                 {totalLinhas}
               </span>
               <span className="mt-1 text-[10px] font-medium uppercase tracking-wide text-slate-500">
                 {totalLinhas === 1 ? "linha" : "linhas"}
               </span>
+            </div>
+
+            <div className="relative z-10 h-full w-full">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                <PieChart>
+                  <Pie
+                    data={slices}
+                    dataKey="qtdLinhas"
+                    nameKey="label"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={54}
+                    outerRadius={80}
+                    paddingAngle={2}
+                    stroke="#ffffff"
+                    strokeWidth={2}
+                    onClick={(_data, index) => {
+                      const slice = slices[index];
+                      if (slice?.key) handleSelect(slice.key);
+                    }}
+                    className="cursor-pointer focus:outline-none"
+                  >
+                    {slices.map((slice) => {
+                      const dimmed = Boolean(activeKey) && activeKey !== slice.key;
+                      return (
+                        <Cell
+                          key={slice.key}
+                          fill={colorMap[slice.key] ?? "#64748b"}
+                          fillOpacity={dimmed ? 0.25 : 1}
+                        />
+                      );
+                    })}
+                  </Pie>
+                  <Tooltip
+                    content={<CustomGovernanceTooltip />}
+                    wrapperStyle={{ zIndex: 50, pointerEvents: "none" }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
             </div>
           </div>
 

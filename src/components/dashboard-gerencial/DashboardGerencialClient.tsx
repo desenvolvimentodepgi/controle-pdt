@@ -56,6 +56,7 @@ const ContractGovernanceCard = dynamic(
 
 function buildQueryString(filters: DashboardGerencialFilters): string {
   const params = new URLSearchParams();
+  if (filters.unidadeId) params.set("unidadeId", filters.unidadeId);
   if (filters.categoria) params.set("categoria", filters.categoria);
   if (filters.contratoGestao) params.set("contratoGestao", filters.contratoGestao);
   if (filters.custeio) params.set("custeio", filters.custeio);

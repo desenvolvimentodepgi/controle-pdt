@@ -57,8 +57,8 @@ model LinhaPdt {
   quantidade             Float?
   valorUnitario          Float?
   valorAtual             Float
-  statusContratoAtual    String?
-  tipoContratoAtual      String?
+  statusContratoAtual    String?             @default("NAO_CONTRATADO")
+  tipoContratoAtual      String?             @default("NAO_CONTRATADO")
   processoSeiContratacao String?
   fornecedorNome         String?
   observacao             String?

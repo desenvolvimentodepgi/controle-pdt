@@ -9,6 +9,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const response = await getDashboardGerencialData({
     categoria: searchParams.get("categoria") ?? undefined,
+    unidadeId: searchParams.get("unidadeId") ?? undefined,
     contratoGestao: searchParams.get("contratoGestao") ?? undefined,
     custeio: searchParams.get("custeio") ?? undefined,
     subcategoria: searchParams.get("subcategoria") ?? undefined,

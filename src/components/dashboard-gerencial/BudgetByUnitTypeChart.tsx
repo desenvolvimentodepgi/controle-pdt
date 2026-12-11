@@ -232,6 +232,7 @@ export function BudgetByUnitTypeChart({
               <Tooltip
                 content={<CustomUnitTypeTooltip />}
                 cursor={{ fill: "#f1f5f9", opacity: 0.7 }}
+                wrapperStyle={{ zIndex: 50, pointerEvents: "none" }}
               />
               <Bar
                 dataKey="valorRegularAnual"

@@ -12,8 +12,8 @@ export const STATUS_CONTRATO = [
   "CONTRATO_EM_EXECUCAO",
   "CONTRATO_ASSINADO",
   "CONTRATACAO_EM_ANDAMENTO",
+  "PROCESSO_LICITATORIO_ABERTO",
   "NAO_CONTRATADO",
-  "N_A",
 ] as const;
 export type StatusContrato = (typeof STATUS_CONTRATO)[number];
 export const StatusContratoSchema = z.enum(STATUS_CONTRATO);
@@ -23,10 +23,20 @@ export const TIPO_CONTRATO = [
   "EMERGENCIAL",
   "INDENIZATORIO",
   "ATA_REGISTRO_PRECO",
-  "N_A",
+  "NAO_CONTRATADO",
 ] as const;
 export type TipoContrato = (typeof TIPO_CONTRATO)[number];
 export const TipoContratoSchema = z.enum(TIPO_CONTRATO);
+
+const StatusContratoInputSchema = z.preprocess(
+  (val) => (val === null || val === "" || val === "N_A" ? "NAO_CONTRATADO" : val),
+  StatusContratoSchema
+);
+
+const TipoContratoInputSchema = z.preprocess(
+  (val) => (val === null || val === "" || val === "N_A" ? "NAO_CONTRATADO" : val),
+  TipoContratoSchema
+);
 
 export const TIPO_CUSTEIO_REVISAO = ["CUSTEIO_REGULAR", "INVESTIMENTO"] as const;
 export type TipoCusteioRevisao = (typeof TIPO_CUSTEIO_REVISAO)[number];
@@ -280,8 +290,8 @@ export const CreateLinhaPdtSchema = z.object({
   descricao: z.string().trim().min(2, "Descrição obrigatória"),
   custeio: CusteioSchema,
   valorAtual: z.number().min(0, "Valor não pode ser negativo"),
-  statusContratoAtual: StatusContratoSchema.nullable().optional(),
-  tipoContratoAtual: TipoContratoSchema.nullable().optional(),
+  statusContratoAtual: StatusContratoInputSchema.optional().default("NAO_CONTRATADO"),
+  tipoContratoAtual: TipoContratoInputSchema.optional().default("NAO_CONTRATADO"),
   processoSeiContratacao: z.string().trim().nullable().optional(),
   fornecedorNome: z.string().trim().nullable().optional(),
   observacao: z.string().trim().nullable().optional(),
@@ -298,8 +308,8 @@ export const CreateManualLinhaPdtSchema = CreateLinhaPdtSchema.extend({
 export const UpdateLinhaPdtSchema = CreateLinhaPdtSchema.omit({ unidadeId: true }).partial();
 
 export const UpdateLinhaContractFieldsSchema = z.object({
-  statusContratoAtual: StatusContratoSchema.nullable().optional(),
-  tipoContratoAtual: TipoContratoSchema.nullable().optional(),
+  statusContratoAtual: StatusContratoInputSchema.optional(),
+  tipoContratoAtual: TipoContratoInputSchema.optional(),
   processoSeiContratacao: z.string().trim().nullable().optional(),
   fornecedorNome: z.string().trim().nullable().optional(),
   observacao: z.string().trim().nullable().optional(),

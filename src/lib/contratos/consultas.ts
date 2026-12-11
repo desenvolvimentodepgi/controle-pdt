@@ -1194,7 +1194,9 @@ export async function situacaoContratualLinhas(
         linhaId: true,
         disputa: {
           select: {
-            processo: { select: { id: true, objeto: true, modalidade: true, sei: true } },
+            processo: {
+              select: { id: true, objeto: true, modalidade: true, sei: true, dataAbertura: true },
+            },
             tentativas: { orderBy: { rodada: "desc" }, take: 1, select: { resultado: true } },
           },
         },
@@ -1308,7 +1310,10 @@ export async function situacaoContratualLinhas(
         ? {
             processoId: processo.id,
             rota: "/licitacoes",
-            estagio: "EM_ANDAMENTO",
+            estagio:
+              processo.modalidade === "LICITATORIO" && Boolean(processo.dataAbertura)
+                ? "PROCESSO_LICITATORIO_ABERTO"
+                : "EM_ANDAMENTO",
             contratoNumero: null,
             nome: processo.objeto,
             fornecedor: null,

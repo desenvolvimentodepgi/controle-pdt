@@ -5,7 +5,11 @@ export interface LinhaCamposContratuais {
   processoSeiContratacao: string | null;
 }
 
-export type EstagioAtendimento = "EM_EXECUCAO" | "ASSINADO" | "EM_ANDAMENTO";
+export type EstagioAtendimento =
+  | "EM_EXECUCAO"
+  | "ASSINADO"
+  | "PROCESSO_LICITATORIO_ABERTO"
+  | "EM_ANDAMENTO";
 
 export interface ReferenciaAtendimentoResumo {
   processoId: string;
@@ -28,15 +32,24 @@ export interface SituacaoContratualResumo {
   historico: ReferenciaAtendimentoResumo[];
 }
 
-function normalizarTipoContrato(tipo: string | null): string | null {
-  if (tipo === "DISPENSA_LICITACAO") return "EMERGENCIAL";
-  return tipo;
+export function normalizarStatusContrato(status: string | null | undefined): string {
+  const trimmed = status?.trim();
+  if (!trimmed || trimmed === "N_A") return "NAO_CONTRATADO";
+  return trimmed;
+}
+
+export function normalizarTipoContrato(tipo: string | null | undefined): string {
+  const trimmed = tipo?.trim();
+  if (!trimmed || trimmed === "N_A") return "NAO_CONTRATADO";
+  if (trimmed === "DISPENSA_LICITACAO") return "EMERGENCIAL";
+  return trimmed;
 }
 
 /**
  * Pure helper (safe for client & server) that derives the effective contractual
  * status/type/supplier/SEI fields for a PDT line from its real Gestão de Contratos /
- * Gestão de Licitações state, falling back to stored manual fields when unmanaged.
+ * Gestão de Licitações state, falling back to stored manual fields (normalized to
+ * "NAO_CONTRATADO" instead of null/"N_A").
  */
 export function derivarCamposContratuais(
   linha: LinhaCamposContratuais,
@@ -55,8 +68,13 @@ export function derivarCamposContratuais(
       situacao.sucessor.estagio === "ASSINADO" ||
       Boolean(situacao.sucessor.contratoNumero) ||
       situacao.sucessor.rota === "/contratos";
+    const statusContratoAtual = isAssinado
+      ? "CONTRATO_ASSINADO"
+      : situacao.sucessor.estagio === "PROCESSO_LICITATORIO_ABERTO"
+        ? "PROCESSO_LICITATORIO_ABERTO"
+        : "CONTRATACAO_EM_ANDAMENTO";
     return {
-      statusContratoAtual: isAssinado ? "CONTRATO_ASSINADO" : "CONTRATACAO_EM_ANDAMENTO",
+      statusContratoAtual,
       tipoContratoAtual: normalizarTipoContrato(situacao.sucessor.tipo),
       fornecedorNome: situacao.sucessor.fornecedor ?? linha.fornecedorNome,
       processoSeiContratacao: situacao.sucessor.sei ?? linha.processoSeiContratacao,
@@ -65,13 +83,13 @@ export function derivarCamposContratuais(
   if (situacao && situacao.historico.length > 0) {
     return {
       statusContratoAtual: "NAO_CONTRATADO",
-      tipoContratoAtual: null,
+      tipoContratoAtual: "NAO_CONTRATADO",
       fornecedorNome: null,
       processoSeiContratacao: null,
     };
   }
   return {
-    statusContratoAtual: linha.statusContratoAtual,
+    statusContratoAtual: normalizarStatusContrato(linha.statusContratoAtual),
     tipoContratoAtual: normalizarTipoContrato(linha.tipoContratoAtual),
     fornecedorNome: linha.fornecedorNome,
     processoSeiContratacao: linha.processoSeiContratacao,

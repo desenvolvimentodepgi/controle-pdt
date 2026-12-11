@@ -3,6 +3,7 @@ import type { StatusRevisao } from "@/types/domain";
 
 export interface DashboardGerencialFilters {
   categoria: string;
+  unidadeId: string;
   contratoGestao: string;
   custeio: string;
   subcategoria: string;
@@ -13,6 +14,7 @@ export interface DashboardGerencialFilters {
 
 export const EMPTY_DASHBOARD_FILTERS: DashboardGerencialFilters = {
   categoria: "",
+  unidadeId: "",
   contratoGestao: "",
   custeio: "",
   subcategoria: "",
@@ -26,6 +28,12 @@ export interface FilterOptionItem {
   label: string;
 }
 
+export interface UnidadeFilterOption {
+  id: string;
+  nome: string;
+  categoria: string;
+}
+
 export interface ServicoFilterOption {
   value: string;
   label: string;
@@ -35,6 +43,7 @@ export interface ServicoFilterOption {
 
 export interface DashboardFilterOptions {
   categorias: string[];
+  unidades: UnidadeFilterOption[];
   contratos: string[];
   subcategorias: string[];
   servicos: ServicoFilterOption[];
