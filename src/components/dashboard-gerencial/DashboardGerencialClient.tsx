@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { AlertCircle, BarChart3, RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw, RotateCcw } from "lucide-react";
 import { DashboardFilterBar } from "@/components/dashboard-gerencial/DashboardFilterBar";
 import { ExecutiveFinancialTable } from "@/components/dashboard-gerencial/ExecutiveFinancialTable";
 import { HeroKpiSection } from "@/components/dashboard-gerencial/HeroKpiSection";
@@ -16,23 +16,23 @@ import {
 
 function BudgetChartSkeleton() {
   return (
-    <section className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs space-y-3">
-      <div className="h-5 w-52 animate-pulse rounded bg-slate-200" />
-      <div className="h-3.5 w-64 animate-pulse rounded bg-slate-100" />
-      <div className="h-[260px] animate-pulse rounded-lg bg-slate-100" />
+    <section className="lg:col-span-7 surface-card rounded-xl p-5 space-y-3">
+      <div className="surface-inset h-5 w-52 animate-pulse rounded" />
+      <div className="surface-inset h-3.5 w-64 animate-pulse rounded" />
+      <div className="surface-inset h-[260px] animate-pulse rounded-lg" />
     </section>
   );
 }
 
 function GovernanceCardSkeleton() {
   return (
-    <section className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs space-y-3">
-      <div className="h-5 w-44 animate-pulse rounded bg-slate-200" />
-      <div className="h-3.5 w-36 animate-pulse rounded bg-slate-100" />
-      <div className="h-[220px] animate-pulse rounded-lg bg-slate-100" />
+    <section className="lg:col-span-5 surface-card rounded-xl p-5 space-y-3">
+      <div className="surface-inset h-5 w-44 animate-pulse rounded" />
+      <div className="surface-inset h-3.5 w-36 animate-pulse rounded" />
+      <div className="surface-inset h-[220px] animate-pulse rounded-lg" />
       <div className="grid grid-cols-2 gap-2 pt-2">
-        <div className="h-14 animate-pulse rounded-lg bg-slate-100" />
-        <div className="h-14 animate-pulse rounded-lg bg-slate-100" />
+        <div className="surface-inset h-14 animate-pulse rounded-lg" />
+        <div className="surface-inset h-14 animate-pulse rounded-lg" />
       </div>
     </section>
   );
@@ -152,62 +152,107 @@ export function DashboardGerencialClient({
   }, []);
 
   const kpis = data.kpis;
+  const activeFilterCount = Object.values(filters).filter(Boolean).length;
 
   return (
     <div className="space-y-5">
-      {/* Header Executivo */}
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-700 text-white shadow-xs">
-              <BarChart3 className="h-4.5 w-4.5" />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+      {/* Sticky Header Executivo + Filtros Analíticos */}
+      <div
+        className="sticky top-0 z-20 -mx-4 px-4 pt-1 pb-3 sm:-mx-6 sm:px-6 space-y-3"
+        style={{
+          backgroundColor: "var(--bg-canvas)",
+          borderBottom: "1px solid var(--border-hairline)",
+        }}
+      >
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight">
               Dashboard Gerencial
             </h1>
-          </div>
-          <p className="mt-1 text-xs sm:text-sm text-slate-600">
-            Visão executiva anualizada dos Planos de Trabalho e governança contratual.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Scope Pill */}
-          <div className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs tabular-nums">
-            <span
-              className={`h-2 w-2 rounded-full ${
-                loading ? "bg-amber-500 animate-pulse" : "bg-emerald-500"
-              }`}
-            />
-            <span>
-              <strong className="text-slate-900">{kpis.totalUnidades}</strong>{" "}
-              {kpis.totalUnidades === 1 ? "unidade" : "unidades"} ·{" "}
-              <strong className="text-slate-900">{kpis.totalLinhas}</strong>{" "}
-              {kpis.totalLinhas === 1 ? "linha" : "linhas"} no recorte
-            </span>
+            <p
+              className="mt-0.5 text-xs"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Visão executiva anualizada dos Planos de Trabalho e governança contratual.
+            </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadData(filters)}
-            disabled={loading}
-            title="Atualizar dados"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-2xs hover:bg-slate-50 disabled:opacity-60 transition-colors"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            <span className="hidden sm:inline">Atualizar</span>
-          </button>
-        </div>
-      </header>
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Scope Pill */}
+            <div
+              className="surface-card inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium tabular-nums"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${loading ? "animate-pulse" : ""}`}
+                style={{
+                  backgroundColor: loading ? "var(--amber)" : "var(--emerald)",
+                }}
+              />
+              <span>
+                <strong style={{ color: "var(--text-primary)" }}>
+                  {kpis.totalUnidades}
+                </strong>{" "}
+                {kpis.totalUnidades === 1 ? "unidade" : "unidades"} ·{" "}
+                <strong style={{ color: "var(--text-primary)" }}>
+                  {kpis.totalLinhas}
+                </strong>{" "}
+                {kpis.totalLinhas === 1 ? "linha" : "linhas"} no recorte
+              </span>
+            </div>
 
-      {/* Filter Bar */}
-      <DashboardFilterBar
-        filters={filters}
-        options={data.filterOptions}
-        loading={loading}
-        onChange={handleFilterChange}
-        onClearAll={handleClearAll}
-      />
+            <button
+              type="button"
+              onClick={() => void loadData(filters)}
+              disabled={loading}
+              title="Atualizar dados"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-60 transition-opacity hover:opacity-90"
+              style={{
+                backgroundColor: "var(--bg-card)",
+                border: "1px solid var(--border-strong)",
+                color: "var(--text-primary)",
+              }}
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              <span className="hidden sm:inline">Atualizar</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleClearAll}
+              disabled={activeFilterCount === 0}
+              title="Limpar todos os filtros"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all shadow-sm disabled:opacity-55 hover:opacity-90"
+              style={
+                activeFilterCount > 0
+                  ? {
+                      backgroundColor: "var(--brand)",
+                      border: "1px solid var(--brand)",
+                      color: "#ffffff",
+                    }
+                  : {
+                      backgroundColor: "var(--brand-soft)",
+                      border: "1px solid var(--brand-border)",
+                      color: "var(--brand-text)",
+                    }
+              }
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>
+                Limpar filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+              </span>
+            </button>
+          </div>
+        </header>
+
+        {/* Filter Bar */}
+        <DashboardFilterBar
+          filters={filters}
+          options={data.filterOptions}
+          loading={loading}
+          onChange={handleFilterChange}
+        />
+      </div>
 
       {/* Error State */}
       {error ? (

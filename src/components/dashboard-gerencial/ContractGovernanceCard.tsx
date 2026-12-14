@@ -23,24 +23,24 @@ interface ContractGovernanceCardProps {
 }
 
 const STATUS_COLORS: Record<string, string> = {
-  CONTRATO_EM_EXECUCAO: "#059669", // emerald-600
-  CONTRATO_ASSINADO: "#2563eb", // blue-600
-  CONTRATACAO_EM_ANDAMENTO: "#d97706", // amber-600
-  PROCESSO_LICITATORIO_ABERTO: "#0284c7", // sky-600
-  NAO_CONTRATADO: "#e11d48", // rose-600
-  N_A: "#94a3b8", // slate-400
-  NAO_INFORMADO: "#cbd5e1", // slate-300
+  CONTRATO_EM_EXECUCAO: "var(--emerald)",
+  CONTRATO_ASSINADO: "var(--brand)",
+  CONTRATACAO_EM_ANDAMENTO: "var(--amber)",
+  PROCESSO_LICITATORIO_ABERTO: "var(--sky)",
+  NAO_CONTRATADO: "var(--rose)",
+  N_A: "#94a3b8",
+  NAO_INFORMADO: "var(--border-strong)",
 };
 
 const TIPO_COLORS: Record<string, string> = {
-  LICITATORIO: "#1d4ed8", // blue-700
-  EMERGENCIAL: "#7c3aed", // violet-600
-  INDENIZATORIO: "#ea580c", // orange-600
-  ATA_REGISTRO_PRECO: "#0891b2", // cyan-600
-  NAO_CONTRATADO: "#e11d48", // rose-600
-  DISPENSA_LICITACAO: "#7c3aed", // violet-600 (legado)
-  N_A: "#94a3b8", // slate-400
-  NAO_INFORMADO: "#cbd5e1", // slate-300
+  LICITATORIO: "var(--brand)",
+  EMERGENCIAL: "#7c3aed",
+  INDENIZATORIO: "var(--amber)",
+  ATA_REGISTRO_PRECO: "var(--sky)",
+  NAO_CONTRATADO: "var(--rose)",
+  DISPENSA_LICITACAO: "#8b5cf6",
+  N_A: "#94a3b8",
+  NAO_INFORMADO: "var(--border-strong)",
 };
 
 interface GovernanceTooltipProps {
@@ -54,18 +54,23 @@ function CustomGovernanceTooltip({ active, payload }: GovernanceTooltipProps) {
   if (!slice) return null;
 
   return (
-    <div className="relative z-50 rounded-xl border border-slate-200 bg-white p-3 shadow-lg text-xs min-w-[200px]">
-      <div className="font-semibold text-slate-900">{slice.label}</div>
+    <div
+      className="surface-card relative z-50 rounded-xl p-3 shadow-lg text-xs min-w-[200px]"
+      style={{ borderColor: "var(--border-strong)" }}
+    >
+      <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
+        {slice.label}
+      </div>
       <div className="mt-2 space-y-1 tabular-nums">
         <div className="flex items-center justify-between gap-4">
-          <span className="text-slate-500">Linhas</span>
-          <span className="font-semibold text-slate-900">
+          <span style={{ color: "var(--text-muted)" }}>Linhas</span>
+          <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
             {slice.qtdLinhas} ({formatPercentBR(slice.pctLinhas)})
           </span>
         </div>
         <div className="flex items-center justify-between gap-4">
-          <span className="text-slate-500">Valor Anualizado</span>
-          <span className="font-semibold text-blue-700">
+          <span style={{ color: "var(--text-muted)" }}>Valor Anualizado</span>
+          <span className="font-semibold" style={{ color: "var(--brand-text)" }}>
             {formatCurrencyBRL(slice.valorTotalAnualizado)}
           </span>
         </div>
@@ -106,15 +111,19 @@ export function ContractGovernanceCard({
   }
 
   return (
-    <section className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs flex flex-col justify-between gap-3">
+    <section className="lg:col-span-5 surface-card rounded-xl p-5 flex flex-col justify-between gap-3.5">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm sm:text-base font-semibold text-slate-900">
-            Governança Contratual
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <h2 className="text-sm font-semibold">Governança Contratual</h2>
+          <p
+            className="text-xs mt-0.5"
+            style={{ color: "var(--text-muted)" }}
+          >
             Preenchimento:{" "}
-            <strong className="text-slate-700 tabular-nums">
+            <strong
+              className="tabular-nums"
+              style={{ color: "var(--text-primary)" }}
+            >
               {formatPercentBR(fillRate)}
             </strong>{" "}
             das linhas
@@ -122,7 +131,11 @@ export function ContractGovernanceCard({
         </div>
 
         <div
-          className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 text-[11px] font-medium"
+          className="inline-flex rounded-lg p-0.5 text-[11px] font-medium"
+          style={{
+            backgroundColor: "var(--bg-inset)",
+            border: "1px solid var(--border-hairline)",
+          }}
           role="tablist"
           aria-label="Dimensão de governança contratual"
         >
@@ -131,11 +144,16 @@ export function ContractGovernanceCard({
             role="tab"
             aria-selected={mode === "status"}
             onClick={() => setMode("status")}
-            className={`rounded-md px-2.5 py-1 transition-colors ${
+            className="rounded-md px-2.5 py-1 transition-colors"
+            style={
               mode === "status"
-                ? "bg-white text-blue-700 shadow-2xs font-semibold"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+                ? {
+                    backgroundColor: "var(--bg-card)",
+                    color: "var(--text-primary)",
+                    fontWeight: 600,
+                  }
+                : { color: "var(--text-muted)" }
+            }
           >
             Status
           </button>
@@ -144,11 +162,16 @@ export function ContractGovernanceCard({
             role="tab"
             aria-selected={mode === "tipo"}
             onClick={() => setMode("tipo")}
-            className={`rounded-md px-2.5 py-1 transition-colors ${
+            className="rounded-md px-2.5 py-1 transition-colors"
+            style={
               mode === "tipo"
-                ? "bg-white text-blue-700 shadow-2xs font-semibold"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+                ? {
+                    backgroundColor: "var(--bg-card)",
+                    color: "var(--text-primary)",
+                    fontWeight: 600,
+                  }
+                : { color: "var(--text-muted)" }
+            }
           >
             Tipo de Contrato
           </button>
@@ -156,12 +179,18 @@ export function ContractGovernanceCard({
       </div>
 
       {loading && slices.length === 0 ? (
-        <div className="h-[220px] flex items-center justify-center text-xs text-slate-400">
+        <div
+          className="h-[220px] flex items-center justify-center text-xs"
+          style={{ color: "var(--text-muted)" }}
+        >
           Carregando governança contratual...
         </div>
       ) : slices.length === 0 ? (
-        <div className="h-[220px] flex flex-col items-center justify-center gap-2 text-center text-slate-500">
-          <ShieldAlert className="h-7 w-7 text-slate-300" />
+        <div
+          className="h-[220px] flex flex-col items-center justify-center gap-2 text-center"
+          style={{ color: "var(--text-muted)" }}
+        >
+          <ShieldAlert className="h-7 w-7 opacity-40" />
           <p className="text-xs font-medium">
             Sem linhas no recorte selecionado.
           </p>
@@ -172,52 +201,56 @@ export function ContractGovernanceCard({
           <div className="sm:col-span-5 relative h-[196px] w-full">
             {/* Centered Total */}
             <div className="pointer-events-none absolute inset-0 z-0 flex flex-col items-center justify-center text-center">
-              <span className="text-xl font-bold text-slate-900 tabular-nums leading-none">
+              <span
+                className="text-xl font-bold tabular-nums leading-none"
+                style={{ color: "var(--text-primary)" }}
+              >
                 {totalLinhas}
               </span>
-              <span className="mt-1 text-[10px] font-medium uppercase tracking-wide text-slate-500">
+              <span
+                className="mt-1 text-[10px] font-semibold uppercase tracking-wider"
+                style={{ color: "var(--text-muted)" }}
+              >
                 {totalLinhas === 1 ? "linha" : "linhas"}
               </span>
             </div>
 
-            <div className="relative z-10 h-full w-full">
-              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                <PieChart>
-                  <Pie
-                    data={slices}
-                    dataKey="qtdLinhas"
-                    nameKey="label"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={54}
-                    outerRadius={80}
-                    paddingAngle={2}
-                    stroke="#ffffff"
-                    strokeWidth={2}
-                    onClick={(_data, index) => {
-                      const slice = slices[index];
-                      if (slice?.key) handleSelect(slice.key);
-                    }}
-                    className="cursor-pointer focus:outline-none"
-                  >
-                    {slices.map((slice) => {
-                      const dimmed = Boolean(activeKey) && activeKey !== slice.key;
-                      return (
-                        <Cell
-                          key={slice.key}
-                          fill={colorMap[slice.key] ?? "#64748b"}
-                          fillOpacity={dimmed ? 0.25 : 1}
-                        />
-                      );
-                    })}
-                  </Pie>
-                  <Tooltip
-                    content={<CustomGovernanceTooltip />}
-                    wrapperStyle={{ zIndex: 50, pointerEvents: "none" }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
+            <ResponsiveContainer width="100%" height="100%" minWidth={0} className="relative z-10">
+              <PieChart>
+                <Pie
+                  data={slices}
+                  dataKey="qtdLinhas"
+                  nameKey="label"
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={54}
+                  outerRadius={80}
+                  paddingAngle={2}
+                  stroke="var(--bg-card)"
+                  strokeWidth={2}
+                  onClick={(_data, index) => {
+                    const slice = slices[index];
+                    if (slice?.key) handleSelect(slice.key);
+                  }}
+                  className="cursor-pointer focus:outline-none"
+                >
+                  {slices.map((slice) => {
+                    const dimmed = Boolean(activeKey) && activeKey !== slice.key;
+                    return (
+                      <Cell
+                        key={slice.key}
+                        fill={colorMap[slice.key] ?? "#64748b"}
+                        fillOpacity={dimmed ? 0.25 : 1}
+                      />
+                    );
+                  })}
+                </Pie>
+                <Tooltip
+                  wrapperStyle={{ zIndex: 30 }}
+                  content={<CustomGovernanceTooltip />}
+                />
+              </PieChart>
+            </ResponsiveContainer>
           </div>
 
           {/* Interactive Custom Legend */}
@@ -230,11 +263,20 @@ export function ContractGovernanceCard({
                   key={slice.key}
                   type="button"
                   onClick={() => handleSelect(slice.key)}
-                  className={`w-full flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left transition-colors ${
+                  className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-opacity ${
+                    dimmed ? "opacity-55" : ""
+                  }`}
+                  style={
                     isSelected
-                      ? "border-blue-300 bg-blue-50/70"
-                      : "border-transparent hover:border-slate-200 hover:bg-slate-50"
-                  } ${dimmed ? "opacity-55" : ""}`}
+                      ? {
+                          backgroundColor: "var(--brand-soft)",
+                          border: "1px solid var(--brand-border)",
+                        }
+                      : {
+                          backgroundColor: "var(--bg-inset)",
+                          border: "1px solid var(--border-hairline)",
+                        }
+                  }
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span
@@ -243,15 +285,24 @@ export function ContractGovernanceCard({
                         backgroundColor: colorMap[slice.key] ?? "#64748b",
                       }}
                     />
-                    <span className="text-xs font-medium text-slate-700 truncate">
+                    <span
+                      className="text-xs font-medium truncate"
+                      style={{ color: "var(--text-primary)" }}
+                    >
                       {slice.label}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 tabular-nums">
-                    <span className="text-[11px] font-semibold text-slate-900">
+                    <span
+                      className="text-[11px] font-semibold"
+                      style={{ color: "var(--text-primary)" }}
+                    >
                       {slice.qtdLinhas}
                     </span>
-                    <span className="text-[11px] text-slate-500 w-11 text-right">
+                    <span
+                      className="text-[11px] w-11 text-right"
+                      style={{ color: "var(--text-muted)" }}
+                    >
                       {formatPercentBR(slice.pctLinhas)}
                     </span>
                   </div>
@@ -263,7 +314,10 @@ export function ContractGovernanceCard({
       )}
 
       {/* Risk Callouts: Não Contratado & Indenizatório */}
-      <div className="grid grid-cols-2 gap-2 pt-2.5 border-t border-slate-100">
+      <div
+        className="grid grid-cols-2 gap-2 pt-2.5"
+        style={{ borderTop: "1px solid var(--border-hairline)" }}
+      >
         <button
           type="button"
           onClick={() => {
@@ -272,21 +326,33 @@ export function ContractGovernanceCard({
               selectedStatusContrato === "NAO_CONTRATADO" ? "" : "NAO_CONTRATADO"
             );
           }}
-          className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
-            selectedStatusContrato === "NAO_CONTRATADO"
-              ? "border-rose-400 bg-rose-50"
-              : "border-rose-200/80 bg-rose-50/50 hover:bg-rose-50"
-          }`}
+          className="rounded-lg px-2.5 py-2 text-left transition-opacity hover:opacity-90"
+          style={{
+            backgroundColor: "var(--rose-soft)",
+            border:
+              selectedStatusContrato === "NAO_CONTRATADO"
+                ? "1px solid var(--rose)"
+                : "1px solid var(--rose-border)",
+          }}
         >
-          <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-rose-700">
+          <div
+            className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide"
+            style={{ color: "var(--rose)" }}
+          >
             <AlertTriangle className="h-3 w-3 shrink-0" />
             <span>Não Contratado</span>
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-1 tabular-nums">
-            <span className="text-xs font-bold text-rose-900">
+            <span
+              className="text-xs font-bold"
+              style={{ color: "var(--text-primary)" }}
+            >
               {formatCompactBRL(kpis?.valorAnualNaoContratado ?? 0)}
             </span>
-            <span className="text-[10px] font-medium text-rose-700">
+            <span
+              className="text-[10px] font-medium"
+              style={{ color: "var(--rose)" }}
+            >
               {kpis?.totalNaoContratado ?? 0} linhas
             </span>
           </div>
@@ -300,21 +366,33 @@ export function ContractGovernanceCard({
               selectedTipoContrato === "INDENIZATORIO" ? "" : "INDENIZATORIO"
             );
           }}
-          className={`rounded-lg border px-2.5 py-2 text-left transition-colors ${
-            selectedTipoContrato === "INDENIZATORIO"
-              ? "border-orange-400 bg-orange-50"
-              : "border-orange-200/80 bg-orange-50/50 hover:bg-orange-50"
-          }`}
+          className="rounded-lg px-2.5 py-2 text-left transition-opacity hover:opacity-90"
+          style={{
+            backgroundColor: "var(--amber-soft)",
+            border:
+              selectedTipoContrato === "INDENIZATORIO"
+                ? "1px solid var(--amber)"
+                : "1px solid var(--amber-border)",
+          }}
         >
-          <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-orange-700">
+          <div
+            className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide"
+            style={{ color: "var(--amber)" }}
+          >
             <ShieldAlert className="h-3 w-3 shrink-0" />
             <span>Indenizatório</span>
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-1 tabular-nums">
-            <span className="text-xs font-bold text-orange-900">
+            <span
+              className="text-xs font-bold"
+              style={{ color: "var(--text-primary)" }}
+            >
               {formatCompactBRL(kpis?.valorAnualIndenizatorio ?? 0)}
             </span>
-            <span className="text-[10px] font-medium text-orange-700">
+            <span
+              className="text-[10px] font-medium"
+              style={{ color: "var(--amber)" }}
+            >
               {kpis?.totalIndenizatorio ?? 0} linhas
             </span>
           </div>

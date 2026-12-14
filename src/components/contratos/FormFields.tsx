@@ -526,14 +526,26 @@ export function SeletorItemUnidade({
   onChange: (next: ItemSelecaoState) => void;
   disabledLinhaIds?: Set<string>;
 }) {
+  const [modoBusca, setModoBusca] = useState<"unidade" | "item">("unidade");
   const [buscaUnidade, setBuscaUnidade] = useState("");
   const [buscaLinha, setBuscaLinha] = useState("");
+  const [buscaItemGlobal, setBuscaItemGlobal] = useState("");
+  const [itemGrupoKey, setItemGrupoKey] = useState("");
+  const [buscaUnidadeDoItem, setBuscaUnidadeDoItem] = useState("");
 
   const isSede = value.unidadeKey === SEDE_EMSERH_KEY;
   const unidadeSelecionada = useMemo(
     () => (value.unidadeKey && !isSede ? catalogo.unidades.find((u) => u.id === value.unidadeKey) ?? null : null),
     [catalogo.unidades, value.unidadeKey, isSede],
   );
+
+  const unidadesById = useMemo(() => {
+    const map = new Map<string, (typeof catalogo.unidades)[number]>();
+    for (const u of catalogo.unidades) {
+      map.set(u.id, u);
+    }
+    return map;
+  }, [catalogo.unidades]);
 
   const contagemPorUnidade = useMemo(() => {
     const map = new Map<string, number>();
@@ -542,6 +554,75 @@ export function SeletorItemUnidade({
     }
     return map;
   }, [catalogo.linhas]);
+
+  const gruposDeItens = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        descricao: string;
+        linhas: typeof catalogo.linhas;
+        codigos: string[];
+      }
+    >();
+
+    for (const linha of catalogo.linhas) {
+      const key = normalizeSearchPT(linha.descricao);
+      if (!key) continue;
+      let grupo = map.get(key);
+      if (!grupo) {
+        grupo = {
+          key,
+          descricao: linha.descricao.trim(),
+          linhas: [],
+          codigos: [],
+        };
+        map.set(key, grupo);
+      }
+      grupo.linhas.push(linha);
+      if (linha.codigoLinha && !grupo.codigos.includes(linha.codigoLinha)) {
+        grupo.codigos.push(linha.codigoLinha);
+      }
+    }
+
+    return Array.from(map.values()).sort((a, b) =>
+      a.descricao.localeCompare(b.descricao, "pt-BR"),
+    );
+  }, [catalogo.linhas]);
+
+  const gruposFiltrados = useMemo(() => {
+    const q = normalizeSearchPT(buscaItemGlobal);
+    if (!q) return gruposDeItens;
+    return gruposDeItens.filter(
+      (g) =>
+        g.key.includes(q) ||
+        g.codigos.some((c) => normalizeSearchPT(c).includes(q)),
+    );
+  }, [gruposDeItens, buscaItemGlobal]);
+
+  const grupoSelecionado = useMemo(
+    () => (itemGrupoKey ? gruposDeItens.find((g) => g.key === itemGrupoKey) ?? null : null),
+    [gruposDeItens, itemGrupoKey],
+  );
+
+  const linhasDoGrupoFiltradas = useMemo(() => {
+    if (!grupoSelecionado) return [];
+    const q = normalizeSearchPT(buscaUnidadeDoItem);
+    const items = grupoSelecionado.linhas
+      .map((linha) => ({
+        linha,
+        unidade: unidadesById.get(linha.unidadeId),
+      }))
+      .filter((entry): entry is { linha: (typeof catalogo.linhas)[number]; unidade: (typeof catalogo.unidades)[number] } => Boolean(entry.unidade))
+      .sort((a, b) => a.unidade.nome.localeCompare(b.unidade.nome, "pt-BR"));
+
+    if (!q) return items;
+    return items.filter(
+      (entry) =>
+        normalizeSearchPT(entry.unidade.nome).includes(q) ||
+        (entry.linha.codigoLinha ? normalizeSearchPT(entry.linha.codigoLinha).includes(q) : false),
+    );
+  }, [grupoSelecionado, buscaUnidadeDoItem, unidadesById]);
 
   const unidadesFiltradas = useMemo(() => {
     const q = normalizeSearchPT(buscaUnidade);
@@ -578,6 +659,22 @@ export function SeletorItemUnidade({
 
   const isOutro = value.linhaKey === OUTRO_KEY;
 
+  function alternarModo(proximoModo: "unidade" | "item") {
+    if (proximoModo === modoBusca) return;
+    setModoBusca(proximoModo);
+    setBuscaUnidade("");
+    setBuscaLinha("");
+    setBuscaItemGlobal("");
+    setItemGrupoKey("");
+    setBuscaUnidadeDoItem("");
+    onChange({
+      unidadeKey: "",
+      linhaKey: "",
+      descricaoCustom: "",
+      custeio: "REGULAR",
+    });
+  }
+
   function escolherUnidade(key: string) {
     setBuscaUnidade("");
     setBuscaLinha("");
@@ -609,10 +706,233 @@ export function SeletorItemUnidade({
     });
   }
 
+  function escolherGrupoItem(key: string) {
+    setItemGrupoKey(key);
+    setBuscaItemGlobal("");
+    setBuscaUnidadeDoItem("");
+    onChange({
+      unidadeKey: "",
+      linhaKey: "",
+      descricaoCustom: "",
+      custeio: "REGULAR",
+    });
+  }
+
+  function escolherLinhaNoModoItem(linha: (typeof catalogo.linhas)[number]) {
+    setBuscaUnidadeDoItem("");
+    onChange({
+      unidadeKey: linha.unidadeId,
+      linhaKey: linha.id,
+      descricaoCustom: "",
+      custeio: linha.custeio === "INVESTIMENTO" ? "INVESTIMENTO" : "REGULAR",
+    });
+  }
+
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3">
-      {/* Etapa 1: Unidade ou Sede EMSERH */}
-      <div className="space-y-2">
+      {/* Modo de pesquisa */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+        <span className="text-xs font-medium text-slate-600">Ordem da pesquisa:</span>
+        <div
+          className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs"
+          role="tablist"
+          aria-label="Ordem de pesquisa de item e unidade"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={modoBusca === "unidade"}
+            onClick={() => alternarModo("unidade")}
+            className={
+              "rounded-md px-2.5 py-1 font-semibold transition-colors " +
+              (modoBusca === "unidade"
+                ? "bg-white text-slate-900 shadow-xs"
+                : "text-slate-600 hover:text-slate-900")
+            }
+          >
+            Unidade → Item
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={modoBusca === "item"}
+            onClick={() => alternarModo("item")}
+            className={
+              "rounded-md px-2.5 py-1 font-semibold transition-colors " +
+              (modoBusca === "item"
+                ? "bg-white text-slate-900 shadow-xs"
+                : "text-slate-600 hover:text-slate-900")
+            }
+          >
+            Item → Unidade
+          </button>
+        </div>
+      </div>
+
+      {modoBusca === "item" ? (
+        <>
+          {/* Etapa 1 (Modo Item): Item do Plano de Trabalho */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-slate-900">1. Item do Plano de Trabalho</span>
+              {grupoSelecionado && (
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-blue-700 hover:underline"
+                  onClick={() => escolherGrupoItem("")}
+                >
+                  Trocar item
+                </button>
+              )}
+            </div>
+
+            {!grupoSelecionado ? (
+              <div className="space-y-2">
+                <input
+                  type="search"
+                  className={inputClass}
+                  value={buscaItemGlobal}
+                  onChange={(e) => setBuscaItemGlobal(e.target.value)}
+                  placeholder="Buscar item ou serviço no PDT..."
+                  aria-label="Buscar item ou serviço no PDT"
+                />
+                <div className="max-h-52 overflow-auto rounded-lg border border-slate-200 bg-white divide-y divide-slate-100">
+                  {gruposFiltrados.map((grupo) => (
+                    <button
+                      key={grupo.key}
+                      type="button"
+                      onClick={() => escolherGrupoItem(grupo.key)}
+                      className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-800 hover:bg-blue-50"
+                    >
+                      <span className="min-w-0 font-medium leading-snug">{grupo.descricao}</span>
+                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">
+                        {grupo.linhas.length} {grupo.linhas.length === 1 ? "unidade" : "unidades"}
+                      </span>
+                    </button>
+                  ))}
+                  {gruposFiltrados.length === 0 && (
+                    <p className="px-3 py-2.5 text-sm text-slate-500">Nenhum item encontrado no PDT.</p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-3 py-2 text-sm">
+                <p className="font-semibold text-slate-900">{grupoSelecionado.descricao}</p>
+              </div>
+            )}
+          </div>
+
+          {/* Etapa 2 (Modo Item): Unidade */}
+          {grupoSelecionado && (
+            <div className="space-y-3 border-t border-slate-100 pt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-slate-900">2. Unidade</span>
+                {unidadeSelecionada && (
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-blue-700 hover:underline"
+                    onClick={() =>
+                      onChange({
+                        unidadeKey: "",
+                        linhaKey: "",
+                        descricaoCustom: "",
+                        custeio: "REGULAR",
+                      })
+                    }
+                  >
+                    Trocar unidade
+                  </button>
+                )}
+              </div>
+
+              {!unidadeSelecionada ? (
+                <div className="space-y-2">
+                  {grupoSelecionado.linhas.length > 5 && (
+                    <input
+                      type="search"
+                      className={inputClass}
+                      value={buscaUnidadeDoItem}
+                      onChange={(e) => setBuscaUnidadeDoItem(e.target.value)}
+                      placeholder="Filtrar unidades com este item..."
+                      aria-label="Filtrar unidades com este item"
+                    />
+                  )}
+                  <div className="max-h-52 overflow-auto rounded-lg border border-slate-200 bg-white divide-y divide-slate-100">
+                    {linhasDoGrupoFiltradas.map(({ linha, unidade }) => {
+                      const jaAdicionada = disabledLinhaIds?.has(linha.id) ?? false;
+                      return (
+                        <button
+                          key={linha.id}
+                          type="button"
+                          disabled={jaAdicionada}
+                          onClick={() => escolherLinhaNoModoItem(linha)}
+                          className={
+                            "flex w-full items-start justify-between gap-3 px-3 py-2 text-left text-sm " +
+                            (jaAdicionada
+                              ? "cursor-not-allowed bg-slate-50 text-slate-400"
+                              : "text-slate-800 hover:bg-blue-50")
+                          }
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="font-medium leading-snug">{unidade.nome}</p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {linha.codigoLinha && (
+                                <span className="text-[11px] font-medium text-slate-500">
+                                  {linha.codigoLinha}
+                                </span>
+                              )}
+                              <CusteioBadge custeio={linha.custeio} />
+                              {jaAdicionada && (
+                                <span className="text-[11px] font-medium text-slate-500">Já adicionado</span>
+                              )}
+                            </div>
+                          </div>
+                          <span className="shrink-0 text-xs font-semibold text-slate-700">
+                            {formatCurrencyBRL(linha.valorAtual)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {linhasDoGrupoFiltradas.length === 0 && (
+                      <p className="px-3 py-2 text-xs text-slate-500">
+                        Nenhuma unidade encontrada para este filtro.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-950">
+                    <span>{unidadeSelecionada.nome}</span>
+                  </div>
+                  {linhaSelecionada && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid content-start gap-1 text-sm">
+                        <span className="font-medium text-slate-800">Valor no Plano de Trabalho</span>
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900">
+                          {formatCurrencyBRL(linhaSelecionada.valorAtual)}
+                        </div>
+                      </div>
+                      <div className="grid content-start gap-1 text-sm">
+                        <span className="font-medium text-slate-800">Custeio (do PDT)</span>
+                        <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800">
+                          <CusteioBadge custeio={linhaSelecionada.custeio} />
+                          <span className="ml-2 text-xs text-slate-600">
+                            {labels[linhaSelecionada.custeio] ?? linhaSelecionada.custeio}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          {/* Etapa 1: Unidade ou Sede EMSERH */}
+          <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm font-semibold text-slate-900">1. Unidade / Origem</span>
           {value.unidadeKey && (
@@ -876,6 +1196,8 @@ export function SeletorItemUnidade({
             </div>
           ) : null}
         </div>
+      )}
+        </>
       )}
     </div>
   );

@@ -184,11 +184,11 @@ export function StatusBadge({
   const finalLabel = label ?? resolved.label;
   const finalColor = colorClass ?? resolved.colorClass;
   const sizeClass =
-    size === "md" ? "px-2.5 py-1 text-xs" : "px-2 py-0.5 text-[11px]";
+    size === "md" ? "px-2.5 py-1 text-xs" : "px-2.5 py-0.5 text-[11px]";
 
   return (
     <span
-      className={`inline-flex items-center rounded-full border font-medium leading-tight whitespace-nowrap ${sizeClass} ${finalColor} ${className}`.trim()}
+      className={`inline-flex items-center gap-1 rounded-full border font-medium leading-tight whitespace-nowrap ${sizeClass} ${finalColor} ${className}`.trim()}
     >
       {finalLabel}
     </span>

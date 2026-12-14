@@ -5,20 +5,17 @@ import Link from "next/link";
 import {
   AlertCircle,
   ArrowRight,
-  Building2,
-  CheckCircle2,
-  Clock,
   FilePlus2,
   FileSpreadsheet,
   FolderOpen,
   RefreshCw,
-  Wallet,
 } from "lucide-react";
 import type { PainelInicialData } from "@/lib/data/dashboard";
 import { formatCurrencyBRL, formatDateBR } from "@/lib/format";
 import { canStartRevision } from "@/lib/permissions";
 import { useSessionUser } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
+import { TickGauge } from "@/components/TickGauge";
 import { ActionRadarCard } from "@/components/dashboard-gerencial/ActionRadarCard";
 import { RevisaoSlaMonitorCard } from "@/components/dashboard-gerencial/RevisaoSlaMonitorCard";
 
@@ -72,36 +69,62 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
   const revisoesAbertas =
     (kpis.revisoesPorStatus.EM_ELABORACAO ?? 0) +
     (kpis.revisoesPorStatus.DEVOLVIDA_SETOR ?? 0);
+  const retornosTotal =
+    (kpis.revisoesPorStatus.AGUARDANDO_RESPOSTA ?? 0) +
+    (kpis.revisoesPorStatus.EM_COMPARACAO ?? 0) +
+    (kpis.revisoesPorStatus.CONCLUIDA ?? 0);
+  const totalRevisoesTodas = revisoesAbertas + retornosTotal;
+  const abertasPct =
+    totalRevisoesTodas > 0
+      ? Math.round((revisoesAbertas / totalRevisoesTodas) * 100)
+      : 0;
+  const retornosPct =
+    totalRevisoesTodas > 0
+      ? Math.round((retornosTotal / totalRevisoesTodas) * 100)
+      : 0;
+
+  const regularMensal =
+    kpis.valorRegularMensalVigente ?? kpis.valorRegularVigente;
+  const regularAnual =
+    kpis.valorRegularAnualVigente ?? regularMensal * 12;
+  const investimento = kpis.valorInvestimentoVigente ?? 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Cabeçalho da página */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-            Painel Inicial
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Visão consolidada dos Planos de Trabalho vigentes e acompanhamento das revisões.
+          <h1 className="text-xl font-bold tracking-tight">Painel Inicial</h1>
+          <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>
+            Visão consolidada dos Planos de Trabalho vigentes, vencimentos de
+            contratos de gestão e SLA das revisões.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/unidades"
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-2xs hover:bg-slate-50 transition-colors"
+            className="inline-flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-opacity hover:opacity-90"
+            style={{
+              backgroundColor: "var(--bg-card)",
+              border: "1px solid var(--border-strong)",
+              color: "var(--text-primary)",
+            }}
           >
-            <FolderOpen className="h-4 w-4 text-slate-500" />
-            <span>Abrir Módulo Plano de Trabalho</span>
+            <FolderOpen
+              className="h-3.5 w-3.5"
+              style={{ color: "var(--text-muted)" }}
+            />
+            <span>Abrir Plano de Trabalho</span>
           </Link>
 
           {canCreateRevision ? (
             <Link
               href="/revisoes/nova"
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-700 px-3.5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-800 transition-colors"
+              className="surface-hero inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-opacity hover:opacity-95"
             >
-              <FilePlus2 className="h-4 w-4" />
-              <span>Nova Revisão</span>
+              <FilePlus2 className="h-3.5 w-3.5" />
+              <span>+ Nova Revisão</span>
             </Link>
           ) : null}
         </div>
@@ -109,15 +132,27 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
 
       {/* Estado de erro */}
       {error ? (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs"
+          style={{
+            backgroundColor: "var(--rose-soft)",
+            border: "1px solid var(--rose-border)",
+            color: "var(--rose)",
+          }}
+        >
           <div className="flex items-center gap-2.5">
-            <AlertCircle className="h-5 w-5 shrink-0 text-rose-600" />
+            <AlertCircle className="h-4.5 w-4.5 shrink-0" />
             <span>{error}</span>
           </div>
           <button
             type="button"
             onClick={() => void loadDashboard()}
-            className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50"
+            className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg px-3 py-1.5 text-xs font-semibold"
+            style={{
+              backgroundColor: "var(--bg-card)",
+              border: "1px solid var(--rose-border)",
+              color: "var(--rose)",
+            }}
           >
             <RefreshCw className="h-3.5 w-3.5" />
             Tentar novamente
@@ -125,182 +160,256 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
         </div>
       ) : null}
 
-      {/* Cards KPI principais */}
+      {/* Cards KPI principais (1 Hero + 3 Tick-Gauge Cards) */}
       <section
         aria-label="Indicadores principais"
-        className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4"
+        className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
       >
-        {/* KPI 1: Unidades & Linhas */}
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs">
+        {/* KPI 1 (Hero): Valor Vigente Total */}
+        <div className="surface-hero rounded-xl p-4 flex flex-col justify-between gap-3.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Unidades Ativas
-            </span>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-              <Building2 className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-2.5 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
-            {loading ? "—" : kpis.totalUnidadesAtivas}
-          </div>
-          <p className="mt-1.5 text-xs text-slate-600">
-            <span className="font-semibold text-slate-800 tabular-nums">
-              {loading ? "—" : kpis.totalLinhasAtivas}
-            </span>{" "}
-            linhas vigentes no PDT
-          </p>
-        </div>
-
-        {/* KPI 2: Valor Vigente Total */}
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <span
+              className="text-[11px] font-semibold uppercase tracking-wider"
+              style={{ color: "var(--text-hero-muted)" }}
+            >
               Valor Vigente Total
             </span>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
-              <Wallet className="h-4 w-4" />
-            </div>
+            <span
+              className="mono text-[11px] px-1.5 py-0.5 rounded"
+              style={{
+                backgroundColor: "rgba(56,189,248,0.16)",
+                color: "#7dd3fc",
+              }}
+            >
+              Anualizado
+            </span>
           </div>
-          <div className="mt-2.5 text-[15px] sm:text-xl lg:text-2xl font-bold tracking-tight text-slate-900 tabular-nums break-words">
+
+          <div className="text-2xl font-bold tracking-tight tabular-nums break-words">
             {loading ? "—" : formatCurrencyBRL(kpis.valorTotalVigente)}
           </div>
-          <div className="mt-1.5 space-y-0.5 text-[11px] sm:text-xs text-slate-600 tabular-nums">
-            <div className="flex items-center justify-between gap-1">
-              <span>Regular (Mensal):</span>
-              <span className="font-medium text-slate-800">
-                {loading
-                  ? "—"
-                  : formatCurrencyBRL(
-                      kpis.valorRegularMensalVigente ?? kpis.valorRegularVigente
-                    )}
-              </span>
+
+          <div
+            className="grid grid-cols-2 gap-x-2 gap-y-1 pt-2 text-[11px] tabular-nums"
+            style={{
+              borderTop: "1px solid rgba(148,163,184,0.2)",
+              color: "var(--text-hero-muted)",
+            }}
+          >
+            <div className="truncate">
+              Regular/mês:{" "}
+              <strong style={{ color: "var(--text-hero)" }}>
+                {loading ? "—" : formatCurrencyBRL(regularMensal)}
+              </strong>
             </div>
-            <div className="flex items-center justify-between gap-1">
-              <span>Regular (Anual):</span>
-              <span className="font-medium text-slate-800">
-                {loading
-                  ? "—"
-                  : formatCurrencyBRL(
-                      kpis.valorRegularAnualVigente ??
-                        (kpis.valorRegularMensalVigente ??
-                          kpis.valorRegularVigente) * 12
-                    )}
-              </span>
+            <div className="text-right truncate">
+              Invest.:{" "}
+              <strong style={{ color: "var(--text-hero)" }}>
+                {loading ? "—" : formatCurrencyBRL(investimento)}
+              </strong>
             </div>
-            <div className="flex items-center justify-between gap-1">
-              <span>Investimento:</span>
-              <span className="font-medium text-slate-800">
-                {loading ? "—" : formatCurrencyBRL(kpis.valorInvestimentoVigente)}
-              </span>
+            <div className="col-span-2 truncate">
+              Regular anual (×12):{" "}
+              <strong style={{ color: "var(--text-hero)" }}>
+                {loading ? "—" : formatCurrencyBRL(regularAnual)}
+              </strong>
             </div>
           </div>
         </div>
 
-        {/* KPI 3: Revisões Em Aberto */}
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs">
+        {/* KPI 2: Unidades Ativas */}
+        <div className="surface-card rounded-xl p-4 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <span
+              className="inline-flex items-center gap-2 text-xs font-medium"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: "var(--brand)" }}
+              />
+              Unidades Ativas
+            </span>
+            <span
+              className="mono text-[11px]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Rede EMSERH
+            </span>
+          </div>
+
+          <div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-2xl font-bold tracking-tight tabular-nums">
+                {loading ? "—" : kpis.totalUnidadesAtivas}
+              </span>
+              <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+                unidades
+              </span>
+            </div>
+            <div
+              className="text-xs mt-1 tabular-nums"
+              style={{ color: "var(--text-muted)" }}
+            >
+              <strong style={{ color: "var(--text-primary)" }}>
+                {loading ? "—" : kpis.totalLinhasAtivas}
+              </strong>{" "}
+              linhas vigentes no PDT
+            </div>
+          </div>
+
+          <TickGauge
+            filled={loading ? 0 : kpis.totalUnidadesAtivas > 0 ? 36 : 0}
+            color="var(--brand)"
+          />
+        </div>
+
+        {/* KPI 3: Revisões em Aberto */}
+        <div className="surface-card rounded-xl p-4 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="inline-flex items-center gap-2 text-xs font-medium"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: "var(--amber)" }}
+              />
               Revisões em Aberto
             </span>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-700">
-              <Clock className="h-4 w-4" />
+            <span
+              className="mono text-[11px]"
+              style={{ color: "var(--amber)" }}
+            >
+              Em fluxo
+            </span>
+          </div>
+
+          <div>
+            <div className="text-2xl font-bold tracking-tight tabular-nums">
+              {loading ? "—" : revisoesAbertas}
             </div>
-          </div>
-          <div className="mt-2.5 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
-            {loading ? "—" : revisoesAbertas}
-          </div>
-          <div className="mt-1.5 space-y-0.5 text-[11px] sm:text-xs text-slate-600 tabular-nums">
-            <div className="flex items-center justify-between gap-1">
-              <span>Em Elaboração:</span>
-              <span className="font-medium text-slate-800">
+            <div
+              className="text-xs mt-1 tabular-nums"
+              style={{ color: "var(--text-muted)" }}
+            >
+              <strong style={{ color: "var(--text-primary)" }}>
                 {loading ? "—" : kpis.revisoesPorStatus.EM_ELABORACAO ?? 0}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-1">
-              <span>Devolvidas:</span>
-              <span className="font-medium text-slate-800">
+              </strong>{" "}
+              em elaboração ·{" "}
+              <strong style={{ color: "var(--text-primary)" }}>
                 {loading ? "—" : kpis.revisoesPorStatus.DEVOLVIDA_SETOR ?? 0}
-              </span>
+              </strong>{" "}
+              {kpis.revisoesPorStatus.DEVOLVIDA_SETOR === 1
+                ? "devolvida"
+                : "devolvidas"}
             </div>
           </div>
+
+          <TickGauge
+            percent={loading ? 0 : abertasPct}
+            color="var(--amber)"
+          />
         </div>
 
-        {/* KPI 4: Aguardando / Em Comparação / Concluídas */}
-        <div className="rounded-xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-xs">
+        {/* KPI 4: Retornos e Conclusões */}
+        <div className="surface-card rounded-xl p-4 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <span
+              className="inline-flex items-center gap-2 text-xs font-medium"
+              style={{ color: "var(--text-secondary)" }}
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: "var(--emerald)" }}
+              />
               Retornos e Conclusões
             </span>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-700">
-              <CheckCircle2 className="h-4 w-4" />
+            <span
+              className="mono text-[11px]"
+              style={{ color: "var(--emerald)" }}
+            >
+              Ciclo GCG
+            </span>
+          </div>
+
+          <div>
+            <div className="text-2xl font-bold tracking-tight tabular-nums">
+              {loading ? "—" : retornosTotal}
+            </div>
+            <div
+              className="text-xs mt-1 tabular-nums"
+              style={{ color: "var(--text-muted)" }}
+            >
+              {loading ? "—" : kpis.revisoesPorStatus.AGUARDANDO_RESPOSTA ?? 0}{" "}
+              aguardando ·{" "}
+              {loading ? "—" : kpis.revisoesPorStatus.EM_COMPARACAO ?? 0} comp.
+              ·{" "}
+              <strong style={{ color: "var(--emerald)" }}>
+                {loading ? "—" : kpis.revisoesPorStatus.CONCLUIDA ?? 0}{" "}
+                concluídas
+              </strong>
             </div>
           </div>
-          <div className="mt-2.5 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 tabular-nums">
-            {loading
-              ? "—"
-              : (kpis.revisoesPorStatus.AGUARDANDO_RESPOSTA ?? 0) +
-                (kpis.revisoesPorStatus.EM_COMPARACAO ?? 0) +
-                (kpis.revisoesPorStatus.CONCLUIDA ?? 0)}
-          </div>
-          <div className="mt-1.5 space-y-0.5 text-[11px] sm:text-xs text-slate-600 tabular-nums">
-            <div className="flex items-center justify-between gap-1">
-              <span>Aguardando Resp.:</span>
-              <span className="font-medium text-slate-800">
-                {loading ? "—" : kpis.revisoesPorStatus.AGUARDANDO_RESPOSTA ?? 0}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-1">
-              <span>Em Comparação:</span>
-              <span className="font-medium text-slate-800">
-                {loading ? "—" : kpis.revisoesPorStatus.EM_COMPARACAO ?? 0}
-              </span>
-            </div>
-            <div className="flex items-center justify-between gap-1">
-              <span>Concluídas:</span>
-              <span className="font-medium text-emerald-700">
-                {loading ? "—" : kpis.revisoesPorStatus.CONCLUIDA ?? 0}
-              </span>
-            </div>
-          </div>
+
+          <TickGauge
+            percent={loading ? 0 : retornosPct}
+            color="var(--emerald)"
+          />
         </div>
       </section>
 
       {/* Revisões Recentes + Radar de Ação */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Resumo de Revisões Recentes */}
-        <section className="lg:col-span-6 rounded-xl border border-slate-200 bg-white shadow-xs flex flex-col">
-          <div className="border-b border-slate-100 p-4 sm:p-5 flex items-center justify-between gap-2">
+        <section className="lg:col-span-6 surface-card rounded-xl flex flex-col">
+          <div
+            className="px-5 py-4 flex items-center justify-between gap-2"
+            style={{ borderBottom: "1px solid var(--border-hairline)" }}
+          >
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
-                Revisões Recentes
-              </h2>
-              <p className="text-xs text-slate-500">
+              <h2 className="text-sm font-semibold">Revisões Recentes</h2>
+              <p
+                className="text-xs mt-0.5"
+                style={{ color: "var(--text-muted)" }}
+              >
                 Últimas revisões registradas nos Contratos de Gestão.
               </p>
             </div>
             <Link
               href="/revisoes"
-              className="shrink-0 text-xs font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+              className="shrink-0 text-xs font-semibold hover:underline"
+              style={{ color: "var(--brand-text)" }}
             >
-              Ver todas
+              Ver todas →
             </Link>
           </div>
 
           <div className="flex-1">
             {loading ? (
-              <div className="p-8 text-center text-sm text-slate-500">
+              <div
+                className="p-8 text-center text-xs"
+                style={{ color: "var(--text-muted)" }}
+              >
                 Carregando revisões...
               </div>
             ) : data.revisoesRecentes.length === 0 ? (
               <div className="p-8 text-center space-y-3">
-                <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+                <div
+                  className="mx-auto flex h-10 w-10 items-center justify-center rounded-full"
+                  style={{
+                    backgroundColor: "var(--bg-inset)",
+                    color: "var(--text-muted)",
+                    border: "1px solid var(--border-hairline)",
+                  }}
+                >
                   <FileSpreadsheet className="h-5 w-5" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-sm font-semibold text-slate-800">
+                  <p className="text-sm font-semibold">
                     Nenhuma revisão registrada ainda
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                     {canCreateRevision
                       ? "Inicie uma nova revisão de PDT ou consulte as unidades no Plano de Trabalho."
                       : "Consulte as unidades no Plano de Trabalho ou acompanhe as revisões liberadas para o setor."}
@@ -310,7 +419,7 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
                   {canCreateRevision ? (
                     <Link
                       href="/revisoes/nova"
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                      className="surface-hero inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold"
                     >
                       <FilePlus2 className="h-3.5 w-3.5" />
                       Nova Revisão
@@ -318,14 +427,19 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
                   ) : null}
                   <Link
                     href="/unidades"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium"
+                    style={{
+                      backgroundColor: "var(--bg-card)",
+                      border: "1px solid var(--border-strong)",
+                      color: "var(--text-primary)",
+                    }}
                   >
                     Ver Unidades
                   </Link>
                 </div>
               </div>
             ) : (
-              <div className="grid grid-cols-1 gap-3 p-4 sm:p-5">
+              <div className="p-4 space-y-2.5">
                 {data.revisoesRecentes.map((rev) => {
                   const totalItens = rev.totalItens ?? 0;
                   const totalUnidades = rev.totalUnidades ?? null;
@@ -334,18 +448,25 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
                     <Link
                       key={rev.id}
                       href={`/revisoes/${rev.id}`}
-                      className="block rounded-lg border border-slate-200 bg-white p-3.5 hover:border-blue-300 hover:bg-slate-50/80 transition-colors space-y-2"
+                      className="surface-inset block rounded-lg p-3.5 space-y-2 transition-colors hover:opacity-95"
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="font-semibold text-sm text-slate-900 truncate">
+                          <div className="font-semibold text-xs truncate">
                             {rev.tituloReferencia}
                           </div>
-                          <div className="text-xs text-slate-500 mt-0.5 truncate">
-                            SEI {rev.processoSei} · {rev.contratoGestao} ({rev.aditivoAlvo})
+                          <div
+                            className="mono text-[11px] mt-0.5 truncate"
+                            style={{ color: "var(--text-muted)" }}
+                          >
+                            SEI {rev.processoSei} · {rev.contratoGestao} (
+                            {rev.aditivoAlvo})
                           </div>
                         </div>
-                        <ArrowRight className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
+                        <ArrowRight
+                          className="h-3.5 w-3.5 shrink-0 mt-0.5"
+                          style={{ color: "var(--text-muted)" }}
+                        />
                       </div>
 
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -362,12 +483,17 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
                             <StatusBadge
                               kind="statusEnvioSei"
                               value={rev.sla.envioSei.status}
-                              pendenteEmAtraso={rev.sla.envioSei.pendenteEmAtraso}
+                              pendenteEmAtraso={
+                                rev.sla.envioSei.pendenteEmAtraso
+                              }
                             />
                           ) : null}
                         </div>
 
-                        <div className="text-[11px] text-slate-500 tabular-nums">
+                        <div
+                          className="mono text-[11px] tabular-nums"
+                          style={{ color: "var(--text-muted)" }}
+                        >
                           {totalItens} {totalItens === 1 ? "item" : "itens"}
                           {totalUnidades !== null
                             ? ` · ${totalUnidades} ${
@@ -377,15 +503,26 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-slate-500 tabular-nums">
+                      <div
+                        className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] tabular-nums"
+                        style={{ color: "var(--text-muted)" }}
+                      >
                         <span>
-                          Recebimento (SEI): {formatDateBR(rev.dataChegada)}
+                          Recebimento (SEI):{" "}
+                          <strong style={{ color: "var(--text-primary)" }}>
+                            {formatDateBR(rev.dataChegada)}
+                          </strong>
                         </span>
                         <span>
-                          Prazo (SEI): {formatDateBR(rev.prazoRespostaSei)}
+                          Prazo (SEI):{" "}
+                          <strong style={{ color: "var(--text-primary)" }}>
+                            {formatDateBR(rev.prazoRespostaSei)}
+                          </strong>
                         </span>
                         {rev.dataEnvio ? (
-                          <span>Retorno GTIC: {formatDateBR(rev.dataEnvio)}</span>
+                          <span>
+                            Retorno GTIC: {formatDateBR(rev.dataEnvio)}
+                          </span>
                         ) : null}
                         {rev.dataEnvioCorrecao ? (
                           <span>
@@ -400,7 +537,9 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
                           </span>
                         ) : null}
                         {rev.dataEnvioGcg ? (
-                          <span>Envio GCG: {formatDateBR(rev.dataEnvioGcg)}</span>
+                          <span>
+                            Envio GCG: {formatDateBR(rev.dataEnvioGcg)}
+                          </span>
                         ) : null}
                         {rev.dataRetorno ? (
                           <span>

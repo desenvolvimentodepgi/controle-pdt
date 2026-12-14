@@ -105,22 +105,31 @@ export function ParetoConcentrationCard({
     0
   );
 
-  const highlightCount = view === "grupo" ? Math.min(3, rows.length) : Math.min(5, rows.length);
+  const highlightCount =
+    view === "grupo" ? Math.min(3, rows.length) : Math.min(5, rows.length);
   const highlightPct =
     highlightCount > 0 ? rows[highlightCount - 1]?.pctAcumulado ?? 0 : 0;
 
   return (
-    <section className={`${className} rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs flex flex-col gap-3.5`}>
+    <section
+      className={`${className} surface-card rounded-xl p-5 flex flex-col gap-3.5`.trim()}
+    >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm sm:text-base font-semibold text-slate-900">
-            Concentração de Gastos (Pareto)
+          <h2 className="text-sm font-semibold">
+            Concentração de Gastos (Curva de Pareto)
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p
+            className="text-xs mt-0.5"
+            style={{ color: "var(--text-muted)" }}
+          >
             {rows.length > 0 ? (
               <>
                 Top {highlightCount} concentram{" "}
-                <strong className="text-slate-700 tabular-nums">
+                <strong
+                  className="tabular-nums"
+                  style={{ color: "var(--text-primary)" }}
+                >
                   {formatPercentBR(highlightPct)}
                 </strong>{" "}
                 do orçamento anualizado · Clique para filtrar
@@ -132,7 +141,11 @@ export function ParetoConcentrationCard({
         </div>
 
         <div
-          className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 text-[11px] font-medium"
+          className="inline-flex rounded-lg p-0.5 text-[11px] font-medium"
+          style={{
+            backgroundColor: "var(--bg-inset)",
+            border: "1px solid var(--border-hairline)",
+          }}
           role="tablist"
           aria-label="Agrupamento de Pareto"
         >
@@ -141,24 +154,34 @@ export function ParetoConcentrationCard({
             role="tab"
             aria-selected={view === "grupo"}
             onClick={() => setView("grupo")}
-            className={`rounded-md px-2 py-1 transition-colors ${
+            className="rounded-md px-2 py-1 transition-colors"
+            style={
               view === "grupo"
-                ? "bg-white text-blue-700 shadow-2xs font-semibold"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+                ? {
+                    backgroundColor: "var(--bg-card)",
+                    color: "var(--text-primary)",
+                    fontWeight: 600,
+                  }
+                : { color: "var(--text-muted)" }
+            }
           >
-            Por Grupo ({paretoGrupos.length || 7})
+            Por Grupo ({paretoGrupos.length || 0})
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={view === "objeto"}
             onClick={() => setView("objeto")}
-            className={`rounded-md px-2 py-1 transition-colors ${
+            className="rounded-md px-2 py-1 transition-colors"
+            style={
               view === "objeto"
-                ? "bg-white text-blue-700 shadow-2xs font-semibold"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+                ? {
+                    backgroundColor: "var(--bg-card)",
+                    color: "var(--text-primary)",
+                    fontWeight: 600,
+                  }
+                : { color: "var(--text-muted)" }
+            }
           >
             Por Objeto
           </button>
@@ -167,11 +190,16 @@ export function ParetoConcentrationCard({
             role="tab"
             aria-selected={view === "servico"}
             onClick={() => setView("servico")}
-            className={`rounded-md px-2 py-1 transition-colors ${
+            className="rounded-md px-2 py-1 transition-colors"
+            style={
               view === "servico"
-                ? "bg-white text-blue-700 shadow-2xs font-semibold"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
+                ? {
+                    backgroundColor: "var(--bg-card)",
+                    color: "var(--text-primary)",
+                    fontWeight: 600,
+                  }
+                : { color: "var(--text-muted)" }
+            }
           >
             Por Serviço
           </button>
@@ -179,12 +207,18 @@ export function ParetoConcentrationCard({
       </div>
 
       {loading && rows.length === 0 ? (
-        <div className="py-12 text-center text-xs text-slate-400">
+        <div
+          className="py-12 text-center text-xs"
+          style={{ color: "var(--text-muted)" }}
+        >
           Calculando concentração de gastos...
         </div>
       ) : rows.length === 0 ? (
-        <div className="py-12 flex flex-col items-center justify-center gap-2 text-center text-slate-500">
-          <Layers className="h-7 w-7 text-slate-300" />
+        <div
+          className="py-12 flex flex-col items-center justify-center gap-2 text-center"
+          style={{ color: "var(--text-muted)" }}
+        >
+          <Layers className="h-7 w-7 opacity-40" />
           <p className="text-xs font-medium">
             Sem linhas no recorte para exibir o Pareto.
           </p>
@@ -193,17 +227,26 @@ export function ParetoConcentrationCard({
         <div className="space-y-2 max-h-[370px] overflow-y-auto pr-0.5">
           {rows.map((row, idx) => {
             const barWidth =
-              maxVal > 0 ? Math.max(2, (row.valorTotalAnualizado / maxVal) * 100) : 0;
+              maxVal > 0
+                ? Math.max(2, (row.valorTotalAnualizado / maxVal) * 100)
+                : 0;
             const isTopPareto = row.pctAcumulado <= 82;
 
             return (
               <div
                 key={row.key}
-                className={`group rounded-lg border px-3 py-2 transition-colors ${
+                className="group rounded-lg px-3 py-2.5 transition-colors"
+                style={
                   row.isSelected
-                    ? "border-blue-300 bg-blue-50/70"
-                    : "border-slate-100 bg-slate-50/50 hover:border-slate-200 hover:bg-slate-50"
-                }`}
+                    ? {
+                        backgroundColor: "var(--brand-soft)",
+                        border: "1px solid var(--brand-border)",
+                      }
+                    : {
+                        backgroundColor: "var(--bg-inset)",
+                        border: "1px solid var(--border-hairline)",
+                      }
+                }
               >
                 <div className="flex items-start justify-between gap-2">
                   <button
@@ -213,24 +256,39 @@ export function ParetoConcentrationCard({
                     title={row.label}
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="inline-flex h-4.5 w-5 shrink-0 items-center justify-center rounded bg-slate-200/80 text-[10px] font-bold text-slate-700 tabular-nums">
+                      <span
+                        className="mono inline-flex h-4.5 w-5 shrink-0 items-center justify-center rounded text-[10px] font-bold tabular-nums"
+                        style={{
+                          backgroundColor: "var(--bg-card)",
+                          border: "1px solid var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
                         {idx + 1}
                       </span>
-                      <span className="truncate text-xs font-semibold text-slate-800 group-hover:text-blue-700 transition-colors">
+                      <span className="truncate text-xs font-semibold">
                         {row.label}
                       </span>
                     </div>
 
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-6 text-[11px] text-slate-500 tabular-nums">
+                    <div
+                      className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 pl-6 text-[11px] tabular-nums"
+                      style={{ color: "var(--text-muted)" }}
+                    >
                       {row.subBadge ? (
-                        <span className="rounded bg-slate-200/70 px-1.5 py-0.2 text-[10px] font-medium text-slate-600">
+                        <span
+                          className="rounded px-1.5 py-0.2 text-[10px] font-medium"
+                          style={{
+                            backgroundColor: "var(--bg-card)",
+                            border: "1px solid var(--border-hairline)",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
                           {row.subBadge}
                         </span>
                       ) : null}
                       <span>
-                        {row.qtdUnidades}{" "}
-                        {row.qtdUnidades === 1 ? "unid." : "unid."} ·{" "}
-                        {row.qtdLinhas}{" "}
+                        {row.qtdUnidades} unid. · {row.qtdLinhas}{" "}
                         {row.qtdLinhas === 1 ? "linha" : "linhas"}
                       </span>
                     </div>
@@ -243,7 +301,7 @@ export function ParetoConcentrationCard({
                       className="text-right tabular-nums focus:outline-none"
                       title={`Valor anualizado exato: ${formatCurrencyBRL(row.valorTotalAnualizado)}`}
                     >
-                      <div className="text-xs font-bold text-slate-900">
+                      <div className="text-xs font-bold">
                         <span className="hidden sm:inline">
                           {formatCurrencyBRL(row.valorTotalAnualizado)}
                         </span>
@@ -252,15 +310,25 @@ export function ParetoConcentrationCard({
                         </span>
                       </div>
                       <div className="mt-0.5 flex items-center justify-end gap-1.5">
-                        <span className="text-[11px] font-semibold text-blue-700">
+                        <span
+                          className="mono text-[11px] font-semibold"
+                          style={{ color: "var(--brand-text)" }}
+                        >
                           {formatPercentBR(row.pctTotal)}
                         </span>
                         <span
-                          className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
+                          className="rounded-full px-1.5 py-0.2 text-[10px] font-semibold"
+                          style={
                             isTopPareto
-                              ? "bg-blue-100/80 text-blue-800"
-                              : "bg-slate-200/80 text-slate-600"
-                          }`}
+                              ? {
+                                  backgroundColor: "var(--brand-soft)",
+                                  color: "var(--brand-text)",
+                                }
+                              : {
+                                  backgroundColor: "var(--bg-card)",
+                                  color: "var(--text-muted)",
+                                }
+                          }
                           title="Percentual acumulado (curva de Pareto)"
                         >
                           acum. {formatPercentBR(row.pctAcumulado)}
@@ -273,7 +341,8 @@ export function ParetoConcentrationCard({
                         href={row.drillDownHref}
                         title="Abrir unidades com este serviço no Plano de Trabalho"
                         aria-label={`Abrir ${row.label} no Plano de Trabalho`}
-                        className="mt-0.5 rounded-md p-1 text-slate-400 hover:bg-blue-100 hover:text-blue-700 transition-colors"
+                        className="mt-0.5 rounded-md p-1 transition-opacity hover:opacity-80"
+                        style={{ color: "var(--text-muted)" }}
                       >
                         <ArrowUpRight className="h-3.5 w-3.5" />
                       </Link>
@@ -282,16 +351,19 @@ export function ParetoConcentrationCard({
                 </div>
 
                 {/* Proportional Bar */}
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80">
+                <div
+                  className="mt-2 h-1.5 w-full overflow-hidden rounded-full"
+                  style={{ backgroundColor: "var(--tick-empty)" }}
+                >
                   <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      row.isSelected
-                        ? "bg-blue-700"
-                        : isTopPareto
-                          ? "bg-blue-600/90"
-                          : "bg-slate-400"
-                    }`}
-                    style={{ width: `${barWidth}%` }}
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${barWidth}%`,
+                      backgroundColor:
+                        row.isSelected || isTopPareto
+                          ? "var(--brand)"
+                          : "var(--text-muted)",
+                    }}
                   />
                 </div>
               </div>
