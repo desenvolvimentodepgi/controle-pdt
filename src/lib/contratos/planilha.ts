@@ -249,7 +249,7 @@ export async function processarPlanilha(
     const hoje = hojeSaoPaulo();
     const processIds = new Map<string, string>();
     const itens = new Map<string, { id: string; tentativaId: string }>();
-    const executar = (payload: unknown, id?: string) => executarAcao(db, actor, parseAcao(payload), id, hoje);
+    const executar = (payload: unknown, id?: string) => executarAcao(db, actor, parseAcao(payload), id, hoje, { exigirFiscais: false });
     const novo = (row: Registro, label: string) => resumo.novos.push(mensagem(row, label));
     const existe = (row: Registro, label: string) => resumo.existentes.push(mensagem(row, label));
     const processoDireto = (row: Registro) => token(row, 7) === "SIM";

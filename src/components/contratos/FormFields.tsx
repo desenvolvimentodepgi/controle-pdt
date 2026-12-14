@@ -319,6 +319,10 @@ export function IdentificacaoInstrumento({
   assinaturaObrigatoria = false,
   incluirAditivo = true,
   incluirValorGlobal = true,
+  valorGlobalValue,
+  onValorGlobalChange,
+  valorGlobalSugerido,
+  onRecalcularValorGlobal,
   incluirObjeto = false,
   objetoObrigatorio = false,
   defaultObjeto,
@@ -329,6 +333,10 @@ export function IdentificacaoInstrumento({
   assinaturaObrigatoria?: boolean;
   incluirAditivo?: boolean;
   incluirValorGlobal?: boolean;
+  valorGlobalValue?: string;
+  onValorGlobalChange?: (value: string) => void;
+  valorGlobalSugerido?: number | null;
+  onRecalcularValorGlobal?: () => void;
   incluirObjeto?: boolean;
   objetoObrigatorio?: boolean;
   defaultObjeto?: string;
@@ -372,15 +380,45 @@ export function IdentificacaoInstrumento({
       {incluirAditivo && (
         <Campo name="numeroAditivo" label="Número do aditivo (opcional)" required={false} placeholder="Ex: 1º Aditivo" />
       )}
-      {incluirValorGlobal && (
-        <Campo
-          name="valorGlobal"
-          label="Valor global do contrato (R$)"
-          type="number"
-          min={0}
-          step={0.01}
-        />
-      )}
+      {incluirValorGlobal &&
+        (valorGlobalValue !== undefined && onValorGlobalChange ? (
+          <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
+            <span className="flex items-center justify-between gap-2">
+              <span>Valor global do contrato (R$)</span>
+              {onRecalcularValorGlobal && valorGlobalSugerido !== null && valorGlobalSugerido !== undefined && (
+                <button
+                  type="button"
+                  onClick={onRecalcularValorGlobal}
+                  className="text-[11px] font-semibold text-blue-700 hover:underline"
+                  title="Preencher com o cálculo automático (12× Regular + Investimento)"
+                >
+                  Recalcular ({formatCurrencyBRL(valorGlobalSugerido)})
+                </button>
+              )}
+            </span>
+            <input
+              className={inputClass}
+              name="valorGlobal"
+              type="number"
+              required
+              min={0}
+              step={0.01}
+              value={valorGlobalValue}
+              onChange={(e) => onValorGlobalChange(e.target.value)}
+            />
+            <span className="text-[11px] font-normal text-slate-500">
+              Pré-calculado: 12× Mensal (Regular) + Investimento (editável)
+            </span>
+          </label>
+        ) : (
+          <Campo
+            name="valorGlobal"
+            label="Valor global do contrato (R$)"
+            type="number"
+            min={0}
+            step={0.01}
+          />
+        ))}
     </div>
   );
 }

@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sun,
+  UserCheck,
   X,
 } from "lucide-react";
 import { canManageUnit, canManageUsers } from "@/lib/permissions";
@@ -90,6 +91,14 @@ const NAV_ITEMS: NavItem[] = [
     homologacaoOnly: true,
   },
   {
+    href: "/fiscais",
+    label: "Fiscais de Contrato",
+    shortLabel: "Fiscais",
+    group: "contracts",
+    icon: UserCheck,
+    homologacaoOnly: true,
+  },
+  {
     href: "/revisoes",
     label: "Revisões de PDT",
     shortLabel: "Revisões",
@@ -131,6 +140,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith("/licitacoes")) return "Gestão de Licitações";
   if (pathname.startsWith("/contratos/")) return "Detalhes do Contrato";
   if (pathname.startsWith("/contratos")) return "Gestão de Contratos";
+  if (pathname.startsWith("/fiscais")) return "Cadastro de Fiscal de Contrato";
   if (pathname.startsWith("/revisoes/nova")) return "Nova Revisão de PDT";
   if (pathname.startsWith("/revisoes/")) return "Detalhes da Revisão";
   if (pathname.startsWith("/revisoes")) return "Revisões de PDT";
@@ -244,7 +254,9 @@ export function AppShell({ user, children }: AppShellProps) {
         <div className="flex flex-1 min-h-0">
           {/* Sidebar Desktop (grouped rail) */}
           <aside
-            className="hidden md:flex md:w-[244px] md:shrink-0 md:flex-col md:sticky md:top-0 md:h-screen md:overflow-y-auto justify-between p-3.5"
+            className={`hidden md:flex md:w-[244px] md:shrink-0 md:flex-col md:sticky md:overflow-y-auto justify-between p-3.5 ${
+              IS_HOMOLOGACAO ? "md:top-7 md:h-[calc(100vh-1.75rem)]" : "md:top-0 md:h-screen"
+            }`}
             style={{
               backgroundColor: "var(--bg-sidebar)",
               borderRight: "1px solid var(--border-hairline)",
@@ -387,7 +399,7 @@ export function AppShell({ user, children }: AppShellProps) {
           <div className="flex-1 min-w-0 flex flex-col">
             {/* Mobile-only Topbar */}
             <header
-              className="sticky top-0 z-30 h-12 px-4 flex md:hidden items-center justify-between gap-3"
+              className={`sticky ${IS_HOMOLOGACAO ? "top-7" : "top-0"} z-30 h-12 px-4 flex md:hidden items-center justify-between gap-3`}
               style={{
                 backgroundColor: "var(--bg-card)",
                 borderBottom: "1px solid var(--border-hairline)",

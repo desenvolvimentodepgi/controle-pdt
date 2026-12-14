@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { AlertCircle, RefreshCw, RotateCcw } from "lucide-react";
+import { IS_HOMOLOGACAO } from "@/components/EnvBanner";
 import { DashboardFilterBar } from "@/components/dashboard-gerencial/DashboardFilterBar";
 import { ExecutiveFinancialTable } from "@/components/dashboard-gerencial/ExecutiveFinancialTable";
 import { HeroKpiSection } from "@/components/dashboard-gerencial/HeroKpiSection";
@@ -158,7 +159,7 @@ export function DashboardGerencialClient({
     <div className="space-y-5">
       {/* Sticky Header Executivo + Filtros Analíticos */}
       <div
-        className="sticky top-0 z-20 -mx-4 px-4 pt-1 pb-3 sm:-mx-6 sm:px-6 space-y-3"
+        className={`sticky ${IS_HOMOLOGACAO ? "top-7" : "top-0"} z-20 -mx-4 px-4 pt-1 pb-3 sm:-mx-6 sm:px-6 space-y-3`}
         style={{
           backgroundColor: "var(--bg-canvas)",
           borderBottom: "1px solid var(--border-hairline)",
@@ -326,6 +327,7 @@ export function DashboardGerencialClient({
           paretoGrupos={data.paretoGrupos}
           paretoObjetos={data.paretoObjetos}
           paretoServicos={data.paretoServicos}
+          paretoLinhas={data.paretoLinhas ?? []}
           selectedSubcategoria={filters.subcategoria}
           selectedServico={filters.servico}
           loading={loading}

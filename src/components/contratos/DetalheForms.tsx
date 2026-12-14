@@ -1,10 +1,19 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ChevronDown, Search, Trash2, UserCheck, X } from "lucide-react";
 import { normalizeSearchPT } from "@/components/cadastro-unidades/types";
 import { formatCurrencyBRL } from "@/lib/format";
 import { tiposOrdem, type ModoAlocacao } from "@/lib/contratos/domain";
+import {
+  TIPO_FISCAL_LABELS,
+  validarListaFiscaisContrato,
+} from "@/lib/contratos/fiscais";
 import type { DetalheProcesso } from "@/lib/contratos/consultas";
+import {
+  SeletorFiscaisContrato,
+  type FiscalSelecionadoDraft,
+} from "./SeletorFiscaisContrato";
 import {
   botao,
   botaoSecundario,
@@ -103,17 +112,24 @@ export function FormDisputa({
   catalogo,
   disputasExistentes,
   disputa,
+  agrupamento,
+  quantidadeLotes,
 }: CommonProps & {
   onItemAdded?: () => void;
   catalogo: CatalogoContratacao;
   disputasExistentes: Disputa[];
   disputa?: Disputa;
+  agrupamento?: string;
+  quantidadeLotes?: number | null;
 }) {
   const editando = !!disputa;
   const primeiroItem = disputa?.itens[0];
   const itensExtrasLegados = disputa && disputa.itens.length > 1 ? disputa.itens.slice(1) : [];
 
   const [codigoManual, setCodigoManual] = useState(disputa?.codigo ?? "");
+  const [loteNumeroRaw, setLoteNumeroRaw] = useState<string>(
+    disputa?.loteNumero ? String(disputa.loteNumero) : "",
+  );
   const [ultimoCodigoSalvo, setUltimoCodigoSalvo] = useState(0);
   const [selecao, setSelecao] = useState<ItemSelecaoState>(() => selecaoInicialDeItem(primeiroItem));
   const [quantidadeRaw, setQuantidadeRaw] = useState(() => {
@@ -186,12 +202,19 @@ export function FormDisputa({
 
     setBusy(true);
     try {
+      const loteNumero =
+        agrupamento === "POR_LOTE" && loteNumeroRaw
+          ? Number(loteNumeroRaw)
+          : agrupamento === "POR_LOTE"
+            ? null
+            : undefined;
       if (editando && disputa) {
         const codigoTrim = codigoManual.trim() || disputa.codigo;
         await salvarAcao(endpoint, {
           acao: "editarDisputa",
           disputaId: disputa.id,
           codigo: codigoTrim,
+          ...(loteNumero !== undefined ? { loteNumero } : {}),
           itens: [itemPayload, ...extrasPayload],
         });
         salvar();
@@ -200,6 +223,7 @@ export function FormDisputa({
         await salvarAcao(endpoint, {
           acao: "incluirDisputa",
           codigo: codigoAtual,
+          ...(loteNumero !== undefined ? { loteNumero } : {}),
           itens: [itemPayload],
         });
         setUltimoCodigoSalvo(proximoSequencial);
@@ -238,6 +262,25 @@ export function FormDisputa({
               <span className="text-xs font-normal text-slate-500">Numeração sequencial automática</span>
             )}
           </label>
+          {agrupamento === "POR_LOTE" && (
+            <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
+              Lote (opcional)
+              <select
+                className={inputClass}
+                value={loteNumeroRaw}
+                onChange={(e) => setLoteNumeroRaw(e.target.value)}
+              >
+                <option value="">Definir depois</option>
+                {Array.from({ length: Math.max(1, quantidadeLotes ?? 2) }, (_, i) => i + 1).map(
+                  (num) => (
+                    <option key={num} value={String(num)}>
+                      Lote {num}
+                    </option>
+                  ),
+                )}
+              </select>
+            </label>
+          )}
         </div>
 
         <SeletorItemUnidade catalogo={catalogo} value={selecao} onChange={setSelecao} />
@@ -305,54 +348,377 @@ export function FormDisputa({
   );
 }
 
+export function FormConfigurarLotes({
+  endpoint,
+  salvar,
+  cancelar,
+  disputas,
+  quantidadeLotesInicial,
+}: CommonProps & {
+  disputas: Disputa[];
+  quantidadeLotesInicial: number | null;
+}) {
+  const maxLoteEmUso = disputas.reduce((acc, d) => Math.max(acc, d.loteNumero ?? 0), 0);
+  const [quantidadeLotes, setQuantidadeLotes] = useState<number>(() =>
+    Math.max(quantidadeLotesInicial ?? 2, maxLoteEmUso, 1),
+  );
+  const [alocacoes, setAlocacoes] = useState<Record<string, number | null>>(() => {
+    const map: Record<string, number | null> = {};
+    for (const d of disputas) {
+      map[d.id] = d.loteNumero ?? null;
+    }
+    return map;
+  });
+  const [busy, setBusy] = useState(false);
+  const [erro, setErro] = useState("");
+
+  const lotesNumeros = useMemo(
+    () => Array.from({ length: Math.max(1, quantidadeLotes) }, (_, idx) => idx + 1),
+    [quantidadeLotes],
+  );
+
+  function handleChangeQtdLotes(nextRaw: string) {
+    const parsed = Number(nextRaw);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) return;
+    setQuantidadeLotes(parsed);
+    setAlocacoes((prev) => {
+      const next = { ...prev };
+      for (const d of disputas) {
+        const atual = next[d.id];
+        const trava = d.tentativas[0]?.resultado !== "PENDENTE";
+        if (!trava && atual !== null && atual > parsed) {
+          next[d.id] = null;
+        }
+      }
+      return next;
+    });
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErro("");
+    setBusy(true);
+    try {
+      await salvarAcao(endpoint, {
+        acao: "configurarLotes",
+        quantidadeLotes,
+        alocacoes: disputas.map((d) => ({
+          disputaId: d.id,
+          loteNumero: alocacoes[d.id] ?? null,
+        })),
+      });
+      salvar();
+    } catch (error) {
+      setErro((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-4 rounded-xl border border-indigo-200 bg-indigo-50/40 p-4"
+    >
+      <fieldset disabled={busy} className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-slate-950">Configurar Lotes da Licitação</h3>
+            <p className="text-xs text-slate-600">
+              Informe quantos lotes existem e selecione quais itens compõem cada lote.
+            </p>
+          </div>
+          <label className="grid content-start gap-1 text-xs font-semibold text-slate-800">
+            Quantidade de lotes *
+            <input
+              type="number"
+              min={1}
+              max={100}
+              step={1}
+              required
+              value={quantidadeLotes}
+              onChange={(e) => handleChangeQtdLotes(e.target.value)}
+              className={`${inputClass} w-32`}
+            />
+          </label>
+        </div>
+
+        <div className="flex flex-wrap gap-2 text-xs">
+          {lotesNumeros.map((num) => {
+            const count = disputas.filter((d) => alocacoes[d.id] === num).length;
+            return (
+              <span
+                key={num}
+                className="rounded-full border border-indigo-200 bg-white px-2.5 py-0.5 font-semibold text-indigo-900"
+              >
+                Lote {num}: {count} {count === 1 ? "item" : "itens"}
+              </span>
+            );
+          })}
+          {disputas.some((d) => !alocacoes[d.id]) && (
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-900">
+              Sem lote: {disputas.filter((d) => !alocacoes[d.id]).length}
+            </span>
+          )}
+        </div>
+
+        {disputas.length === 0 ? (
+          <p className="text-xs text-slate-600">
+            Adicione itens ao processo para distribuí-los nos lotes.
+          </p>
+        ) : (
+          <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+            {disputas.map((d) => {
+              const primeiro = d.itens[0];
+              const unidadeNome =
+                primeiro?.sedeEmserh
+                  ? "Sede EMSERH"
+                  : (primeiro?.unidade?.nome ?? primeiro?.linha?.unidade.nome ?? null);
+              const resultado = d.tentativas[0]?.resultado ?? "PENDENTE";
+              const bloqueado = resultado !== "PENDENTE";
+              const atual = alocacoes[d.id] ?? null;
+
+              return (
+                <div
+                  key={d.id}
+                  className="flex flex-wrap items-center justify-between gap-3 p-3 text-xs"
+                >
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-slate-900 px-1.5 py-0.5 font-semibold text-white">
+                        Item {d.codigo}
+                      </span>
+                      {unidadeNome && (
+                        <span className="font-semibold text-slate-800">{unidadeNome}</span>
+                      )}
+                      {bloqueado && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                          Resultado já registrado (bloqueado)
+                        </span>
+                      )}
+                    </div>
+                    <p className="truncate text-slate-700">{primeiro?.objeto ?? d.objeto}</p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {lotesNumeros.map((num) => {
+                      const active = atual === num;
+                      return (
+                        <button
+                          key={num}
+                          type="button"
+                          disabled={bloqueado}
+                          onClick={() =>
+                            setAlocacoes((prev) => ({
+                              ...prev,
+                              [d.id]: active ? null : num,
+                            }))
+                          }
+                          className={
+                            "rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-50 " +
+                            (active
+                              ? "border-indigo-600 bg-indigo-600 text-white"
+                              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50")
+                          }
+                        >
+                          Lote {num}
+                        </button>
+                      );
+                    })}
+                    {atual !== null && !bloqueado && (
+                      <button
+                        type="button"
+                        onClick={() => setAlocacoes((prev) => ({ ...prev, [d.id]: null }))}
+                        className="rounded-md px-2 py-1 text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                      >
+                        Remover
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </fieldset>
+
+      <CaixaErro erro={erro} />
+
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className={botao} disabled={busy}>
+          {busy ? "Salvando lotes…" : "Salvar configuração de lotes"}
+        </button>
+        <button type="button" className={botaoSecundario} onClick={cancelar} disabled={busy}>
+          Cancelar
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function FormValoresItem({
   endpoint,
   salvar,
   cancelar,
   item,
 }: CommonProps & { item: DisputaItem }) {
+  const qtdInicial = toNumberOrNull(item.quantidade) ?? 1;
   const mapaInicial = toNumberOrNull(item.valorMapaApuracao);
   const licitadoInicial = toNumberOrNull(item.valorLicitado);
+  const unitInicial =
+    toNumberOrNull(item.valorUnitarioLicitado) ??
+    (licitadoInicial !== null && qtdInicial > 0 ? round2(licitadoInicial / qtdInicial) : null);
 
-  return (
-    <FormAcao
-      endpoint={endpoint}
-      onSaved={salvar}
-      cancelar={cancelar}
-      label="Salvar valores"
-      montar={(form) => ({
+  const [qtdRaw, setQtdRaw] = useState(String(qtdInicial));
+  const [mapaRaw, setMapaRaw] = useState(mapaInicial !== null ? String(mapaInicial) : "");
+  const [unitRaw, setUnitRaw] = useState(unitInicial !== null ? String(unitInicial) : "");
+  const [licitadoRaw, setLicitadoRaw] = useState(
+    licitadoInicial !== null ? String(licitadoInicial) : "",
+  );
+  const [busy, setBusy] = useState(false);
+  const [erro, setErro] = useState("");
+  const isInvest = item.custeio === "INVESTIMENTO";
+
+  function handleQtdChange(val: string) {
+    setQtdRaw(val);
+    const q = Number(val.trim().replace(",", "."));
+    const u = Number(unitRaw.trim().replace(",", "."));
+    if (val.trim() && Number.isFinite(q) && q > 0 && unitRaw.trim() && Number.isFinite(u) && u >= 0) {
+      setLicitadoRaw(String(round2(q * u)));
+    }
+  }
+
+  function handleUnitChange(val: string) {
+    setUnitRaw(val);
+    if (!val.trim()) {
+      setLicitadoRaw("");
+      return;
+    }
+    const q = Number(qtdRaw.trim().replace(",", "."));
+    const u = Number(val.trim().replace(",", "."));
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(u) && u >= 0) {
+      setLicitadoRaw(String(round2(q * u)));
+    }
+  }
+
+  function handleLicitadoChange(val: string) {
+    setLicitadoRaw(val);
+    if (!val.trim()) {
+      setUnitRaw("");
+      return;
+    }
+    const q = Number(qtdRaw.trim().replace(",", "."));
+    const t = Number(val.trim().replace(",", "."));
+    if (Number.isFinite(q) && q > 0 && Number.isFinite(t) && t >= 0) {
+      setUnitRaw(String(round2(t / q)));
+    }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErro("");
+    let quantidade: number;
+    let valorMapaApuracao: number | null;
+    let valorUnitarioLicitado: number | null;
+    let valorLicitado: number | null;
+    try {
+      quantidade = parseQuantity(qtdRaw);
+      valorMapaApuracao = parseOptionalMoney(mapaRaw);
+      valorUnitarioLicitado = parseOptionalMoney(unitRaw);
+      valorLicitado = parseOptionalMoney(licitadoRaw);
+    } catch (error) {
+      setErro((error as Error).message);
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await salvarAcao(endpoint, {
         acao: "atualizarValoresItem",
         itemId: item.id,
-        valorMapaApuracao: parseOptionalMoney(getString(form, "valorMapaApuracao")),
-        valorLicitado: parseOptionalMoney(getString(form, "valorLicitado")),
-      })}
+        quantidade,
+        valorMapaApuracao,
+        valorUnitarioLicitado,
+        valorLicitado,
+      });
+      salvar();
+    } catch (error) {
+      setErro((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:p-4"
     >
-      <p className="text-xs font-medium text-slate-700">
-        Atualizar valores do item: <strong>{item.objeto}</strong>
-      </p>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Campo
-          name="valorMapaApuracao"
-          label="Valor do Mapa de Apuração (R$)"
-          type="number"
-          required={false}
-          min={0}
-          step={0.01}
-          defaultValue={mapaInicial ?? ""}
-          placeholder="Deixe vazio para limpar"
-        />
-        <Campo
-          name="valorLicitado"
-          label="Valor Licitado (R$)"
-          type="number"
-          required={false}
-          min={0}
-          step={0.01}
-          defaultValue={licitadoInicial ?? ""}
-          placeholder="Deixe vazio para limpar"
-        />
+      <fieldset disabled={busy} className="space-y-3">
+        <p className="text-xs font-medium text-slate-700">
+          Alterar quantidade e valores do item: <strong>{item.objeto}</strong>
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
+            Quantidade *
+            <input
+              type="number"
+              className={inputClass}
+              min={0.0001}
+              step={0.0001}
+              required
+              value={qtdRaw}
+              onChange={(e) => handleQtdChange(e.target.value)}
+            />
+          </label>
+          <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
+            Valor do Mapa de Apuração (R$)
+            <input
+              type="number"
+              className={inputClass}
+              min={0}
+              step={0.01}
+              value={mapaRaw}
+              onChange={(e) => setMapaRaw(e.target.value)}
+              placeholder="Deixe vazio para limpar"
+            />
+          </label>
+          <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
+            Valor Unitário Licitado (R$)
+            <input
+              type="number"
+              className={inputClass}
+              min={0}
+              step={0.01}
+              value={unitRaw}
+              onChange={(e) => handleUnitChange(e.target.value)}
+              placeholder="Calculado / opcional"
+            />
+          </label>
+          <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
+            {isInvest ? "Valor Licitado Total (R$)" : "Valor Licitado Mensal (R$)"}
+            <input
+              type="number"
+              className={inputClass}
+              min={0}
+              step={0.01}
+              value={licitadoRaw}
+              onChange={(e) => handleLicitadoChange(e.target.value)}
+              placeholder="Deixe vazio para limpar"
+            />
+          </label>
+        </div>
+      </fieldset>
+      <CaixaErro erro={erro} />
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" className={botao} disabled={busy}>
+          {busy ? "Salvando…" : "Salvar alterações"}
+        </button>
+        <button type="button" className={botaoSecundario} onClick={cancelar} disabled={busy}>
+          Cancelar
+        </button>
       </div>
-    </FormAcao>
+    </form>
   );
 }
 
@@ -362,19 +728,49 @@ export function FormEditarContrato({
   cancelar,
   contrato,
   objetoProcesso,
-}: CommonProps & { contrato: Contrato; objetoProcesso: string }) {
+  catalogo,
+}: CommonProps & {
+  contrato: Contrato;
+  objetoProcesso: string;
+  catalogo?: CatalogoContratacao;
+}) {
+  const [fiscais, setFiscais] = useState<FiscalSelecionadoDraft[]>(() =>
+    (contrato.fiscais ?? []).map((f) => ({
+      fiscalId: f.fiscalId,
+      tipo: f.tipo,
+      nomeCompleto: f.nomeCompleto,
+      matricula: f.matricula,
+      cargo: f.cargo,
+      unidadeNome: f.unidadeNome,
+    })),
+  );
+
   return (
     <FormAcao
       endpoint={endpoint}
       onSaved={salvar}
       cancelar={cancelar}
       label="Salvar alterações"
-      montar={(form) => ({
-        acao: "editarContrato",
-        contratoId: contrato.id,
-        objeto: getString(form, "objeto") || null,
-        seiKitContrato: getString(form, "seiKitContrato") || null,
-      })}
+      montar={(form) => {
+        if (fiscais.length > 0 || (contrato.fiscais ?? []).length > 0) {
+          const erroFiscais = validarListaFiscaisContrato(fiscais);
+          if (erroFiscais) throw new Error(erroFiscais);
+        }
+        return {
+          acao: "editarContrato",
+          contratoId: contrato.id,
+          objeto: getString(form, "objeto") || null,
+          seiKitContrato: getString(form, "seiKitContrato") || null,
+          ...(fiscais.length > 0
+            ? {
+                fiscais: fiscais.map((f) => ({
+                  fiscalId: f.fiscalId,
+                  tipo: f.tipo,
+                })),
+              }
+            : {}),
+        };
+      }}
     >
       <p className="text-xs font-semibold text-slate-700">
         Editar dados do Contrato {contrato.numero} · {contrato.fornecedor}
@@ -397,6 +793,18 @@ export function FormEditarContrato({
           placeholder="Número do Processo SEI (opcional)"
         />
       </div>
+
+      {catalogo ? (
+        <SeletorFiscaisContrato
+          fiscaisDisponiveis={catalogo.fiscais}
+          value={fiscais}
+          onChange={setFiscais}
+        />
+      ) : (
+        <p role="status" className="text-xs text-slate-600">
+          Carregando cadastro de fiscais…
+        </p>
+      )}
     </FormAcao>
   );
 }
@@ -528,7 +936,11 @@ export function FormValorCobertura({
   );
 }
 
-type ItemAssinavel = DisputaItem & { tentativaId: string; codigo: string };
+type ItemAssinavel = DisputaItem & {
+  tentativaId: string;
+  codigo: string;
+  loteNumero?: number | null;
+};
 
 type CustoAssinaturaState = {
   qtd: string;
@@ -551,12 +963,15 @@ export function FormAssinatura({
   const [modoAlocacao, setModoAlocacao] = useState<ModoAlocacao>("POR_UNIDADE");
   const [lotes, setLotes] = useState<LoteDraft[]>(() => [criarLoteVazio(1)]);
   const [selecionados, selecionar] = useState<string[]>(() => itens.map((i) => i.id));
+  const [fiscais, setFiscais] = useState<FiscalSelecionadoDraft[]>([]);
   const [custos, setCustos] = useState<Record<string, CustoAssinaturaState>>(() => {
     const initial: Record<string, CustoAssinaturaState> = {};
     for (const item of itens) {
       const q = toNumberOrNull(item.quantidade) ?? 1;
       const lic = toNumberOrNull(item.valorLicitado);
-      const unit = lic !== null && q > 0 ? round2(lic / q) : null;
+      const unit =
+        toNumberOrNull(item.valorUnitarioLicitado) ??
+        (lic !== null && q > 0 ? round2(lic / q) : null);
       initial[item.id] = {
         qtd: String(q),
         unitario: unit !== null ? String(unit) : "",
@@ -565,6 +980,63 @@ export function FormAssinatura({
     }
     return initial;
   });
+
+  const valorGlobalCalculado = useMemo(() => {
+    let soma = 0;
+    let temAlgumValor = false;
+    if (modoAlocacao === "POR_LOTE") {
+      for (const lote of lotes) {
+        for (const it of lote.itens) {
+          const t = toNumberOrNull(it.valorContrato);
+          if (t !== null) {
+            temAlgumValor = true;
+            soma += it.custeio === "INVESTIMENTO" ? t : t * 12;
+          }
+        }
+      }
+    } else {
+      for (const item of itens) {
+        if (!selecionados.includes(item.id)) continue;
+        const st = custos[item.id];
+        if (!st) continue;
+        const total = toNumberOrNull(st.total.replace(",", "."));
+        const unit = toNumberOrNull(st.unitario.replace(",", "."));
+        const q = toNumberOrNull(st.qtd.replace(",", "."));
+        const valorLinha =
+          total !== null
+            ? total
+            : unit !== null && q !== null && q > 0
+              ? round2(unit * q)
+              : null;
+        if (valorLinha !== null) {
+          temAlgumValor = true;
+          soma += item.custeio === "INVESTIMENTO" ? valorLinha : valorLinha * 12;
+        }
+      }
+    }
+    return temAlgumValor ? round2(soma) : null;
+  }, [modoAlocacao, lotes, itens, selecionados, custos]);
+
+  const [valorGlobalRaw, setValorGlobalRaw] = useState<string>(() =>
+    valorGlobalCalculado !== null ? String(valorGlobalCalculado) : "",
+  );
+  const [valorGlobalEditadoManual, setValorGlobalEditadoManual] = useState(false);
+
+  useEffect(() => {
+    if (!valorGlobalEditadoManual) {
+      setValorGlobalRaw(valorGlobalCalculado !== null ? String(valorGlobalCalculado) : "");
+    }
+  }, [valorGlobalCalculado, valorGlobalEditadoManual]);
+
+  function handleValorGlobalChange(val: string) {
+    setValorGlobalRaw(val);
+    setValorGlobalEditadoManual(true);
+  }
+
+  function handleRecalcularValorGlobal() {
+    setValorGlobalEditadoManual(false);
+    setValorGlobalRaw(valorGlobalCalculado !== null ? String(valorGlobalCalculado) : "");
+  }
 
   function updateItemQtd(itemId: string, nextQtd: string) {
     setCustos((prev) => {
@@ -618,6 +1090,13 @@ export function FormAssinatura({
       cancelar={cancelar}
       label="Registrar contrato assinado"
       montar={(form) => {
+        const erroFiscais = validarListaFiscaisContrato(fiscais);
+        if (erroFiscais) throw new Error(erroFiscais);
+        const fiscaisPayload = fiscais.map((f) => ({
+          fiscalId: f.fiscalId,
+          tipo: f.tipo,
+        }));
+
         if (modoAlocacao === "POR_LOTE") {
           const erroLotes = validarLotesDraft(lotes);
           if (erroLotes) throw new Error(erroLotes);
@@ -626,6 +1105,7 @@ export function FormAssinatura({
             ...instrumento(form),
             modoAlocacao: "POR_LOTE",
             lotes: serializarLotesPayload(lotes),
+            fiscais: fiscaisPayload,
           };
         }
         if (!selecionados.length) throw new Error("Selecione os itens abrangidos pelo contrato.");
@@ -633,6 +1113,7 @@ export function FormAssinatura({
           acao: "assinar",
           ...instrumento(form),
           modoAlocacao: "POR_UNIDADE",
+          fiscais: fiscaisPayload,
           coberturas: itens
             .filter((item) => selecionados.includes(item.id))
             .map((item) => {
@@ -666,7 +1147,23 @@ export function FormAssinatura({
         assinaturaObrigatoria={false}
         incluirAditivo={true}
         incluirValorGlobal={true}
+        valorGlobalValue={valorGlobalRaw}
+        onValorGlobalChange={handleValorGlobalChange}
+        valorGlobalSugerido={valorGlobalCalculado}
+        onRecalcularValorGlobal={valorGlobalEditadoManual ? handleRecalcularValorGlobal : undefined}
       />
+
+      {catalogo ? (
+        <SeletorFiscaisContrato
+          fiscaisDisponiveis={catalogo.fiscais}
+          value={fiscais}
+          onChange={setFiscais}
+        />
+      ) : (
+        <p role="status" className="text-sm text-slate-600">
+          Carregando cadastro de fiscais…
+        </p>
+      )}
 
       <ModoAlocacaoToggle value={modoAlocacao} onChange={setModoAlocacao} />
 
@@ -705,6 +1202,11 @@ export function FormAssinatura({
                 <span className="space-y-1">
                   <span className="flex flex-wrap items-center gap-1.5">
                     <strong>Item {item.codigo}</strong>
+                    {item.loteNumero && (
+                      <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                        Lote {item.loteNumero}
+                      </span>
+                    )}
                     {item.sedeEmserh ? (
                       <SedeEmserhBadge />
                     ) : (
@@ -776,8 +1278,83 @@ export function FormOrdem({
   salvar,
   cancelar,
   contrato,
-}: CommonProps & { contrato: Contrato }) {
+  catalogo,
+}: CommonProps & { contrato: Contrato; catalogo?: CatalogoContratacao }) {
   const isPorLote = contrato.modoAlocacao === "POR_LOTE";
+  const [fiscalIdsSelecionados, setFiscalIdsSelecionados] = useState<string[]>([]);
+  const [buscaFiscal, setBuscaFiscal] = useState("");
+  const [fiscalDropdownOpen, setFiscalDropdownOpen] = useState(false);
+  const fiscalComboboxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        fiscalComboboxRef.current &&
+        !fiscalComboboxRef.current.contains(event.target as Node)
+      ) {
+        setFiscalDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const todosFiscaisMap = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        id: string;
+        nomeCompleto: string;
+        matricula: string;
+        cargo: string;
+        unidadeNome: string;
+        tipoNoContrato?: string;
+      }
+    >();
+    for (const f of catalogo?.fiscais ?? []) {
+      map.set(f.id, {
+        id: f.id,
+        nomeCompleto: f.nomeCompleto,
+        matricula: f.matricula,
+        cargo: f.cargo,
+        unidadeNome: f.unidadeNome,
+      });
+    }
+    for (const cf of contrato.fiscais ?? []) {
+      map.set(cf.fiscalId, {
+        id: cf.fiscalId,
+        nomeCompleto: cf.nomeCompleto,
+        matricula: cf.matricula,
+        cargo: cf.cargo,
+        unidadeNome: cf.unidadeNome,
+        tipoNoContrato: cf.tipo,
+      });
+    }
+    return map;
+  }, [catalogo?.fiscais, contrato.fiscais]);
+
+  const fiscaisDisponiveisBusca = useMemo(() => {
+    const q = normalizeSearchPT(buscaFiscal);
+    const selecionadosSet = new Set(fiscalIdsSelecionados);
+    return [...todosFiscaisMap.values()]
+      .filter((f) => !selecionadosSet.has(f.id))
+      .filter((f) => {
+        if (!q) return true;
+        return (
+          normalizeSearchPT(f.nomeCompleto).includes(q) ||
+          normalizeSearchPT(f.matricula).includes(q) ||
+          normalizeSearchPT(f.cargo).includes(q) ||
+          normalizeSearchPT(f.unidadeNome).includes(q)
+        );
+      })
+      .sort((a, b) => a.nomeCompleto.localeCompare(b.nomeCompleto, "pt-BR"));
+  }, [todosFiscaisMap, buscaFiscal, fiscalIdsSelecionados]);
+
+  function toggleFiscalOrdem(fiscalId: string) {
+    setFiscalIdsSelecionados((prev) =>
+      prev.includes(fiscalId) ? prev.filter((id) => id !== fiscalId) : [...prev, fiscalId],
+    );
+  }
   const lotesComSaldo = useMemo(
     () => contrato.lotes.filter((l) => l.coberturas.some((c) => c.saldoContratual > 0)),
     [contrato.lotes],
@@ -895,6 +1472,9 @@ export function FormOrdem({
       cancelar={cancelar}
       label="Cadastrar ordem"
       montar={(form) => {
+        if (fiscalIdsSelecionados.length < 1) {
+          throw new Error("Selecione pelo menos 1 fiscal responsável pela ordem.");
+        }
         if (isPorLote) {
           if (!loteId) throw new Error("Selecione o lote da ordem.");
           if (!loteUnidadeId) throw new Error("Selecione a unidade destinatária da ordem.");
@@ -929,6 +1509,7 @@ export function FormOrdem({
           numero: getString(form, "numero"),
           inicio: getString(form, "inicio"),
           itens: itensPayload,
+          fiscalIds: fiscalIdsSelecionados,
         };
       }}
     >
@@ -936,6 +1517,170 @@ export function FormOrdem({
         <Escolha name="tipo" label="Tipo de ordem" options={tiposOrdem} />
         <Campo name="numero" label="Número da ordem" />
         <DateField name="inicio" label="Data de início" prefill />
+      </div>
+
+      {/* Fiscal responsável pela ordem (pelo menos 1) */}
+      <div className="space-y-2.5 rounded-lg border border-slate-200 bg-white p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+              <UserCheck className="h-4 w-4 text-slate-700" />
+              <span>Fiscal responsável pela ordem *</span>
+            </p>
+            <p className="text-xs text-slate-600">
+              Selecione pelo menos 1 fiscal responsável pelo acompanhamento desta ordem.
+            </p>
+          </div>
+          <span
+            className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+              fiscalIdsSelecionados.length >= 1
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : "border-amber-200 bg-amber-50 text-amber-900"
+            }`}
+          >
+            {fiscalIdsSelecionados.length}{" "}
+            {fiscalIdsSelecionados.length === 1 ? "selecionado" : "selecionados"}
+          </span>
+        </div>
+
+        {(contrato.fiscais ?? []).length > 0 && (
+          <div className="space-y-1">
+            <span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Fiscais vinculados ao contrato (clique para selecionar)
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {contrato.fiscais.map((cf) => {
+                const ativo = fiscalIdsSelecionados.includes(cf.fiscalId);
+                return (
+                  <button
+                    key={cf.fiscalId}
+                    type="button"
+                    onClick={() => toggleFiscalOrdem(cf.fiscalId)}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                      ativo
+                        ? "border-blue-600 bg-blue-600 text-white"
+                        : "border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100"
+                    }`}
+                  >
+                    <span>{cf.nomeCompleto}</span>
+                    <span
+                      className={`rounded px-1.5 py-0.2 text-[10px] ${
+                        ativo ? "bg-blue-500 text-white" : "bg-white text-slate-600"
+                      }`}
+                    >
+                      {TIPO_FISCAL_LABELS[cf.tipo] ?? cf.tipo}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Busca dinâmica de qualquer fiscal cadastrado (expande ao clicar) */}
+        <div className="relative" ref={fiscalComboboxRef}>
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={buscaFiscal}
+            onFocus={() => setFiscalDropdownOpen(true)}
+            onClick={() => setFiscalDropdownOpen(true)}
+            onChange={(e) => {
+              setBuscaFiscal(e.target.value);
+              setFiscalDropdownOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setFiscalDropdownOpen(false);
+            }}
+            placeholder="Pesquisar outro fiscal cadastrado (nome, matrícula, cargo ou unidade)..."
+            className={`${inputClass} pl-8 pr-12`}
+          />
+          <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
+            {buscaFiscal && (
+              <button
+                type="button"
+                onClick={() => setBuscaFiscal("")}
+                className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+                aria-label="Limpar busca"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setFiscalDropdownOpen((o) => !o)}
+              className="rounded p-0.5 text-slate-400 hover:text-slate-700"
+              aria-label="Abrir lista de fiscais"
+            >
+              <ChevronDown
+                className={`h-4 w-4 transition-transform ${fiscalDropdownOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+          </div>
+
+          {fiscalDropdownOpen && (
+            <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-48 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white shadow-lg">
+              {fiscaisDisponiveisBusca.length === 0 ? (
+                <p className="px-3 py-2 text-xs text-slate-500">
+                  {catalogo
+                    ? "Nenhum fiscal adicional disponível encontrado."
+                    : "Carregando cadastro de fiscais…"}
+                </p>
+              ) : (
+                fiscaisDisponiveisBusca.slice(0, 40).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      toggleFiscalOrdem(f.id);
+                      setBuscaFiscal("");
+                      setFiscalDropdownOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-blue-50"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-slate-900">{f.nomeCompleto}</p>
+                      <p className="truncate text-[11px] text-slate-500">
+                        Mat. {f.matricula} · {f.cargo} · {f.unidadeNome}
+                      </p>
+                    </div>
+                    <span className="shrink-0 font-semibold text-blue-700">Adicionar</span>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+
+        {fiscalIdsSelecionados.length > 0 && (
+          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/70 text-xs">
+            {fiscalIdsSelecionados.map((fid) => {
+              const info = todosFiscaisMap.get(fid);
+              if (!info) return null;
+              return (
+                <li key={fid} className="flex items-center justify-between gap-2 px-3 py-2">
+                  <div className="min-w-0">
+                    <strong className="text-slate-900">{info.nomeCompleto}</strong>
+                    <span className="ml-2 font-mono text-[11px] text-slate-600">
+                      Mat. {info.matricula}
+                    </span>
+                    <span className="ml-2 text-slate-600">
+                      · {info.cargo} · {info.unidadeNome}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleFiscalOrdem(fid)}
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 font-semibold text-rose-700 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>Remover</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
       {isPorLote && (

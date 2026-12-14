@@ -9,6 +9,10 @@ import {
   type ContractAction,
   type ContractActor,
 } from "./domain";
+import {
+  ordenarFiscaisContrato,
+  validarListaFiscaisContrato,
+} from "./fiscais";
 
 export class ErroContratacao extends Error {
   constructor(message: string, public status = 400) {
@@ -49,12 +53,14 @@ async function auditar(
   action: string,
   data: unknown,
   motivo?: string,
+  before?: unknown,
 ) {
   await db.auditLog.create({
     data: {
       entityType: "PROCESSO_CONTRATACAO",
       entityId: processoId,
       action,
+      beforeJson: before !== undefined ? JSON.stringify(before) : null,
       afterJson: JSON.stringify(data),
       motivo,
       userId: actor.id,
@@ -62,6 +68,48 @@ async function auditar(
       userRole: actor.role,
     },
   });
+}
+
+async function salvarFiscaisContrato(
+  db: DbContrato,
+  contratoId: string,
+  fiscaisInput: Array<{ fiscalId: string; tipo: string }> | undefined,
+  exigirObrigatorio: boolean,
+): Promise<Array<{ fiscalId: string; nomeCompleto: string; tipo: string }>> {
+  const lista = fiscaisInput ?? [];
+  if (!exigirObrigatorio && lista.length === 0) {
+    return [];
+  }
+  const erroValidacao = validarListaFiscaisContrato(lista);
+  exigir(!erroValidacao, erroValidacao ?? "Fiscais inválidos.");
+
+  const ids = [...new Set(lista.map((f) => f.fiscalId))];
+  const encontrados = await db.fiscal.findMany({
+    where: { id: { in: ids }, archivedAt: null },
+    select: { id: true, nomeCompleto: true, ativo: true },
+  });
+  exigir(
+    encontrados.length === ids.length,
+    "Um dos fiscais selecionados não foi encontrado no cadastro de fiscais.",
+  );
+  const mapaNomes = new Map(encontrados.map((f) => [f.id, f.nomeCompleto]));
+
+  await db.contratoFiscal.deleteMany({ where: { contratoId } });
+  await db.contratoFiscal.createMany({
+    data: lista.map((f) => ({
+      contratoId,
+      fiscalId: f.fiscalId,
+      tipo: f.tipo,
+    })),
+  });
+
+  return ordenarFiscaisContrato(
+    lista.map((f) => ({
+      fiscalId: f.fiscalId,
+      nomeCompleto: mapaNomes.get(f.fiscalId) ?? f.fiscalId,
+      tipo: f.tipo,
+    })),
+  );
 }
 
 export async function linhasAtivas(db: DbContrato, ids: string[]) {
@@ -169,10 +217,15 @@ async function criarProcesso(db: DbContrato, data: CadastroProcesso, hoje: strin
     exigir(origem && origem.resultado === "FRACASSADA", "A origem deve ser uma tentativa fracassada.");
     exigir(origem.disputa.tentativas[0]?.id === origem.id, "A disputa de origem já tem uma nova tentativa.");
   }
+  const quantidadeLotes =
+    agrupamento === "POR_LOTE"
+      ? (data.acao === "criar" ? (data.quantidadeLotes ?? 2) : 2)
+      : null;
   const processo = await db.processoContratacao.create({
     data: {
       modalidade: data.modalidade,
       agrupamento,
+      quantidadeLotes,
       objeto,
       sei: data.sei,
       origemTentativaId: data.origemTentativaId,
@@ -209,7 +262,35 @@ async function criarProcesso(db: DbContrato, data: CadastroProcesso, hoje: strin
   return processo;
 }
 
-type DisputaInput = Pick<Extract<ContractAction, { acao: "incluirDisputa" }>, "codigo" | "objeto" | "itens">;
+type DisputaInput = Pick<
+  Extract<ContractAction, { acao: "incluirDisputa" }>,
+  "codigo" | "objeto" | "loteNumero" | "itens"
+>;
+
+function resolverValoresLicitados(
+  quantidade: number,
+  valorUnitario?: number | null,
+  valorTotal?: number | null,
+): { valorUnitarioLicitado: number | null; valorLicitado: number | null } {
+  const hasVu = valorUnitario !== undefined && valorUnitario !== null;
+  const hasVt = valorTotal !== undefined && valorTotal !== null;
+  if (hasVu && hasVt) {
+    return { valorUnitarioLicitado: valorUnitario!, valorLicitado: valorTotal! };
+  }
+  if (hasVu) {
+    return {
+      valorUnitarioLicitado: valorUnitario!,
+      valorLicitado: round2(quantidade * valorUnitario!),
+    };
+  }
+  if (hasVt) {
+    return {
+      valorUnitarioLicitado: quantidade > 0 ? round2(valorTotal! / quantidade) : null,
+      valorLicitado: valorTotal!,
+    };
+  }
+  return { valorUnitarioLicitado: null, valorLicitado: null };
+}
 
 async function resolverItensDisputa(db: DbContrato, rawItens: DisputaInput["itens"]) {
   const linhaIds: string[] = [];
@@ -238,6 +319,11 @@ async function resolverItensDisputa(db: DbContrato, rawItens: DisputaInput["iten
   ]);
 
   const resolvidos = rawItens.map((item) => {
+    const licitados = resolverValoresLicitados(
+      item.quantidade,
+      item.valorUnitarioLicitado,
+      item.valorLicitado,
+    );
     if (item.sedeEmserh) {
       return {
         sedeEmserh: true,
@@ -249,7 +335,8 @@ async function resolverItensDisputa(db: DbContrato, rawItens: DisputaInput["iten
         quantidade: item.quantidade,
         valorPdt: null as number | null,
         valorMapaApuracao: item.valorMapaApuracao ?? null,
-        valorLicitado: item.valorLicitado ?? null,
+        valorUnitarioLicitado: licitados.valorUnitarioLicitado,
+        valorLicitado: licitados.valorLicitado,
       };
     }
     if (item.foraDoPlano) {
@@ -264,7 +351,8 @@ async function resolverItensDisputa(db: DbContrato, rawItens: DisputaInput["iten
         quantidade: item.quantidade,
         valorPdt: null as number | null,
         valorMapaApuracao: item.valorMapaApuracao ?? null,
-        valorLicitado: item.valorLicitado ?? null,
+        valorUnitarioLicitado: licitados.valorUnitarioLicitado,
+        valorLicitado: licitados.valorLicitado,
       };
     }
     const linha = linhasMap.get(item.linhaId!)!;
@@ -281,7 +369,8 @@ async function resolverItensDisputa(db: DbContrato, rawItens: DisputaInput["iten
       quantidade: item.quantidade,
       valorPdt: linha.valorAtual,
       valorMapaApuracao: item.valorMapaApuracao ?? null,
-      valorLicitado: item.valorLicitado ?? null,
+      valorUnitarioLicitado: licitados.valorUnitarioLicitado,
+      valorLicitado: licitados.valorLicitado,
     };
   });
 
@@ -306,12 +395,25 @@ async function proximoCodigoDisputa(db: DbContrato, processoId: string): Promise
 
 async function gravarDisputa(
   db: DbContrato,
-  processo: { id: string; agrupamento: string; legado: boolean },
+  processo: {
+    id: string;
+    agrupamento: string;
+    quantidadeLotes?: number | null;
+    legado: boolean;
+    dataAbertura?: Date | null;
+  },
   data: DisputaInput,
   hoje: string,
   disputaId?: string,
 ) {
   exigir(!processo.legado, "Contratos cadastrados diretamente usam as linhas do instrumento.");
+  if (processo.dataAbertura) {
+    throw new ErroContratacao(
+      disputaId
+        ? "Após a abertura do processo licitatório, só é permitido alterar Agrupamento da disputa, Quantidade, Valor do Mapa de Apuração e Valor Licitado."
+        : "Após a abertura do processo licitatório, não é permitido incluir novos itens.",
+    );
+  }
   const { resolvidos, linhaIds } = await resolverItensDisputa(db, data.itens);
 
   if (processo.agrupamento === "POR_ITEM" && resolvidos.length > 1) {
@@ -331,13 +433,27 @@ async function gravarDisputa(
   await conferirSucessor(db, processo.id, linhaIds, hoje);
 
   const objetoDisputa = data.objeto?.trim() || resolvidos[0].objeto;
+  const maxLotes = processo.quantidadeLotes ?? 100;
+  const loteNumero =
+    processo.agrupamento === "POR_LOTE" && data.loteNumero !== undefined
+      ? data.loteNumero
+      : undefined;
+  if (loteNumero !== undefined && loteNumero !== null) {
+    exigir(
+      loteNumero >= 1 && loteNumero <= maxLotes,
+      `O lote informado (${loteNumero}) excede a quantidade de lotes configurada (${maxLotes}).`,
+    );
+  }
 
   if (disputaId) {
     const atual = await db.disputaContratacao.findFirst({
       where: { id: disputaId, processoId: processo.id },
       include: {
         tentativas: { select: { rodada: true, resultado: true } },
-        itens: { select: { _count: { select: { coberturas: true } } } },
+        itens: {
+          orderBy: { id: "asc" },
+          include: { _count: { select: { coberturas: true } } },
+        },
       },
     });
     exigir(atual, "Disputa não encontrada.", 404);
@@ -350,23 +466,53 @@ async function gravarDisputa(
       "Uma disputa com itens vinculados a um contrato preserva os vínculos do instrumento.",
     );
     const codigo = data.codigo?.trim() || atual.codigo;
+    const primeiroAntigo = atual.itens[0];
+    const beforeSnapshot = {
+      codigo: atual.codigo,
+      loteNumero: atual.loteNumero,
+      objeto: primeiroAntigo?.objeto ?? atual.objeto,
+      quantidade: primeiroAntigo ? primeiroAntigo.quantidade.toNumber() : null,
+      valorMapaApuracao: primeiroAntigo?.valorMapaApuracao?.toNumber() ?? null,
+      valorLicitado: primeiroAntigo?.valorLicitado?.toNumber() ?? null,
+    };
+    const primeiroNovo = resolvidos[0];
+    const nextLote = loteNumero !== undefined ? loteNumero : atual.loteNumero;
     await db.itemDisputa.deleteMany({ where: { disputaId } });
-    return db.disputaContratacao.update({
+    const updated = await db.disputaContratacao.update({
       where: { id: disputaId },
-      data: { codigo, objeto: objetoDisputa, itens: { create: resolvidos } },
+      data: {
+        codigo,
+        objeto: objetoDisputa,
+        loteNumero: nextLote,
+        itens: { create: resolvidos },
+      },
     });
+    return {
+      disputa: updated,
+      beforeSnapshot,
+      afterSnapshot: {
+        codigo,
+        loteNumero: nextLote,
+        objeto: primeiroNovo.objeto,
+        quantidade: primeiroNovo.quantidade,
+        valorMapaApuracao: primeiroNovo.valorMapaApuracao,
+        valorLicitado: primeiroNovo.valorLicitado,
+      },
+    };
   }
 
   const codigo = data.codigo?.trim() || (await proximoCodigoDisputa(db, processo.id));
-  return db.disputaContratacao.create({
+  const created = await db.disputaContratacao.create({
     data: {
       processoId: processo.id,
       codigo,
       objeto: objetoDisputa,
+      loteNumero: loteNumero ?? null,
       itens: { create: resolvidos },
       tentativas: { create: { rodada: 1 } },
     },
   });
+  return { disputa: created, beforeSnapshot: undefined, afterSnapshot: undefined };
 }
 
 async function conferirContratoPendente(db: DbContrato, ids: string[], hoje: string) {
@@ -594,7 +740,12 @@ async function criarInstrumento(
 
 type OrdemInput = Omit<Extract<ContractAction, { acao: "ordinacao" }>, "acao">;
 
-async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) {
+async function criarOrdem(
+  db: DbContrato,
+  processoId: string,
+  data: OrdemInput,
+  exigirFiscal = true,
+) {
   const contrato = await db.instrumentoFornecedor.findFirst({
     where: { id: data.contratoId, processoId, archivedAt: null },
     include: {
@@ -704,7 +855,29 @@ async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) 
     await linhasAtivas(db, linhaIds);
   }
 
-  return db.ordemInstrumento.create({
+  const distinctFiscalIds = [...new Set((data.fiscalIds ?? []).filter(Boolean))];
+  if (exigirFiscal) {
+    exigir(
+      distinctFiscalIds.length >= 1,
+      "Selecione pelo menos 1 fiscal responsável pela ordem.",
+    );
+  }
+  let fiscaisNomes: string[] = [];
+  if (distinctFiscalIds.length > 0) {
+    const fiscaisEncontrados = await db.fiscal.findMany({
+      where: { id: { in: distinctFiscalIds }, archivedAt: null },
+      select: { id: true, nomeCompleto: true },
+    });
+    exigir(
+      fiscaisEncontrados.length === distinctFiscalIds.length,
+      "Um dos fiscais selecionados para a ordem não foi encontrado no cadastro de fiscais.",
+    );
+    fiscaisNomes = fiscaisEncontrados
+      .map((f) => f.nomeCompleto)
+      .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }
+
+  const ordemCriada = await db.ordemInstrumento.create({
     data: {
       contratoId: contrato.id,
       loteId,
@@ -714,9 +887,13 @@ async function criarOrdem(db: DbContrato, processoId: string, data: OrdemInput) 
       numero: data.numero,
       inicio: diaBanco(data.inicio),
       itens: { create: itensParaCriar },
+      ...(distinctFiscalIds.length > 0
+        ? { fiscais: { create: distinctFiscalIds.map((fiscalId) => ({ fiscalId })) } }
+        : {}),
     },
     include: { itens: true },
   });
+  return { ordem: ordemCriada, fiscaisNomes };
 }
 
 type AtualizarUnidadesLoteInput = Omit<Extract<ContractAction, { acao: "atualizarUnidadesLote" }>, "acao">;
@@ -1034,6 +1211,7 @@ async function cadastrarLegado(
   data: Extract<ContractAction, { acao: "legado" }>,
   hoje: string,
   processoExistenteId?: string,
+  exigirFiscais = true,
 ) {
   const processo = processoExistenteId
     ? await db.processoContratacao.findFirst({ where: { id: processoExistenteId, archivedAt: null, legado: true } })
@@ -1055,6 +1233,7 @@ async function cadastrarLegado(
       hoje,
     );
     await criarLotesContrato(db, contrato.id, rawLotes);
+    await salvarFiscaisContrato(db, contrato.id, data.contrato.fiscais, exigirFiscais);
     return { processo, contrato };
   }
 
@@ -1073,13 +1252,14 @@ async function cadastrarLegado(
     coberturas,
     hoje,
   );
+  await salvarFiscaisContrato(db, contrato.id, data.contrato.fiscais, exigirFiscais);
   for (const ordem of data.contrato.ordens) {
     const coberturaIds = ordem.linhaIds.map((linhaId) => {
       const cobertura = contrato.coberturas.find((row) => row.linhaId === linhaId);
       exigir(cobertura, "Uma das linhas da ordem não faz parte do contrato.");
       return cobertura.id;
     });
-    await criarOrdem(db, processo.id, { ...ordem, contratoId: contrato.id, coberturaIds });
+    await criarOrdem(db, processo.id, { ...ordem, contratoId: contrato.id, coberturaIds }, false);
   }
   return { processo, contrato };
 }
@@ -1090,7 +1270,10 @@ export async function executarAcao(
   action: ContractAction,
   id?: string,
   hoje = hojeSaoPaulo(),
+  options?: { exigirFiscais?: boolean },
 ) {
+  const exigirFiscais = options?.exigirFiscais ?? true;
+
   if (action.acao === "criar") {
     exigir(!action.legado, "Use cadastro de contrato existente para instrumentos assinados.");
     const processo = await criarProcesso(db, action, hoje);
@@ -1098,7 +1281,7 @@ export async function executarAcao(
     return { id: processo.id };
   }
   if (action.acao === "legado") {
-    const { processo, contrato } = await cadastrarLegado(db, action, hoje, id);
+    const { processo, contrato } = await cadastrarLegado(db, action, hoje, id, exigirFiscais);
     await auditar(db, processo.id, actor, "CADASTRAR_CONTRATO_EXISTENTE", { ...action, contratoId: contrato.id });
     return { id: processo.id, contratoId: contrato.id };
   }
@@ -1106,25 +1289,172 @@ export async function executarAcao(
   const processo = await db.processoContratacao.findFirst({ where: { id, archivedAt: null } });
   exigir(processo, "Processo não encontrado.", 404);
 
+  let auditBefore: unknown = undefined;
+  let auditAfter: unknown = action;
+
   switch (action.acao) {
     case "editar": {
-      const updateData: Prisma.ProcessoContratacaoUpdateInput = { objeto: action.objeto };
+      const aberto = !!processo.dataAbertura;
+      const updateData: Prisma.ProcessoContratacaoUpdateInput = {};
+      let nextObjeto = processo.objeto;
+      let nextAgrupamento = processo.agrupamento;
+      let nextQuantidadeLotes = processo.quantidadeLotes;
+
+      if (action.objeto !== undefined && action.objeto !== processo.objeto) {
+        exigir(
+          !aberto,
+          "Após a abertura do processo licitatório, o objeto do processo não pode ser alterado.",
+        );
+        updateData.objeto = action.objeto;
+        nextObjeto = action.objeto;
+      }
+
       if (action.agrupamento && action.agrupamento !== processo.agrupamento) {
         exigir(
           modalidadeComDisputa(processo.modalidade),
           "O agrupamento só pode ser alterado em processos licitatórios ou atas de registro de preço.",
         );
         updateData.agrupamento = action.agrupamento;
+        nextAgrupamento = action.agrupamento;
       }
+
+      if (nextAgrupamento === "POR_LOTE") {
+        const qtd = action.quantidadeLotes ?? processo.quantidadeLotes ?? 2;
+        if (qtd !== processo.quantidadeLotes) {
+          updateData.quantidadeLotes = qtd;
+          nextQuantidadeLotes = qtd;
+        }
+      } else if (processo.quantidadeLotes !== null) {
+        updateData.quantidadeLotes = null;
+        nextQuantidadeLotes = null;
+      }
+
+      auditBefore = {
+        objeto: processo.objeto,
+        agrupamento: processo.agrupamento,
+        quantidadeLotes: processo.quantidadeLotes,
+      };
+      auditAfter = {
+        objeto: nextObjeto,
+        agrupamento: nextAgrupamento,
+        quantidadeLotes: nextQuantidadeLotes,
+      };
+
       await db.processoContratacao.update({ where: { id }, data: updateData });
+
+      if (nextAgrupamento === "POR_LOTE" && nextQuantidadeLotes !== null) {
+        await db.disputaContratacao.updateMany({
+          where: {
+            processoId: id,
+            loteNumero: { gt: nextQuantidadeLotes },
+          },
+          data: { loteNumero: null },
+        });
+      }
+      break;
+    }
+    case "configurarLotes": {
+      exigir(
+        modalidadeComDisputa(processo.modalidade) && processo.agrupamento === "POR_LOTE",
+        "A configuração de lotes está disponível apenas para processos agrupados Por Lote.",
+      );
+      const disputas = await db.disputaContratacao.findMany({
+        where: { processoId: id },
+        include: {
+          tentativas: { orderBy: { rodada: "desc" }, take: 1, select: { resultado: true } },
+        },
+      });
+      const disputasMap = new Map(disputas.map((d) => [d.id, d]));
+      const mudancasLotes: Array<{ codigo: string; antes: number | null; depois: number | null }> = [];
+
+      for (const aloc of action.alocacoes) {
+        const disputa = disputasMap.get(aloc.disputaId);
+        exigir(disputa, "Item não encontrado neste processo.", 404);
+        if (aloc.loteNumero !== null) {
+          exigir(
+            aloc.loteNumero >= 1 && aloc.loteNumero <= action.quantidadeLotes,
+            `O Lote ${aloc.loteNumero} excede a quantidade configurada (${action.quantidadeLotes}).`,
+          );
+        }
+        if (disputa.loteNumero !== aloc.loteNumero) {
+          const ultima = disputa.tentativas[0];
+          exigir(
+            !ultima || ultima.resultado === "PENDENTE",
+            `O Item ${disputa.codigo} já possui resultado registrado e não pode mudar de lote.`,
+          );
+          mudancasLotes.push({
+            codigo: disputa.codigo,
+            antes: disputa.loteNumero,
+            depois: aloc.loteNumero,
+          });
+        }
+      }
+
+      // Garantir que nenhum item já julgado fique acima da nova quantidade de lotes
+      const alocMap = new Map(action.alocacoes.map((a) => [a.disputaId, a.loteNumero]));
+      for (const disputa of disputas) {
+        const nextLote = alocMap.has(disputa.id) ? alocMap.get(disputa.id)! : disputa.loteNumero;
+        if (nextLote !== null && nextLote > action.quantidadeLotes) {
+          const ultima = disputa.tentativas[0];
+          exigir(
+            !ultima || ultima.resultado === "PENDENTE",
+            `O Item ${disputa.codigo} está no Lote ${nextLote} com resultado registrado; aumente a quantidade de lotes.`,
+          );
+          await db.disputaContratacao.update({
+            where: { id: disputa.id },
+            data: { loteNumero: null },
+          });
+          mudancasLotes.push({ codigo: disputa.codigo, antes: disputa.loteNumero, depois: null });
+        }
+      }
+
+      auditBefore = { quantidadeLotes: processo.quantidadeLotes };
+      await db.processoContratacao.update({
+        where: { id },
+        data: { quantidadeLotes: action.quantidadeLotes },
+      });
+
+      for (const aloc of action.alocacoes) {
+        const disputa = disputasMap.get(aloc.disputaId)!;
+        if (disputa.loteNumero !== aloc.loteNumero) {
+          await db.disputaContratacao.update({
+            where: { id: disputa.id },
+            data: { loteNumero: aloc.loteNumero },
+          });
+        }
+      }
+
+      auditAfter = {
+        quantidadeLotes: action.quantidadeLotes,
+        mudancasLotes,
+      };
       break;
     }
     case "editarContrato": {
       const contrato = await db.instrumentoFornecedor.findFirst({
         where: { id: action.contratoId, processoId: id, archivedAt: null },
-        select: { id: true },
+        select: {
+          id: true,
+          numero: true,
+          objeto: true,
+          seiKitContrato: true,
+          fiscais: {
+            select: {
+              fiscalId: true,
+              tipo: true,
+              fiscal: { select: { nomeCompleto: true } },
+            },
+          },
+        },
       });
       exigir(contrato, "Contrato não encontrado neste processo.", 404);
+      const fiscaisAntes = ordenarFiscaisContrato(
+        contrato.fiscais.map((f) => ({
+          fiscalId: f.fiscalId,
+          nomeCompleto: f.fiscal.nomeCompleto,
+          tipo: f.tipo,
+        })),
+      );
       const updateData: Prisma.InstrumentoFornecedorUpdateInput = {};
       if (action.seiKitContrato !== undefined) {
         updateData.seiKitContrato = action.seiKitContrato;
@@ -1133,6 +1463,26 @@ export async function executarAcao(
         updateData.objeto = action.objeto;
       }
       await db.instrumentoFornecedor.update({ where: { id: contrato.id }, data: updateData });
+
+      let fiscaisDepois = fiscaisAntes;
+      if (action.fiscais !== undefined) {
+        fiscaisDepois = await salvarFiscaisContrato(db, contrato.id, action.fiscais, true);
+      }
+
+      auditBefore = {
+        contratoNumero: contrato.numero,
+        objeto: contrato.objeto,
+        seiKitContrato: contrato.seiKitContrato,
+        fiscaisResumo: fiscaisAntes,
+      };
+      auditAfter = {
+        contratoId: contrato.id,
+        contratoNumero: contrato.numero,
+        objeto: action.objeto !== undefined ? action.objeto : contrato.objeto,
+        seiKitContrato:
+          action.seiKitContrato !== undefined ? action.seiKitContrato : contrato.seiKitContrato,
+        fiscaisResumo: fiscaisDepois,
+      };
       break;
     }
     case "abrir":
@@ -1155,72 +1505,95 @@ export async function executarAcao(
       await db.processoContratacao.update({ where: { id }, data: { dataAutorizacao: diaBanco(action.data) } });
       break;
     case "incluirDisputa":
-    case "editarDisputa":
-      await gravarDisputa(
+    case "editarDisputa": {
+      const res = await gravarDisputa(
         db,
         processo,
         action,
         hoje,
         action.acao === "editarDisputa" ? action.disputaId : undefined,
       );
+      if (action.acao === "editarDisputa" && res.beforeSnapshot && res.afterSnapshot) {
+        auditBefore = res.beforeSnapshot;
+        auditAfter = res.afterSnapshot;
+      }
       break;
+    }
     case "atualizarValoresItem": {
       const item = await db.itemDisputa.findFirst({
         where: { id: action.itemId, disputa: { processoId: id } },
-        select: { id: true },
+        select: {
+          id: true,
+          objeto: true,
+          quantidade: true,
+          valorMapaApuracao: true,
+          valorUnitarioLicitado: true,
+          valorLicitado: true,
+          disputa: { select: { codigo: true } },
+        },
       });
       exigir(item, "Item não encontrado neste processo.", 404);
+
+      const qtdAnterior = item.quantidade.toNumber();
+      const mapaAnterior = item.valorMapaApuracao?.toNumber() ?? null;
+      const vuAnterior = item.valorUnitarioLicitado?.toNumber() ?? null;
+      const vlAnterior = item.valorLicitado?.toNumber() ?? null;
+
+      const nextQtd = action.quantidade !== undefined ? action.quantidade : qtdAnterior;
       const updateData: Prisma.ItemDisputaUpdateInput = {};
+      if (action.quantidade !== undefined) {
+        updateData.quantidade = action.quantidade;
+      }
       if (action.valorMapaApuracao !== undefined) {
         updateData.valorMapaApuracao = action.valorMapaApuracao;
       }
-      if (action.valorLicitado !== undefined) {
-        updateData.valorLicitado = action.valorLicitado;
+
+      let nextVu = vuAnterior;
+      let nextVl = vlAnterior;
+      if (action.valorUnitarioLicitado !== undefined || action.valorLicitado !== undefined) {
+        const res = resolverValoresLicitados(
+          nextQtd,
+          action.valorUnitarioLicitado !== undefined ? action.valorUnitarioLicitado : undefined,
+          action.valorLicitado !== undefined ? action.valorLicitado : undefined,
+        );
+        if (action.valorUnitarioLicitado === null && action.valorLicitado === null) {
+          nextVu = null;
+          nextVl = null;
+        } else {
+          nextVu = res.valorUnitarioLicitado;
+          nextVl = res.valorLicitado;
+        }
+        updateData.valorUnitarioLicitado = nextVu;
+        updateData.valorLicitado = nextVl;
+      } else if (action.quantidade !== undefined && vuAnterior !== null) {
+        nextVl = round2(nextQtd * vuAnterior);
+        updateData.valorLicitado = nextVl;
       }
+
+      auditBefore = {
+        quantidade: qtdAnterior,
+        valorMapaApuracao: mapaAnterior,
+        valorUnitarioLicitado: vuAnterior,
+        valorLicitado: vlAnterior,
+      };
+      auditAfter = {
+        itemId: item.id,
+        itemLabel: `Item ${item.disputa.codigo} (${item.objeto})`,
+        quantidade: nextQtd,
+        valorMapaApuracao:
+          action.valorMapaApuracao !== undefined ? action.valorMapaApuracao : mapaAnterior,
+        valorUnitarioLicitado: nextVu,
+        valorLicitado: nextVl,
+      };
+
       await db.itemDisputa.update({ where: { id: item.id }, data: updateData });
       break;
     }
     case "atualizarValorCobertura": {
-      const cobertura = await db.coberturaInstrumento.findFirst({
-        where: {
-          id: action.coberturaId,
-          contratoId: action.contratoId,
-          contrato: { processoId: id, archivedAt: null },
-        },
-        select: { id: true, quantidade: true },
-      });
-      exigir(cobertura, "Item contratual não encontrado neste instrumento.", 404);
-      const qtd = cobertura.quantidade.toNumber();
-      let valorUnitario: number | null;
-      let valorContrato: number | null;
-      if (action.valorUnitario !== undefined && action.valorContrato !== undefined) {
-        if (action.valorUnitario === null && action.valorContrato === null) {
-          valorUnitario = null;
-          valorContrato = null;
-        } else if (action.valorUnitario !== null && action.valorContrato === null) {
-          valorUnitario = action.valorUnitario;
-          valorContrato = round2(qtd * action.valorUnitario);
-        } else if (action.valorContrato !== null && action.valorUnitario === null) {
-          valorContrato = action.valorContrato;
-          valorUnitario = qtd > 0 ? round2(action.valorContrato / qtd) : null;
-        } else {
-          valorUnitario = action.valorUnitario;
-          valorContrato = action.valorContrato;
-        }
-      } else if (action.valorUnitario !== undefined) {
-        valorUnitario = action.valorUnitario;
-        valorContrato = action.valorUnitario !== null ? round2(qtd * action.valorUnitario) : null;
-      } else if (action.valorContrato !== undefined) {
-        valorContrato = action.valorContrato;
-        valorUnitario = action.valorContrato !== null && qtd > 0 ? round2(action.valorContrato / qtd) : null;
-      } else {
-        break;
-      }
-      await db.coberturaInstrumento.update({
-        where: { id: cobertura.id },
-        data: { valorContrato, valorUnitario },
-      });
-      break;
+      throw new ErroContratacao(
+        "Valores de contrato assinado não podem ser alterados diretamente. Utilize a opção de Registrar aditivo.",
+        400,
+      );
     }
     case "registrarResultado": {
       exigir(
@@ -1228,20 +1601,91 @@ export async function executarAcao(
         "Registre a abertura do processo primeiro.",
       );
       exigir(action.data >= diaISO(processo.dataAbertura) && action.data <= hoje, "Confira a data do resultado.");
-      const tentativa = await db.tentativaDisputa.findFirst({
-        where: { id: action.tentativaId, disputa: { processoId: id } },
-        include: { disputa: { include: { tentativas: { orderBy: { rodada: "desc" }, take: 2 } } } },
+
+      const targetIds = [
+        ...new Set(
+          action.tentativaIds && action.tentativaIds.length > 0
+            ? action.tentativaIds
+            : action.tentativaId
+              ? [action.tentativaId]
+              : [],
+        ),
+      ];
+      exigir(targetIds.length > 0, "Selecione ao menos um item ou lote para registrar o resultado.");
+
+      const tentativas = await db.tentativaDisputa.findMany({
+        where: { id: { in: targetIds }, disputa: { processoId: id } },
+        include: {
+          disputa: {
+            include: {
+              itens: { select: { id: true, quantidade: true } },
+              tentativas: { orderBy: { rodada: "desc" }, take: 2 },
+            },
+          },
+        },
       });
-      exigir(
-        tentativa && tentativa.resultado === "PENDENTE" && tentativa.disputa.tentativas[0]?.id === tentativa.id,
-        "Selecione a tentativa pendente mais recente.",
-      );
-      const previo = tentativa.disputa.tentativas[1]?.data;
-      exigir(!previo || action.data >= diaISO(previo), "O resultado não pode anteceder a tentativa anterior.");
-      await db.tentativaDisputa.update({
-        where: { id: tentativa.id },
-        data: { resultado: action.resultado, data: diaBanco(action.data), observacao: action.observacao },
+      exigir(tentativas.length === targetIds.length, "Uma ou mais tentativas não foram encontradas neste processo.");
+
+      const itemIdsPermitidos = new Map<string, number>();
+      for (const tentativa of tentativas) {
+        exigir(
+          tentativa.resultado === "PENDENTE" && tentativa.disputa.tentativas[0]?.id === tentativa.id,
+          `O Item ${tentativa.disputa.codigo} não está com tentativa pendente mais recente.`,
+        );
+        const previo = tentativa.disputa.tentativas[1]?.data;
+        exigir(
+          !previo || action.data >= diaISO(previo),
+          `O resultado do Item ${tentativa.disputa.codigo} não pode anteceder a tentativa anterior.`,
+        );
+        for (const it of tentativa.disputa.itens) {
+          itemIdsPermitidos.set(it.id, it.quantidade.toNumber());
+        }
+      }
+
+      await db.tentativaDisputa.updateMany({
+        where: { id: { in: targetIds } },
+        data: {
+          resultado: action.resultado,
+          data: diaBanco(action.data),
+          observacao: action.observacao,
+        },
       });
+
+      if (action.itensValores && action.itensValores.length > 0) {
+        for (const iv of action.itensValores) {
+          if (!itemIdsPermitidos.has(iv.itemId)) continue;
+          const nextQtd = iv.quantidade ?? itemIdsPermitidos.get(iv.itemId)!;
+          const updateItem: Prisma.ItemDisputaUpdateInput = {};
+          if (iv.quantidade !== undefined) {
+            updateItem.quantidade = iv.quantidade;
+          }
+          if (iv.valorUnitarioLicitado !== undefined || iv.valorLicitado !== undefined) {
+            const res = resolverValoresLicitados(
+              nextQtd,
+              iv.valorUnitarioLicitado,
+              iv.valorLicitado,
+            );
+            updateItem.valorUnitarioLicitado = res.valorUnitarioLicitado;
+            updateItem.valorLicitado = res.valorLicitado;
+          }
+          if (Object.keys(updateItem).length > 0) {
+            await db.itemDisputa.update({ where: { id: iv.itemId }, data: updateItem });
+          }
+        }
+      }
+
+      const escopoLabel =
+        processo.agrupamento === "LOTE_UNICO"
+          ? "Lote único"
+          : processo.agrupamento === "POR_LOTE" && action.loteNumero
+            ? `Lote ${action.loteNumero}`
+            : tentativas.length === 1
+              ? `Item ${tentativas[0].disputa.codigo}`
+              : `${tentativas.length} itens`;
+      auditAfter = {
+        ...action,
+        escopoLabel,
+      };
       break;
     }
     case "repetir": {
@@ -1249,18 +1693,40 @@ export async function executarAcao(
         modalidadeComDisputa(processo.modalidade) && processo.dataAbertura,
         "O processo precisa estar aberto.",
       );
-      const disputa = await db.disputaContratacao.findFirst({
-        where: { id: action.disputaId, processoId: id },
+      const targetDisputaIds = [
+        ...new Set(
+          action.disputaIds && action.disputaIds.length > 0
+            ? action.disputaIds
+            : action.disputaId
+              ? [action.disputaId]
+              : [],
+        ),
+      ];
+      exigir(targetDisputaIds.length > 0, "Selecione a disputa para abrir nova tentativa.");
+
+      const disputas = await db.disputaContratacao.findMany({
+        where: { id: { in: targetDisputaIds }, processoId: id },
         include: { itens: true, tentativas: { orderBy: { rodada: "desc" }, take: 1 } },
       });
-      const ultima = disputa?.tentativas[0];
-      exigir(disputa && ultima?.resultado === "FRACASSADA", "Somente uma tentativa fracassada pode ser repetida.");
-      const ids = disputa.itens
-        .map((item) => item.linhaId)
-        .filter((linhaId): linhaId is string => typeof linhaId === "string" && linhaId.length > 0);
-      await linhasAtivas(db, ids);
-      await conferirSucessor(db, id, ids, hoje);
-      await db.tentativaDisputa.create({ data: { disputaId: disputa.id, rodada: ultima.rodada + 1 } });
+      exigir(disputas.length === targetDisputaIds.length, "Disputa não encontrada neste processo.");
+
+      const todosLinhaIds: string[] = [];
+      for (const disputa of disputas) {
+        const ultima = disputa.tentativas[0];
+        exigir(
+          ultima?.resultado === "FRACASSADA",
+          `Somente itens fracassados podem ser repetidos (Item ${disputa.codigo}).`,
+        );
+        for (const item of disputa.itens) {
+          if (item.linhaId) todosLinhaIds.push(item.linhaId);
+        }
+      }
+      await linhasAtivas(db, todosLinhaIds);
+      await conferirSucessor(db, id, todosLinhaIds, hoje);
+      for (const disputa of disputas) {
+        const ultima = disputa.tentativas[0]!;
+        await db.tentativaDisputa.create({ data: { disputaId: disputa.id, rodada: ultima.rodada + 1 } });
+      }
       break;
     }
     case "assinar": {
@@ -1292,6 +1758,7 @@ export async function executarAcao(
           hoje,
         );
         await criarLotesContrato(db, contrato.id, rawLotes);
+        await salvarFiscaisContrato(db, contrato.id, action.fiscais, exigirFiscais);
         break;
       }
 
@@ -1354,7 +1821,7 @@ export async function executarAcao(
       if (action.fimVigencia >= hoje && linhaIds.length > 0) {
         await conferirContratoPendente(db, linhaIds, hoje);
       }
-      await criarInstrumento(
+      const contratoCriado = await criarInstrumento(
         db,
         id,
         {
@@ -1365,11 +1832,14 @@ export async function executarAcao(
         coberturas,
         hoje,
       );
+      await salvarFiscaisContrato(db, contratoCriado.id, action.fiscais, exigirFiscais);
       break;
     }
-    case "ordinacao":
-      await criarOrdem(db, id, action);
+    case "ordinacao": {
+      const { fiscaisNomes } = await criarOrdem(db, id, action, exigirFiscais);
+      auditAfter = { ...action, fiscaisNomes };
       break;
+    }
     case "atualizarUnidadesLote":
       await atualizarUnidadesLote(db, id, action);
       break;
@@ -1450,6 +1920,14 @@ export async function executarAcao(
     }
   }
 
-  await auditar(db, id, actor, action.acao, action, action.acao === "arquivar" ? action.motivo : undefined);
+  await auditar(
+    db,
+    id,
+    actor,
+    action.acao,
+    auditAfter,
+    action.acao === "arquivar" ? action.motivo : undefined,
+    auditBefore,
+  );
   return { id };
 }

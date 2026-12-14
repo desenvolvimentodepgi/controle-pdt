@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatCurrencyBRL } from "@/lib/format";
 import {
   agrupamentos,
@@ -9,6 +9,11 @@ import {
   tiposOrdem,
   type ModoAlocacao,
 } from "@/lib/contratos/domain";
+import { validarListaFiscaisContrato } from "@/lib/contratos/fiscais";
+import {
+  SeletorFiscaisContrato,
+  type FiscalSelecionadoDraft,
+} from "./SeletorFiscaisContrato";
 import {
   botao,
   botaoSecundario,
@@ -34,6 +39,7 @@ import {
   SedeEmserhBadge,
   SeletorItemUnidade,
   serializarLotesPayload,
+  toNumberOrNull,
   validarLotesDraft,
   validarSelecaoItem,
   type CatalogoContratacao,
@@ -51,6 +57,7 @@ function DadosProcesso({
   agrupamento?: string;
 }) {
   const [modal, setModal] = useState(modalidade ?? "LICITATORIO");
+  const [agrup, setAgrup] = useState(agrupamento ?? "LOTE_UNICO");
   const mostrarAgrupamento = modalidadeComDisputa(modal);
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -66,7 +73,18 @@ function DadosProcesso({
           name="agrupamento"
           label="Agrupamento da disputa"
           options={agrupamentos}
-          defaultValue={agrupamento ?? "LOTE_UNICO"}
+          value={agrup}
+          onChange={setAgrup}
+        />
+      )}
+      {mostrarAgrupamento && agrup === "POR_LOTE" && (
+        <Campo
+          name="quantidadeLotes"
+          label="Quantidade de lotes"
+          type="number"
+          min={1}
+          step={1}
+          defaultValue={2}
         />
       )}
       <Campo name="objeto" label="Objeto do processo" defaultValue={objeto} />
@@ -77,11 +95,16 @@ function DadosProcesso({
 
 function dadosProcesso(form: FormData) {
   const modalidade = getString(form, "modalidade");
+  const agrupamento = modalidadeComDisputa(modalidade)
+    ? getString(form, "agrupamento") || "LOTE_UNICO"
+    : "LOTE_UNICO";
+  const qtdLotesRaw = getString(form, "quantidadeLotes");
+  const quantidadeLotes =
+    agrupamento === "POR_LOTE" && qtdLotesRaw ? Number(qtdLotesRaw) : undefined;
   return {
     modalidade,
-    agrupamento: modalidadeComDisputa(modalidade)
-      ? getString(form, "agrupamento") || "LOTE_UNICO"
-      : "LOTE_UNICO",
+    agrupamento,
+    ...(quantidadeLotes && Number.isInteger(quantidadeLotes) ? { quantidadeLotes } : {}),
     objeto: getString(form, "objeto"),
     sei: getString(form, "sei") || undefined,
   };
@@ -147,12 +170,46 @@ export function ContratoExistente({
   const [modoAlocacao, setModoAlocacao] = useState<ModoAlocacao>("POR_UNIDADE");
   const [lotes, setLotes] = useState<LoteDraft[]>(() => [criarLoteVazio(1)]);
   const [itens, setItens] = useState<ItemContratoDraft[]>([]);
+  const [fiscais, setFiscais] = useState<FiscalSelecionadoDraft[]>([]);
   const [selecao, setSelecao] = useState<ItemSelecaoState>(criarSelecaoVazia);
   const [quantidadeRaw, setQuantidadeRaw] = useState("1");
   const [valorUnitarioRaw, setValorUnitarioRaw] = useState("");
   const [valorContratoRaw, setValorContratoRaw] = useState("");
   const [erroItem, setErroItem] = useState("");
   const [ordens, setOrdens] = useState<number[]>([]);
+
+  const valorGlobalCalculado = useMemo(() => {
+    let soma = 0;
+    let temAlgumValor = false;
+    if (modoAlocacao === "POR_LOTE") {
+      for (const lote of lotes) {
+        for (const it of lote.itens) {
+          const t = toNumberOrNull(it.valorContrato);
+          if (t !== null) {
+            temAlgumValor = true;
+            soma += it.custeio === "INVESTIMENTO" ? t : t * 12;
+          }
+        }
+      }
+    } else {
+      for (const item of itens) {
+        if (item.valorContrato !== null) {
+          temAlgumValor = true;
+          soma += item.custeio === "INVESTIMENTO" ? item.valorContrato : item.valorContrato * 12;
+        }
+      }
+    }
+    return temAlgumValor ? round2(soma) : null;
+  }, [modoAlocacao, lotes, itens]);
+
+  const [valorGlobalRaw, setValorGlobalRaw] = useState("");
+  const [valorGlobalEditadoManual, setValorGlobalEditadoManual] = useState(false);
+
+  useEffect(() => {
+    if (!valorGlobalEditadoManual) {
+      setValorGlobalRaw(valorGlobalCalculado !== null ? String(valorGlobalCalculado) : "");
+    }
+  }, [valorGlobalCalculado, valorGlobalEditadoManual]);
 
   const disabledLinhaIds = useMemo(
     () => new Set(itens.map((item) => item.linhaId).filter((id): id is string => !!id)),
@@ -269,6 +326,12 @@ export function ContratoExistente({
         if (!objetoContrato) {
           throw new Error("Informe o objeto do contrato.");
         }
+        const erroFiscais = validarListaFiscaisContrato(fiscais);
+        if (erroFiscais) throw new Error(erroFiscais);
+        const fiscaisPayload = fiscais.map((f) => ({
+          fiscalId: f.fiscalId,
+          tipo: f.tipo,
+        }));
 
         if (modoAlocacao === "POR_LOTE") {
           const erroLotes = validarLotesDraft(lotes);
@@ -284,6 +347,7 @@ export function ContratoExistente({
               objeto: objetoContrato,
               seiKitContrato: seiKit,
               lotes: serializarLotesPayload(lotes),
+              fiscais: fiscaisPayload,
             },
           };
         }
@@ -302,6 +366,7 @@ export function ContratoExistente({
             modoAlocacao: "POR_UNIDADE",
             objeto: objetoContrato,
             seiKitContrato: seiKit,
+            fiscais: fiscaisPayload,
             linhas: itens.map((item) => ({
               sedeEmserh: item.sedeEmserh,
               unidadeId: item.unidadeId,
@@ -345,6 +410,28 @@ export function ContratoExistente({
         incluirAssinatura={false}
         incluirAditivo={true}
         incluirValorGlobal={true}
+        valorGlobalValue={valorGlobalRaw}
+        onValorGlobalChange={(val) => {
+          setValorGlobalRaw(val);
+          setValorGlobalEditadoManual(true);
+        }}
+        valorGlobalSugerido={valorGlobalCalculado}
+        onRecalcularValorGlobal={
+          valorGlobalEditadoManual
+            ? () => {
+                setValorGlobalEditadoManual(false);
+                setValorGlobalRaw(
+                  valorGlobalCalculado !== null ? String(valorGlobalCalculado) : "",
+                );
+              }
+            : undefined
+        }
+      />
+
+      <SeletorFiscaisContrato
+        fiscaisDisponiveis={catalogo.fiscais}
+        value={fiscais}
+        onChange={setFiscais}
       />
 
       <ModoAlocacaoToggle value={modoAlocacao} onChange={setModoAlocacao} />

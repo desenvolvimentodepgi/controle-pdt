@@ -6,6 +6,7 @@ export const CACHE_TAGS = {
   LINHAS: "linhas",
   REVISOES: "revisoes",
   CONTRATOS: "contratos",
+  FISCAIS: "fiscais",
 } as const;
 
 export const userTag = (id: string) => `user:${id}`;

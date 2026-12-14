@@ -15,8 +15,10 @@ import {
   CUSTEIO_LABELS,
   STATUS_CONTRATO_LABELS,
   formatCurrencyBRL,
+  formatQuantityBR,
   roundCurrency,
 } from "@/lib/format";
+import { derivarMetricasLinha } from "@/lib/contratos/situacao";
 import {
   canCreateEditLinhaFull,
   canEditLinhaContractFields,
@@ -275,8 +277,14 @@ export function UnitLinesSection({
                   <th className="px-3 py-3 whitespace-nowrap">Código / Área</th>
                   <th className="px-3 py-3">Descrição</th>
                   <th className="px-2.5 py-3 whitespace-nowrap">Custeio</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap text-right">
+                    Qtd. / Vl. Unit.
+                  </th>
                   <th className="px-3 py-3 whitespace-nowrap text-right">
-                    Valor Atual
+                    Valor Total (PDT)
+                  </th>
+                  <th className="px-3 py-3 whitespace-nowrap text-right">
+                    Valor Total Contratado
                   </th>
                   <th className="px-2.5 py-3 whitespace-nowrap">
                     Status / Tipo
@@ -296,6 +304,7 @@ export function UnitLinesSection({
                   const hasLongObs =
                     Boolean(linha.observacao) &&
                     (linha.observacao?.length ?? 0) > 70;
+                  const metricas = derivarMetricasLinha(linha, linha.contratacao);
 
                   return (
                     <tr
@@ -334,8 +343,52 @@ export function UnitLinesSection({
                           size="sm"
                         />
                       </td>
+                      <td className="px-2.5 py-3 whitespace-nowrap text-right tabular-nums">
+                        {metricas.quantidade !== null ||
+                        metricas.valorUnitario !== null ? (
+                          <div>
+                            <span className="font-medium text-slate-800">
+                              {formatQuantityBR(metricas.quantidade)}
+                            </span>
+                            <span className="mx-1 text-slate-400">×</span>
+                            <span className="text-slate-600">
+                              {formatCurrencyBRL(metricas.valorUnitario)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
                       <td className="px-3 py-3 whitespace-nowrap text-right font-bold text-slate-900 tabular-nums">
-                        {formatCurrencyBRL(linha.valorAtual)}
+                        {formatCurrencyBRL(metricas.valorTotalPdt)}
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap text-right tabular-nums">
+                        {metricas.valorTotalContratado !== null ? (
+                          <div>
+                            <div className="font-bold text-slate-900">
+                              {formatCurrencyBRL(metricas.valorTotalContratado)}
+                            </div>
+                            {metricas.diferenca !== null && (
+                              <div
+                                className={`text-[10px] font-semibold ${
+                                  metricas.diferenca > 0
+                                    ? "text-rose-600"
+                                    : metricas.diferenca < 0
+                                      ? "text-emerald-600"
+                                      : "text-slate-500"
+                                }`}
+                              >
+                                {metricas.diferenca > 0 ? "+" : ""}
+                                {formatCurrencyBRL(metricas.diferenca)}
+                                {metricas.percentualDiferenca !== null
+                                  ? ` (${metricas.percentualDiferenca > 0 ? "+" : ""}${metricas.percentualDiferenca.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)`
+                                  : ""}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
                       </td>
                       <td className="px-2.5 py-3">
                         <div className="flex flex-col items-start gap-1">
@@ -480,7 +533,9 @@ export function UnitLinesSection({
 
           {/* Cards Mobile / Tablet */}
           <div className="divide-y divide-slate-200 xl:hidden">
-            {filteredLinhas.map(({ linha, campos }) => (
+            {filteredLinhas.map(({ linha, campos }) => {
+              const metricas = derivarMetricasLinha(linha, linha.contratacao);
+              return (
               <article key={linha.id} className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">
@@ -513,11 +568,26 @@ export function UnitLinesSection({
                     </h3>
                   </div>
 
-                  <div className="shrink-0 text-right">
-                    <div className="text-[11px] text-slate-500">Valor Atual</div>
-                    <div className="text-sm font-bold text-slate-900 tabular-nums">
-                      {formatCurrencyBRL(linha.valorAtual)}
+                  <div className="shrink-0 text-right space-y-1">
+                    <div>
+                      <div className="text-[11px] text-slate-500">Valor Total (PDT)</div>
+                      <div className="text-sm font-bold text-slate-900 tabular-nums">
+                        {formatCurrencyBRL(metricas.valorTotalPdt)}
+                      </div>
                     </div>
+                    {metricas.valorTotalContratado !== null && (
+                      <div>
+                        <div className="text-[11px] text-slate-500">Valor Contratado</div>
+                        <div className="text-sm font-bold text-slate-900 tabular-nums">
+                          {formatCurrencyBRL(metricas.valorTotalContratado)}
+                        </div>
+                      </div>
+                    )}
+                    {(metricas.quantidade !== null || metricas.valorUnitario !== null) && (
+                      <div className="text-[11px] text-slate-600 tabular-nums">
+                        {formatQuantityBR(metricas.quantidade)} × {formatCurrencyBRL(metricas.valorUnitario)}
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -647,7 +717,8 @@ export function UnitLinesSection({
                   </div>
                 ) : null}
               </article>
-            ))}
+              );
+            })}
           </div>
         </>
       )}

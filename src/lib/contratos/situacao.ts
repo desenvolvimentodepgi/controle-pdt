@@ -24,6 +24,74 @@ export interface ReferenciaAtendimentoResumo {
   inicio: string | null;
   fim: string | null;
   ordem: string | null;
+  quantidade?: number | null;
+  valorUnitario?: number | null;
+  valorContratado?: number | null;
+}
+
+export interface MetricasLinhaFinanceira {
+  quantidade: number | null;
+  valorUnitario: number | null;
+  valorTotalPdt: number;
+  valorTotalContratado: number | null;
+  diferenca: number | null;
+  percentualDiferenca: number | null;
+}
+
+export function derivarMetricasLinha(
+  linha: {
+    quantidade?: number | null;
+    valorUnitario?: number | null;
+    valorAtual: number;
+  },
+  situacao?: SituacaoContratualResumo | null,
+): MetricasLinhaFinanceira {
+  const refAtiva = situacao?.vigente ?? situacao?.sucessor ?? null;
+  const isContrato = Boolean(
+    situacao?.vigente ||
+      (situacao?.sucessor &&
+        (situacao.sucessor.estagio === "ASSINADO" ||
+          Boolean(situacao.sucessor.contratoNumero) ||
+          situacao.sucessor.rota === "/contratos")),
+  );
+
+  const quantidade =
+    refAtiva?.quantidade !== undefined && refAtiva.quantidade !== null
+      ? refAtiva.quantidade
+      : linha.quantidade !== undefined && linha.quantidade !== null
+        ? linha.quantidade
+        : null;
+
+  const valorUnitario =
+    refAtiva?.valorUnitario !== undefined && refAtiva.valorUnitario !== null
+      ? refAtiva.valorUnitario
+      : linha.valorUnitario !== undefined && linha.valorUnitario !== null
+        ? linha.valorUnitario
+        : null;
+
+  const valorTotalPdt = Math.round(linha.valorAtual * 100) / 100;
+  const valorTotalContratado =
+    isContrato && refAtiva?.valorContratado !== undefined && refAtiva.valorContratado !== null
+      ? Math.round(refAtiva.valorContratado * 100) / 100
+      : null;
+
+  const diferenca =
+    valorTotalContratado !== null
+      ? Math.round((valorTotalContratado - valorTotalPdt) * 100) / 100
+      : null;
+  const percentualDiferenca =
+    diferenca !== null && valorTotalPdt > 0
+      ? Math.round((diferenca / valorTotalPdt) * 1000) / 10
+      : null;
+
+  return {
+    quantidade,
+    valorUnitario,
+    valorTotalPdt,
+    valorTotalContratado,
+    diferenca,
+    percentualDiferenca,
+  };
 }
 
 export interface SituacaoContratualResumo {

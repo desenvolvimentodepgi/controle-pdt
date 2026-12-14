@@ -3,28 +3,30 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ChevronDown, ChevronUp, History } from "lucide-react";
 import { useSessionUser } from "@/components/AppShell";
-import { formatCurrencyBRL } from "@/lib/format";
+import { formatCurrencyBRL, formatDateTimeBR } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
 import {
   agrupamentos,
   labels,
   modalidadeComDisputa,
-  resultados,
   rotuloEtapaProcesso,
 } from "@/lib/contratos/domain";
+import { TIPO_FISCAL_LABELS } from "@/lib/contratos/fiscais";
 import type { DetalheProcesso } from "@/lib/contratos/consultas";
 import { ContratoExistente, NovoProcesso } from "./Cadastros";
 import {
   FormAditivo,
   FormAssinatura,
+  FormConfigurarLotes,
   FormDisputa,
   FormEditarContrato,
-  FormOrdem,
   FormUnidadesLote,
-  FormValorCobertura,
   FormValoresItem,
 } from "./DetalheForms";
+import { ModalRegistrarOrdem } from "./ModalRegistrarOrdem";
+import { ModalRegistrarResultado, type ResultadoAlvo } from "./ModalRegistrarResultado";
 import {
   botao,
   botaoSecundario,
@@ -53,12 +55,13 @@ const eventos: Record<string, string> = {
   CRIAR_PROCESSO: "Processo cadastrado",
   CADASTRAR_CONTRATO_EXISTENTE: "Contrato existente cadastrado",
   editar: "Processo editado",
+  configurarLotes: "Lotes configurados",
   editarContrato: "Contrato editado",
   abrir: "Abertura registrada",
   autorizar: "Processo autorizado",
   incluirDisputa: "Item cadastrado",
   editarDisputa: "Item editado",
-  atualizarValoresItem: "Valores do item atualizados",
+  atualizarValoresItem: "Valores / quantidade do item atualizados",
   atualizarValorCobertura: "Valor contratual atualizado",
   atualizarUnidadesLote: "Unidades do lote atualizadas",
   registrarResultado: "Resultado registrado",
@@ -68,6 +71,75 @@ const eventos: Record<string, string> = {
   aditivo: "Aditivo contratual registrado",
   arquivar: "Registro arquivado",
 };
+
+function FormEditarProcesso({
+  endpoint,
+  salvar,
+  cancelar,
+  dados,
+  comDisputa,
+}: {
+  endpoint: string;
+  salvar: () => void;
+  cancelar: () => void;
+  dados: DetalheProcesso;
+  comDisputa: boolean;
+}) {
+  const aberto = !!dados.dataAbertura;
+  const [agrup, setAgrup] = useState(dados.agrupamento);
+
+  return (
+    <FormAcao
+      endpoint={endpoint}
+      cancelar={cancelar}
+      onSaved={salvar}
+      montar={(f) => {
+        const payload: Record<string, unknown> = { acao: "editar" };
+        if (!aberto) {
+          payload.objeto = getString(f, "objeto");
+        }
+        if (comDisputa && !dados.legado) {
+          payload.agrupamento = agrup;
+          if (agrup === "POR_LOTE") {
+            const qtdRaw = getString(f, "quantidadeLotes");
+            if (qtdRaw) payload.quantidadeLotes = Number(qtdRaw);
+          }
+        }
+        return payload;
+      }}
+    >
+      {aberto && (
+        <p className="text-xs font-medium text-amber-900 rounded-md border border-amber-200 bg-amber-50 px-3 py-2">
+          Processo já aberto: apenas o <strong>Agrupamento da disputa</strong> (e a configuração de lotes) pode ser alterado neste painel.
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        {!aberto && (
+          <Campo name="objeto" label="Objeto do processo" defaultValue={dados.objeto} />
+        )}
+        {comDisputa && !dados.legado && (
+          <Escolha
+            name="agrupamento"
+            label="Agrupamento da disputa"
+            options={agrupamentos}
+            value={agrup}
+            onChange={setAgrup}
+          />
+        )}
+        {comDisputa && !dados.legado && agrup === "POR_LOTE" && (
+          <Campo
+            name="quantidadeLotes"
+            label="Quantidade de lotes"
+            type="number"
+            min={1}
+            step={1}
+            defaultValue={dados.quantidadeLotes ?? 2}
+          />
+        )}
+      </div>
+    </FormAcao>
+  );
+}
 
 export function ContratosDetalhe({
   id,
@@ -87,6 +159,9 @@ export function ContratosDetalhe({
   const [erroCatalogo, setErroCatalogo] = useState("");
   const [ciclo, setCiclo] = useState(0);
   const [form, setForm] = useState<string | null>(null);
+  const [resultadoModal, setResultadoModal] = useState<ResultadoAlvo | null>(null);
+  const [ordemModalContratoId, setOrdemModalContratoId] = useState<string | null>(null);
+  const [historicoExpandido, setHistoricoExpandido] = useState(false);
 
   const isLicitacoes = modulo === "licitacoes";
   const rotaVoltar = isLicitacoes ? "/licitacoes" : "/contratos";
@@ -107,6 +182,17 @@ export function ContratosDetalhe({
       });
     return () => abort.abort();
   }, [endpoint, ciclo, id, initialData]);
+
+  function abrirModalOrdem(contratoId: string) {
+    setForm(null);
+    setOrdemModalContratoId(contratoId);
+    if (!catalogo) {
+      setErroCatalogo("");
+      jsonApi<CatalogoContratacao>("/api/contratos/linhas")
+        .then(setCatalogo)
+        .catch((error) => setErroCatalogo(error.message));
+    }
+  }
 
   function abrir(formulario: string, usaCatalogo = false) {
     setForm(form === formulario ? null : formulario);
@@ -154,8 +240,250 @@ export function ContratosDetalhe({
     );
   }
 
-  const editar = !dados.archivedAt;
-  const comDisputa = modalidadeComDisputa(dados.modalidade);
+  const processoAtual = dados;
+  const editar = !processoAtual.archivedAt;
+  const aberto = !!processoAtual.dataAbertura;
+  const comDisputa = modalidadeComDisputa(processoAtual.modalidade);
+  const isPorLote = comDisputa && processoAtual.agrupamento === "POR_LOTE";
+  const isLoteUnico = comDisputa && processoAtual.agrupamento === "LOTE_UNICO";
+  const isPorItem = comDisputa && processoAtual.agrupamento === "POR_ITEM";
+
+  const disputasPendentes = processoAtual.disputas.filter(
+    (d) => d.tentativas[0]?.resultado === "PENDENTE",
+  );
+  const disputasFracassadas = processoAtual.disputas.filter(
+    (d) => d.tentativas[0]?.resultado === "FRACASSADA",
+  );
+
+  function abrirModalResultadoDisputas(
+    disputasAlvo: DetalheProcesso["disputas"],
+    titulo: string,
+    subtitulo?: string,
+    loteNumero?: number,
+  ) {
+    const pendentes = disputasAlvo.filter((d) => d.tentativas[0]?.resultado === "PENDENTE");
+    if (pendentes.length === 0) return;
+    setForm(null);
+    setResultadoModal({
+      titulo,
+      subtitulo,
+      loteNumero,
+      tentativaIds: pendentes.map((d) => d.tentativas[0]!.id),
+      itens: pendentes.flatMap((d) =>
+        d.itens.map((item) => ({ disputaCodigo: d.codigo, item })),
+      ),
+    });
+  }
+
+  function renderDisputaCard(disputa: DetalheProcesso["disputas"][number]) {
+    const [tentativa] = disputa.tentativas;
+    if (!tentativa) return null;
+    const podeEditarEstrutura =
+      editar &&
+      !aberto &&
+      disputa.tentativas.length === 1 &&
+      tentativa.resultado === "PENDENTE" &&
+      disputa.itens.every((item) => item._count.coberturas === 0);
+
+    return (
+      <article
+        key={disputa.id}
+        className="space-y-3 rounded-lg border border-slate-200 bg-white p-3 sm:p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold text-slate-950">Item {disputa.codigo}</h3>
+            {isPorLote && disputa.loteNumero && (
+              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-900">
+                Lote {disputa.loteNumero}
+              </span>
+            )}
+            {comDisputa && <Selo value={tentativa.resultado} />}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {podeEditarEstrutura && gerenciar("disputa:" + disputa.id, "Editar item", true)}
+            {editar &&
+              isPorItem &&
+              aberto &&
+              tentativa.resultado === "PENDENTE" && (
+                <button
+                  type="button"
+                  className={botao}
+                  onClick={() =>
+                    abrirModalResultadoDisputas(
+                      [disputa],
+                      `Registrar resultado — Item ${disputa.codigo}`,
+                      disputa.objeto,
+                    )
+                  }
+                >
+                  Registrar resultado
+                </button>
+              )}
+            {editar && isPorItem && tentativa.resultado === "FRACASSADA" && (
+              <>
+                {gerenciar("repetir:" + disputa.id, "Nova tentativa")}
+                {gerenciar("sucessor:" + disputa.id, "Criar processo sucessor")}
+              </>
+            )}
+          </div>
+        </div>
+
+        <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100 bg-slate-50/70">
+          {disputa.itens.map((item) => {
+            const unidadeId = item.unidade?.id ?? item.linha?.unidade.id ?? null;
+            const unidadeNome = item.unidade?.nome ?? item.linha?.unidade.nome ?? null;
+            const valorPdt = toNumberOrNull(item.valorPdt) ?? item.linha?.valorAtual ?? null;
+            const valorMapa = toNumberOrNull(item.valorMapaApuracao);
+            const valorUnitLic = toNumberOrNull(item.valorUnitarioLicitado);
+            const valorLicitado = toNumberOrNull(item.valorLicitado);
+            const isInvest = item.custeio === "INVESTIMENTO";
+
+            return (
+              <li key={item.id} className="space-y-2 p-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {item.sedeEmserh ? (
+                        <SedeEmserhBadge />
+                      ) : unidadeId && unidadeNome ? (
+                        <Link
+                          href={"/unidades/" + unidadeId}
+                          className="text-sm font-semibold text-blue-800 hover:underline"
+                        >
+                          {unidadeNome}
+                        </Link>
+                      ) : null}
+                      {item.foraDoPlano && <ForaDoPlanoBadge />}
+                      <CusteioBadge custeio={item.custeio} />
+                    </div>
+                    <p className="text-sm text-slate-900">
+                      {item.linha?.codigoLinha ? `${item.linha.codigoLinha} · ` : ""}
+                      {item.objeto}
+                    </p>
+                  </div>
+
+                  {editar && (
+                    <button
+                      type="button"
+                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-500 hover:bg-slate-50"
+                      onClick={() => abrir("valores:" + item.id)}
+                    >
+                      Editar qtd / valores
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid gap-2 text-xs text-slate-700 sm:grid-cols-2 lg:grid-cols-5">
+                  <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                    <span className="block text-[11px] text-slate-500">Quantidade</span>
+                    <strong className="text-slate-900">{formatQuantityBR(item.quantidade)}</strong>
+                  </div>
+                  <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                    <span className="block text-[11px] text-slate-500">Valor PDT</span>
+                    <strong className="text-slate-900">
+                      {valorPdt !== null
+                        ? formatCurrencyBRL(valorPdt)
+                        : item.sedeEmserh
+                          ? "Não aplicável"
+                          : "Não consta no PDT"}
+                    </strong>
+                  </div>
+                  <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                    <span className="block text-[11px] text-slate-500">Valor Mapa de Apuração</span>
+                    <strong className={valorMapa !== null ? "text-slate-900" : "font-normal text-slate-500"}>
+                      {valorMapa !== null ? formatCurrencyBRL(valorMapa) : "A preencher"}
+                    </strong>
+                  </div>
+                  <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                    <span className="block text-[11px] text-slate-500">Valor Unitário Licitado</span>
+                    <strong className={valorUnitLic !== null ? "text-slate-900" : "font-normal text-slate-500"}>
+                      {valorUnitLic !== null ? formatCurrencyBRL(valorUnitLic) : "A preencher"}
+                    </strong>
+                  </div>
+                  <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
+                    <span className="block text-[11px] text-slate-500">
+                      {isInvest ? "Valor Licitado (Total)" : "Valor Licitado (Mensal)"}
+                    </span>
+                    <strong className={valorLicitado !== null ? "text-slate-900" : "font-normal text-slate-500"}>
+                      {valorLicitado !== null ? formatCurrencyBRL(valorLicitado) : "A preencher"}
+                    </strong>
+                  </div>
+                </div>
+
+                {form === "valores:" + item.id && <FormValoresItem {...access} item={item} />}
+              </li>
+            );
+          })}
+        </ul>
+
+        {comDisputa && (
+          <ul className="space-y-1 text-xs text-slate-600" aria-label="Histórico de rodadas">
+            {disputa.tentativas.map((r) => (
+              <li key={r.id}>
+                Rodada {r.rodada} · {labels[r.resultado] ?? r.resultado}
+                {r.data && " · " + dataLocal(r.data)}
+                {r.observacao && " · " + r.observacao}
+                {r.sucessores.map((s) => (
+                  <Link
+                    key={s.id}
+                    href={"/licitacoes/" + s.id}
+                    className="ml-2 text-blue-800 underline"
+                  >
+                    Processo sucessor: {s.sei || s.objeto}
+                  </Link>
+                ))}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {form === "disputa:" + disputa.id &&
+          (catalogo ? (
+            <FormDisputa
+              {...access}
+              disputa={disputa}
+              catalogo={catalogo}
+              disputasExistentes={processoAtual.disputas}
+              agrupamento={processoAtual.agrupamento}
+              quantidadeLotes={processoAtual.quantidadeLotes}
+            />
+          ) : (
+            !erroCatalogo && (
+              <p role="status" className="text-sm text-slate-600">
+                Carregando unidades e itens do PDT…
+              </p>
+            )
+          ))}
+
+        {form === "repetir:" + disputa.id && (
+          <FormAcao
+            {...access}
+            onSaved={access.salvar}
+            label="Abrir nova tentativa"
+            montar={() => ({ acao: "repetir", disputaId: disputa.id })}
+          >
+            <p className="text-sm">
+              A rodada {tentativa.rodada + 1} será criada com resultado pendente.
+            </p>
+          </FormAcao>
+        )}
+
+        {form === "sucessor:" + disputa.id && (
+          <NovoProcesso
+            origem={{
+              id: tentativa.id,
+              objeto: disputa.objeto,
+              modalidade: processoAtual.modalidade,
+              agrupamento: processoAtual.agrupamento,
+            }}
+            salvar={(processoId) => router.push("/licitacoes/" + processoId)}
+            cancelar={access.cancelar}
+          />
+        )}
+      </article>
+    );
+  }
 
   const assinaveis = dados.disputas.flatMap((disputa) => {
     const [tentativa] = disputa.tentativas;
@@ -175,7 +503,12 @@ export function ContratosDetalhe({
         }
         return true;
       })
-      .map((item) => ({ ...item, tentativaId: tentativa.id, codigo: disputa.codigo }));
+      .map((item) => ({
+        ...item,
+        tentativaId: tentativa.id,
+        codigo: disputa.codigo,
+        loteNumero: disputa.loteNumero,
+      }));
   });
 
   const arquivavel =
@@ -205,7 +538,13 @@ export function ContratosDetalhe({
 
         <p className="text-sm text-slate-700">
           {labels[dados.modalidade] ?? dados.modalidade}
-          {!dados.legado && comDisputa && " · " + (labels[dados.agrupamento] ?? dados.agrupamento)}
+          {!dados.legado && comDisputa && (
+            <>
+              {" · "}
+              {labels[dados.agrupamento] ?? dados.agrupamento}
+              {isPorLote && dados.quantidadeLotes ? ` (${dados.quantidadeLotes} lotes)` : ""}
+            </>
+          )}
           {dados.sei && " · SEI " + dados.sei}
           {dados.dataAbertura && " · Abertura " + dataLocal(dados.dataAbertura)}
           {dados.dataAutorizacao && " · Autorização " + dataLocal(dados.dataAutorizacao)}
@@ -230,7 +569,11 @@ export function ContratosDetalhe({
         <div className="flex flex-wrap gap-2">
           {isLicitacoes &&
             !dados.legado &&
-            gerenciar("editar", comDisputa ? "Editar objeto / agrupamento" : "Editar objeto")}
+            (!aberto
+              ? gerenciar("editar", comDisputa ? "Editar objeto / agrupamento" : "Editar objeto")
+              : comDisputa
+                ? gerenciar("editar", "Editar agrupamento")
+                : null)}
           {!isLicitacoes && dados.legado && gerenciar("editar", "Editar descrição")}
           {isLicitacoes &&
             !dados.legado &&
@@ -247,27 +590,13 @@ export function ContratosDetalhe({
       )}
 
       {form === "editar" && (
-        <FormAcao
-          {...access}
-          onSaved={access.salvar}
-          montar={(f) => ({
-            acao: "editar",
-            objeto: getString(f, "objeto"),
-            ...(comDisputa && !dados.legado ? { agrupamento: getString(f, "agrupamento") } : {}),
-          })}
-        >
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Campo name="objeto" label="Objeto do processo" defaultValue={dados.objeto} />
-            {comDisputa && !dados.legado && (
-              <Escolha
-                name="agrupamento"
-                label="Agrupamento da disputa"
-                options={agrupamentos}
-                defaultValue={dados.agrupamento}
-              />
-            )}
-          </div>
-        </FormAcao>
+        <FormEditarProcesso
+          endpoint={endpoint}
+          salvar={access.salvar}
+          cancelar={access.cancelar}
+          dados={dados}
+          comDisputa={comDisputa}
+        />
       )}
 
       {form === "arquivar" && (
@@ -310,22 +639,83 @@ export function ContratosDetalhe({
       {isLicitacoes && !dados.legado && (
         <Painel
           titulo="Itens do processo"
-          actions={editar && gerenciar("disputa", "Adicionar Item", true, true)}
+          actions={
+            editar && (
+              <div className="flex flex-wrap items-center gap-2">
+                {isPorLote && gerenciar("configurarLotes", "Configurar lotes")}
+                {isLoteUnico && aberto && disputasPendentes.length > 0 && (
+                  <button
+                    type="button"
+                    className={botao}
+                    onClick={() =>
+                      abrirModalResultadoDisputas(
+                        disputasPendentes,
+                        "Registrar resultado — Lote único",
+                        `Um único registro para todas as ${disputasPendentes.length} linhas pendentes do processo.`,
+                      )
+                    }
+                  >
+                    Registrar resultado (Lote Único)
+                  </button>
+                )}
+                {isLoteUnico &&
+                  aberto &&
+                  disputasPendentes.length === 0 &&
+                  disputasFracassadas.length > 0 &&
+                  gerenciar("repetirLoteUnico", "Nova tentativa (Lote Único)")}
+                {!aberto && gerenciar("disputa", "Adicionar Item", true, true)}
+              </div>
+            )
+          }
         >
           {comDisputa && (
-            <p className="text-sm text-slate-700">
-              {dados.resultados.homologados} homologados · {dados.resultados.fracassados} fracassados ·{" "}
-              {dados.resultados.pendentes} pendentes
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-700">
+              <p>
+                {dados.resultados.homologados} homologados · {dados.resultados.fracassados}{" "}
+                fracassados · {dados.resultados.pendentes} pendentes
+              </p>
+              {aberto && (
+                <span className="text-xs text-slate-500">
+                  Processo aberto: edição restrita a Agrupamento, Quantidade, Mapa de Apuração e Valor Licitado.
+                </span>
+              )}
+            </div>
+          )}
+
+          {form === "configurarLotes" && isPorLote && (
+            <FormConfigurarLotes
+              {...access}
+              disputas={dados.disputas}
+              quantidadeLotesInicial={dados.quantidadeLotes}
+            />
+          )}
+
+          {form === "repetirLoteUnico" && disputasFracassadas.length > 0 && (
+            <FormAcao
+              {...access}
+              onSaved={access.salvar}
+              label="Abrir nova tentativa (Lote Único)"
+              montar={() => ({
+                acao: "repetir",
+                disputaIds: disputasFracassadas.map((d) => d.id),
+              })}
+            >
+              <p className="text-sm">
+                Será aberta uma nova rodada pendente para todos os {disputasFracassadas.length} itens fracassados do Lote Único.
+              </p>
+            </FormAcao>
           )}
 
           {form === "disputa" &&
+            !aberto &&
             (catalogo ? (
               <FormDisputa
                 {...access}
                 onItemAdded={recarregar}
                 catalogo={catalogo}
                 disputasExistentes={dados.disputas}
+                agrupamento={dados.agrupamento}
+                quantidadeLotes={dados.quantidadeLotes}
               />
             ) : (
               !erroCatalogo && (
@@ -337,209 +727,139 @@ export function ContratosDetalhe({
 
           {!dados.disputas.length && (
             <p className="text-sm text-slate-600">
-              Nenhum item cadastrado neste processo. Clique em &ldquo;Adicionar Item&rdquo; para começar.
+              {aberto
+                ? "Nenhum item cadastrado neste processo."
+                : 'Nenhum item cadastrado neste processo. Clique em "Adicionar Item" para começar.'}
             </p>
           )}
 
-          {dados.disputas.map((disputa) => {
-            const [tentativa] = disputa.tentativas;
-            if (!tentativa) return null;
-            const podeEditar =
-              editar &&
-              disputa.tentativas.length === 1 &&
-              tentativa.resultado === "PENDENTE" &&
-              disputa.itens.every((item) => item._count.coberturas === 0);
+          {isPorLote ? (
+            <div className="space-y-4">
+              {Array.from(
+                {
+                  length: Math.max(
+                    dados.quantidadeLotes ?? 2,
+                    ...dados.disputas.map((d) => d.loteNumero ?? 0),
+                  ),
+                },
+                (_, idx) => idx + 1,
+              ).map((loteNum) => {
+                const disputasDoLote = dados.disputas.filter((d) => d.loteNumero === loteNum);
+                const pendentesLote = disputasDoLote.filter(
+                  (d) => d.tentativas[0]?.resultado === "PENDENTE",
+                );
+                const fracassadasLote = disputasDoLote.filter(
+                  (d) => d.tentativas[0]?.resultado === "FRACASSADA",
+                );
+                const homologadasLote = disputasDoLote.filter(
+                  (d) => d.tentativas[0]?.resultado === "HOMOLOGADA",
+                );
 
-            return (
-              <article
-                key={disputa.id}
-                className="space-y-3 rounded-lg border border-slate-200 p-3 sm:p-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-semibold text-slate-950">Item {disputa.codigo}</h3>
-                    {comDisputa && <Selo value={tentativa.resultado} />}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {podeEditar && gerenciar("disputa:" + disputa.id, "Editar item", true)}
-                    {editar &&
-                      comDisputa &&
-                      !!dados.dataAbertura &&
-                      tentativa.resultado === "PENDENTE" &&
-                      gerenciar("resultado:" + tentativa.id, "Registrar resultado")}
-                    {editar && comDisputa && tentativa.resultado === "FRACASSADA" && (
-                      <>
-                        {gerenciar("repetir:" + disputa.id, "Nova tentativa")}
-                        {gerenciar("sucessor:" + disputa.id, "Criar processo sucessor")}
-                      </>
+                return (
+                  <div
+                    key={loteNum}
+                    className="space-y-3 rounded-xl border border-indigo-200 bg-indigo-50/30 p-3 sm:p-4"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-100 pb-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-indigo-600 px-2.5 py-0.5 text-xs font-bold text-white">
+                          Lote {loteNum}
+                        </span>
+                        <span className="text-xs font-medium text-slate-700">
+                          {disputasDoLote.length}{" "}
+                          {disputasDoLote.length === 1 ? "item" : "itens"}
+                          {disputasDoLote.length > 0 &&
+                            ` · ${homologadasLote.length} homologado(s) · ${fracassadasLote.length} fracassado(s) · ${pendentesLote.length} pendente(s)`}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {editar && aberto && pendentesLote.length > 0 && (
+                          <button
+                            type="button"
+                            className={botao}
+                            onClick={() =>
+                              abrirModalResultadoDisputas(
+                                pendentesLote,
+                                `Registrar resultado — Lote ${loteNum}`,
+                                `Informe o resultado e os valores para os ${pendentesLote.length} itens pendentes do Lote ${loteNum}.`,
+                                loteNum,
+                              )
+                            }
+                          >
+                            Registrar resultado do Lote {loteNum}
+                          </button>
+                        )}
+                        {editar &&
+                          aberto &&
+                          pendentesLote.length === 0 &&
+                          fracassadasLote.length > 0 &&
+                          gerenciar(`repetirLote:${loteNum}`, `Nova tentativa (Lote ${loteNum})`)}
+                      </div>
+                    </div>
+
+                    {form === `repetirLote:${loteNum}` && fracassadasLote.length > 0 && (
+                      <FormAcao
+                        {...access}
+                        onSaved={access.salvar}
+                        label={`Abrir nova tentativa — Lote ${loteNum}`}
+                        montar={() => ({
+                          acao: "repetir",
+                          disputaIds: fracassadasLote.map((d) => d.id),
+                        })}
+                      >
+                        <p className="text-sm">
+                          Será aberta uma nova rodada pendente para os {fracassadasLote.length} itens fracassados do Lote {loteNum}.
+                        </p>
+                      </FormAcao>
+                    )}
+
+                    {disputasDoLote.length === 0 ? (
+                      <p className="text-xs text-slate-500">
+                        Nenhum item atribuído a este lote. Clique em &ldquo;Configurar lotes&rdquo; para selecionar os itens.
+                      </p>
+                    ) : (
+                      <div className="space-y-3">{disputasDoLote.map(renderDisputaCard)}</div>
                     )}
                   </div>
-                </div>
+                );
+              })}
 
-                <ul className="divide-y divide-slate-100 rounded-lg border border-slate-100 bg-slate-50/70">
-                  {disputa.itens.map((item) => {
-                    const unidadeId = item.unidade?.id ?? item.linha?.unidade.id ?? null;
-                    const unidadeNome = item.unidade?.nome ?? item.linha?.unidade.nome ?? null;
-                    const valorPdt = toNumberOrNull(item.valorPdt) ?? item.linha?.valorAtual ?? null;
-                    const valorMapa = toNumberOrNull(item.valorMapaApuracao);
-                    const valorLicitado = toNumberOrNull(item.valorLicitado);
-
-                    return (
-                      <li key={item.id} className="space-y-2 p-3">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {item.sedeEmserh ? (
-                                <SedeEmserhBadge />
-                              ) : unidadeId && unidadeNome ? (
-                                <Link
-                                  href={"/unidades/" + unidadeId}
-                                  className="text-sm font-semibold text-blue-800 hover:underline"
-                                >
-                                  {unidadeNome}
-                                </Link>
-                              ) : null}
-                              {item.foraDoPlano && <ForaDoPlanoBadge />}
-                              <CusteioBadge custeio={item.custeio} />
-                            </div>
-                            <p className="text-sm text-slate-900">
-                              {item.linha?.codigoLinha ? `${item.linha.codigoLinha} · ` : ""}
-                              {item.objeto}
-                            </p>
-                          </div>
-
-                          {editar && (
-                            <button
-                              type="button"
-                              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-500 hover:bg-slate-50"
-                              onClick={() => abrir("valores:" + item.id)}
-                            >
-                              Informar / Editar valores
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="grid gap-2 text-xs text-slate-700 sm:grid-cols-2 lg:grid-cols-4">
-                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
-                            <span className="block text-[11px] text-slate-500">Quantidade</span>
-                            <strong className="text-slate-900">{formatQuantityBR(item.quantidade)}</strong>
-                          </div>
-                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
-                            <span className="block text-[11px] text-slate-500">Valor PDT</span>
-                            <strong className="text-slate-900">
-                              {valorPdt !== null
-                                ? formatCurrencyBRL(valorPdt)
-                                : item.sedeEmserh
-                                  ? "Não aplicável"
-                                  : "Não consta no PDT"}
-                            </strong>
-                          </div>
-                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
-                            <span className="block text-[11px] text-slate-500">Valor Mapa de Apuração</span>
-                            <strong className={valorMapa !== null ? "text-slate-900" : "font-normal text-slate-500"}>
-                              {valorMapa !== null ? formatCurrencyBRL(valorMapa) : "A preencher"}
-                            </strong>
-                          </div>
-                          <div className="rounded-md border border-slate-200/80 bg-white px-2.5 py-1.5">
-                            <span className="block text-[11px] text-slate-500">Valor Licitado</span>
-                            <strong className={valorLicitado !== null ? "text-slate-900" : "font-normal text-slate-500"}>
-                              {valorLicitado !== null ? formatCurrencyBRL(valorLicitado) : "A preencher"}
-                            </strong>
-                          </div>
-                        </div>
-
-                        {form === "valores:" + item.id && <FormValoresItem {...access} item={item} />}
-                      </li>
-                    );
-                  })}
-                </ul>
-
-                {comDisputa && (
-                  <ul className="space-y-1 text-xs text-slate-600" aria-label="Histórico de rodadas">
-                    {disputa.tentativas.map((r) => (
-                      <li key={r.id}>
-                        Rodada {r.rodada} · {labels[r.resultado] ?? r.resultado}
-                        {r.data && " · " + dataLocal(r.data)}
-                        {r.observacao && " · " + r.observacao}
-                        {r.sucessores.map((s) => (
-                          <Link
-                            key={s.id}
-                            href={"/licitacoes/" + s.id}
-                            className="ml-2 text-blue-800 underline"
-                          >
-                            Processo sucessor: {s.sei || s.objeto}
-                          </Link>
-                        ))}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-
-                {form === "disputa:" + disputa.id &&
-                  (catalogo ? (
-                    <FormDisputa
-                      {...access}
-                      disputa={disputa}
-                      catalogo={catalogo}
-                      disputasExistentes={dados.disputas}
-                    />
-                  ) : (
-                    !erroCatalogo && (
-                      <p role="status" className="text-sm text-slate-600">
-                        Carregando unidades e itens do PDT…
+              {dados.disputas.some((d) => !d.loteNumero) && (
+                <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50/40 p-3 sm:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-200/70 pb-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-amber-950">
+                        Itens sem lote atribuído
+                      </h3>
+                      <p className="text-xs text-amber-900">
+                        Use &ldquo;Configurar lotes&rdquo; para vincular estes itens a um lote antes de registrar o resultado.
                       </p>
-                    )
-                  ))}
-
-                {form === "resultado:" + tentativa.id && (
-                  <FormAcao
-                    {...access}
-                    onSaved={access.salvar}
-                    montar={(f) => ({
-                      acao: "registrarResultado",
-                      tentativaId: tentativa.id,
-                      resultado: getString(f, "resultado"),
-                      data: getString(f, "data"),
-                      observacao: getString(f, "observacao") || undefined,
-                    })}
-                  >
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <Escolha name="resultado" label="Resultado" options={resultados} />
-                      <DateField name="data" label="Data do resultado" prefill />
-                      <Campo name="observacao" label="Observação" required={false} />
                     </div>
-                  </FormAcao>
-                )}
-
-                {form === "repetir:" + disputa.id && (
-                  <FormAcao
-                    {...access}
-                    onSaved={access.salvar}
-                    label="Abrir nova tentativa"
-                    montar={() => ({ acao: "repetir", disputaId: disputa.id })}
-                  >
-                    <p className="text-sm">
-                      A rodada {tentativa.rodada + 1} será criada com resultado pendente.
-                    </p>
-                  </FormAcao>
-                )}
-
-                {form === "sucessor:" + disputa.id && (
-                  <NovoProcesso
-                    origem={{
-                      id: tentativa.id,
-                      objeto: disputa.objeto,
-                      modalidade: dados.modalidade,
-                      agrupamento: dados.agrupamento,
-                    }}
-                    salvar={(processoId) => router.push("/licitacoes/" + processoId)}
-                    cancelar={access.cancelar}
-                  />
-                )}
-              </article>
-            );
-          })}
+                    {editar && gerenciar("configurarLotes", "Atribuir aos lotes")}
+                  </div>
+                  <div className="space-y-3">
+                    {dados.disputas.filter((d) => !d.loteNumero).map(renderDisputaCard)}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">{dados.disputas.map(renderDisputaCard)}</div>
+          )}
         </Painel>
+      )}
+
+      {resultadoModal && (
+        <ModalRegistrarResultado
+          endpoint={endpoint}
+          alvo={resultadoModal}
+          onClose={() => setResultadoModal(null)}
+          onSaved={() => {
+            setResultadoModal(null);
+            recarregar();
+          }}
+        />
       )}
 
       {/* Painel de Contratos (Contratos gerados em Licitações / Contratos em Contratos) */}
@@ -637,12 +957,19 @@ export function ContratosDetalhe({
                   )}
                   {editar &&
                     !contrato.archivedAt &&
-                    gerenciar("editarContrato:" + contrato.id, "Editar contrato")}
+                    gerenciar("editarContrato:" + contrato.id, "Editar contrato", true)}
                   {editar &&
                     !contrato.archivedAt &&
                     contrato.etapa !== "ENCERRADO" &&
-                    temSaldoParaOrdem &&
-                    gerenciar("ordem:" + contrato.id, "Registrar ordem", false, true)}
+                    temSaldoParaOrdem && (
+                      <button
+                        type="button"
+                        className={botao}
+                        onClick={() => abrirModalOrdem(contrato.id)}
+                      >
+                        Registrar ordem
+                      </button>
+                    )}
                   {editar &&
                     !contrato.archivedAt &&
                     gerenciar("aditivo:" + contrato.id, "Registrar aditivo")}
@@ -659,10 +986,9 @@ export function ContratosDetalhe({
                   {...access}
                   contrato={contrato}
                   objetoProcesso={dados.objeto}
+                  catalogo={catalogo}
                 />
               )}
-
-              {form === "ordem:" + contrato.id && <FormOrdem {...access} contrato={contrato} />}
 
               {form === "aditivo:" + contrato.id && <FormAditivo {...access} contrato={contrato} />}
 
@@ -680,6 +1006,58 @@ export function ContratosDetalhe({
                   <Campo name="motivo" label="Motivo do arquivamento" />
                 </FormAcao>
               )}
+
+              {/* Fiscais do Contrato (ordenados: Fiscal Administrativo A-Z, depois Fiscal Técnico A-Z) */}
+              <div className="space-y-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  Fiscais do Contrato ({contrato.fiscais.length})
+                </h4>
+                {contrato.fiscais.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Nenhum fiscal vinculado a este contrato. Use &ldquo;Editar contrato&rdquo; para adicionar fiscais.
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                        <tr>
+                          <th className="px-3 py-2">Tipo</th>
+                          <th className="px-3 py-2">Nome Completo</th>
+                          <th className="px-3 py-2">Matrícula</th>
+                          <th className="px-3 py-2">Cargo</th>
+                          <th className="px-3 py-2">Unidade</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {contrato.fiscais.map((f) => (
+                          <tr key={f.id}>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <span
+                                className={
+                                  "inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold " +
+                                  (f.tipo === "FISCAL_ADMINISTRATIVO"
+                                    ? "border-blue-200 bg-blue-50 text-blue-900"
+                                    : "border-emerald-200 bg-emerald-50 text-emerald-900")
+                                }
+                              >
+                                {TIPO_FISCAL_LABELS[f.tipo] ?? f.tipo}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2 font-semibold text-slate-900">
+                              {f.nomeCompleto}
+                            </td>
+                            <td className="px-3 py-2 font-mono text-slate-700 whitespace-nowrap">
+                              {f.matricula}
+                            </td>
+                            <td className="px-3 py-2 text-slate-700">{f.cargo}</td>
+                            <td className="px-3 py-2 text-slate-700">{f.unidadeNome}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
 
               {/* Itens contratados (POR_LOTE vs POR_UNIDADE) */}
               {isPorLote ? (
@@ -756,15 +1134,6 @@ export function ContratosDetalhe({
                                     <p className="text-sm font-semibold text-slate-900">{descricao}</p>
                                     <CusteioBadge custeio={cobertura.custeio} />
                                   </div>
-                                  {editar && !contrato.archivedAt && (
-                                    <button
-                                      type="button"
-                                      className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-500 hover:bg-slate-50"
-                                      onClick={() => abrir("valorCob:" + cobertura.id)}
-                                    >
-                                      Informar / Editar valor
-                                    </button>
-                                  )}
                                 </div>
 
                                 <div className="grid gap-2 text-xs text-slate-700 sm:grid-cols-3 lg:grid-cols-5">
@@ -825,14 +1194,6 @@ export function ContratosDetalhe({
                                     </strong>
                                   </div>
                                 </div>
-
-                                {form === "valorCob:" + cobertura.id && (
-                                  <FormValorCobertura
-                                    {...access}
-                                    contratoId={contrato.id}
-                                    cobertura={cobertura}
-                                  />
-                                )}
                               </li>
                             );
                           })}
@@ -994,16 +1355,6 @@ export function ContratosDetalhe({
                               {descricao}
                             </p>
                           </div>
-
-                          {editar && !contrato.archivedAt && (
-                            <button
-                              type="button"
-                              className="rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:border-slate-500 hover:bg-slate-50"
-                              onClick={() => abrir("valorCob:" + cobertura.id)}
-                            >
-                              Informar / Editar valor
-                            </button>
-                          )}
                         </div>
 
                         <div className="grid gap-2 text-xs text-slate-700 sm:grid-cols-3 lg:grid-cols-6">
@@ -1062,14 +1413,6 @@ export function ContratosDetalhe({
                         </div>
 
                         {comparativo && <Comparativo valor={comparativo} />}
-
-                        {form === "valorCob:" + cobertura.id && (
-                          <FormValorCobertura
-                            {...access}
-                            contratoId={contrato.id}
-                            cobertura={cobertura}
-                          />
-                        )}
                       </li>
                     );
                   })}
@@ -1113,6 +1456,24 @@ export function ContratosDetalhe({
                           </div>
                           <span className="text-slate-600">Início: {dataLocal(ordem.inicio)}</span>
                         </div>
+                        {ordem.fiscais && ordem.fiscais.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-700">
+                            <span className="font-semibold text-slate-600">
+                              Fiscal responsável:
+                            </span>
+                            {ordem.fiscais.map((f) => (
+                              <span
+                                key={f.id}
+                                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-800"
+                              >
+                                <strong>{f.nomeCompleto}</strong>
+                                <span className="text-slate-500">
+                                  (Mat. {f.matricula} · {f.unidadeNome})
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {ordem.justificativaTetoPdt && (
                           <div className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs text-amber-950">
                             <strong>Justificativa (teto PDT):</strong> {ordem.justificativaTetoPdt}
@@ -1289,18 +1650,103 @@ export function ContratosDetalhe({
         })}
       </Painel>
 
+      {ordemModalContratoId &&
+        (() => {
+          const contratoOrdem = dados.contratos.find((c) => c.id === ordemModalContratoId);
+          if (!contratoOrdem) return null;
+          return (
+            <ModalRegistrarOrdem
+              endpoint={endpoint}
+              contrato={contratoOrdem}
+              catalogo={catalogo}
+              onClose={() => setOrdemModalContratoId(null)}
+              onSaved={() => {
+                setOrdemModalContratoId(null);
+                recarregar();
+              }}
+            />
+          );
+        })()}
+
       {dados.auditoria.length > 0 && (
-        <Painel titulo="Histórico de alterações">
-          <ul className="divide-y divide-slate-100">
-            {dados.auditoria.map((entry) => (
-              <li key={entry.id} className="py-2 text-sm text-slate-700">
-                <strong>{eventos[entry.action] ?? entry.action}</strong> · {entry.userName} ·{" "}
-                {dataLocal(entry.createdAt)}
-                {entry.motivo && <p className="text-xs">{entry.motivo}</p>}
-              </li>
-            ))}
-          </ul>
-        </Painel>
+        <section className="rounded-xl border border-slate-200 bg-white shadow-xs">
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 sm:px-5 ${
+              historicoExpandido ? "border-b border-slate-100" : ""
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
+                <History className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Histórico de alterações
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Registro cronológico de edições, resultados, contratos, ordens e aditivos (Horário de Brasília).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 tabular-nums">
+                {dados.auditoria.length}{" "}
+                {dados.auditoria.length === 1 ? "registro" : "registros"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setHistoricoExpandido((prev) => !prev)}
+                aria-expanded={historicoExpandido}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+              >
+                {historicoExpandido ? (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" />
+                    <span>Ocultar</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" />
+                    <span>Expandir</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {historicoExpandido && (
+            <ul className="divide-y divide-slate-100 px-4 py-2 sm:px-5">
+              {dados.auditoria.map((entry) => (
+                <li key={entry.id} className="space-y-1 py-2.5 text-sm text-slate-700">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <strong className="text-slate-950">
+                      {eventos[entry.action] ?? entry.action}
+                    </strong>
+                    <span className="text-slate-400">·</span>
+                    <span className="font-medium text-slate-800">{entry.userName}</span>
+                    <span className="text-slate-400">·</span>
+                    <span className="text-xs tabular-nums text-slate-600">
+                      {formatDateTimeBR(entry.createdAt)} (Horário de Brasília)
+                    </span>
+                  </div>
+                  {entry.detalhes && entry.detalhes.length > 0 && (
+                    <ul className="list-disc pl-5 text-xs text-slate-600 space-y-0.5">
+                      {entry.detalhes.map((detalhe, idx) => (
+                        <li key={idx}>{detalhe}</li>
+                      ))}
+                    </ul>
+                  )}
+                  {entry.motivo && (
+                    <p className="text-xs text-slate-600">
+                      <strong>Motivo:</strong> {entry.motivo}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
     </div>
   );

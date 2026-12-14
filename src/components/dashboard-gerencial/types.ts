@@ -135,6 +135,28 @@ export interface ParetoServicoItem {
   pctAcumulado: number;
 }
 
+export interface ParetoLinhaDetalhe {
+  linhaId: string;
+  unidadeId: string;
+  unidadeNome: string;
+  unidadeCategoria: string;
+  descricao: string;
+  subcategoria: string;
+  categoriaObjeto: string;
+  custeio: string;
+  quantidade: number | null;
+  valorUnitario: number | null;
+  valorTotal: number;
+  valorTotalContratado: number | null;
+  diferencaContratado: number | null;
+  percentualDiferenca: number | null;
+  valorAnualizado: number;
+  statusContratoKey: string;
+  statusContratoLabel: string;
+  tipoContratoKey: string;
+  tipoContratoLabel: string;
+}
+
 export type VigenciaBucketKey =
   | "VENCIDOS"
   | "ATE_90_DIAS"
@@ -241,6 +263,7 @@ export interface DashboardGerencialResponse {
   paretoGrupos: ParetoGrupoItem[];
   paretoObjetos: ParetoObjetoItem[];
   paretoServicos: ParetoServicoItem[];
+  paretoLinhas: ParetoLinhaDetalhe[];
   radarVigencias: RadarVigenciasData;
   radarRevisoes: RadarRevisoesData;
   monitoramentoSla: MonitoramentoSlaData;

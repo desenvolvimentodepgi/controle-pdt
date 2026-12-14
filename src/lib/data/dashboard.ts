@@ -7,6 +7,7 @@ import {
 } from "@/lib/contratos/consultas";
 import {
   derivarCamposContratuais,
+  derivarMetricasLinha,
   normalizarStatusContrato,
   normalizarTipoContrato,
 } from "@/lib/contratos/situacao";
@@ -46,6 +47,7 @@ import type {
   MatrizContratoRow,
   MatrizUnidadeRow,
   ParetoGrupoItem,
+  ParetoLinhaDetalhe,
   ParetoObjetoItem,
   ParetoServicoItem,
   RadarRevisoesData,
@@ -314,6 +316,8 @@ interface GerencialBaseLinha {
   id: string;
   descricao: string;
   custeio: string;
+  quantidade: number | null;
+  valorUnitario: number | null;
   valorAtual: number;
   statusContratoAtual: string | null;
   tipoContratoAtual: string | null;
@@ -377,6 +381,8 @@ const loadDashboardGerencialBase = unstable_cache(
               id: true,
               descricao: true,
               custeio: true,
+              quantidade: true,
+              valorUnitario: true,
               valorAtual: true,
               statusContratoAtual: true,
               tipoContratoAtual: true,
@@ -444,7 +450,7 @@ const loadDashboardGerencialBase = unstable_cache(
       situacoes: situacoesRecord,
     };
   },
-  ["dashboard-gerencial-base"],
+  ["dashboard-gerencial-base-v2"],
   {
     tags: [
       CACHE_TAGS.UNIDADES,
@@ -562,11 +568,18 @@ export async function getDashboardGerencialData(
   interface EnrichedLine {
     id: string;
     unidadeId: string;
+    unidadeNome: string;
+    unidadeCategoria: string;
     descricao: string;
     categoriaObjeto: string;
     subcategoria: string;
     custeio: string;
+    quantidade: number | null;
+    valorUnitario: number | null;
     valorAtual: number;
+    valorTotalContratado: number | null;
+    diferencaContratado: number | null;
+    percentualDiferenca: number | null;
     valorAnualizado: number;
     statusKey: string;
     tipoKey: string;
@@ -626,14 +639,29 @@ export async function getDashboardGerencialData(
       if (filterStatusContrato && statusKey !== filterStatusContrato) continue;
       if (filterTipoContrato && tipoKey !== filterTipoContrato) continue;
 
+      const metricas = derivarMetricasLinha(
+        {
+          quantidade: linha.quantidade,
+          valorUnitario: linha.valorUnitario,
+          valorAtual: linha.valorAtual,
+        },
+        situacoes?.[linha.id]
+      );
       const enriched: EnrichedLine = {
         id: linha.id,
         unidadeId: unidade.id,
+        unidadeNome: unidade.nome,
+        unidadeCategoria: unidade.categoria,
         descricao: linha.descricao.trim(),
         categoriaObjeto: tax.categoriaObjeto,
         subcategoria: tax.subcategoria,
         custeio: linha.custeio,
+        quantidade: metricas.quantidade,
+        valorUnitario: metricas.valorUnitario,
         valorAtual: roundCurrency(linha.valorAtual),
+        valorTotalContratado: metricas.valorTotalContratado,
+        diferencaContratado: metricas.diferenca,
+        percentualDiferenca: metricas.percentualDiferenca,
         valorAnualizado: annualizedLineValue(linha.custeio, linha.valorAtual),
         statusKey,
         tipoKey,
@@ -959,6 +987,34 @@ export async function getDashboardGerencialData(
       };
     });
 
+  const paretoLinhas: ParetoLinhaDetalhe[] = [...allFilteredLines]
+    .sort((a, b) => {
+      const unitCmp = a.unidadeNome.localeCompare(b.unidadeNome, "pt-BR");
+      if (unitCmp !== 0) return unitCmp;
+      return a.descricao.localeCompare(b.descricao, "pt-BR");
+    })
+    .map((linha) => ({
+      linhaId: linha.id,
+      unidadeId: linha.unidadeId,
+      unidadeNome: linha.unidadeNome,
+      unidadeCategoria: linha.unidadeCategoria,
+      descricao: linha.descricao,
+      subcategoria: linha.subcategoria,
+      categoriaObjeto: linha.categoriaObjeto,
+      custeio: linha.custeio,
+      quantidade: linha.quantidade,
+      valorUnitario: linha.valorUnitario,
+      valorTotal: linha.valorAtual,
+      valorTotalContratado: linha.valorTotalContratado,
+      diferencaContratado: linha.diferencaContratado,
+      percentualDiferenca: linha.percentualDiferenca,
+      valorAnualizado: linha.valorAnualizado,
+      statusContratoKey: linha.statusKey,
+      statusContratoLabel: getStatusContratoLabel(linha.statusKey),
+      tipoContratoKey: linha.tipoKey,
+      tipoContratoLabel: getTipoContratoLabel(linha.tipoKey),
+    }));
+
   // 7. Matriz Contratos + Radar de Vigências
   const todayUtcMidnightMs = getTodayUtcMidnightMs();
   const contratosAgg = new Map<
@@ -1165,6 +1221,7 @@ export async function getDashboardGerencialData(
     paretoGrupos,
     paretoObjetos,
     paretoServicos,
+    paretoLinhas,
     radarVigencias,
     radarRevisoes,
     monitoramentoSla,

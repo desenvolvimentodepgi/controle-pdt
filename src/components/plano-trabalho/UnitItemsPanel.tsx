@@ -7,6 +7,7 @@ import {
   roundCurrency,
 } from "@/lib/format";
 import { labels } from "@/lib/contratos/domain";
+import { derivarMetricasLinha } from "@/lib/contratos/situacao";
 import type { ReferenciaAtendimento } from "@/lib/contratos/consultas";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { PlanoUnidadeItem } from "./types";
@@ -114,6 +115,7 @@ export function UnitItemsPanel({
           {visibleLinhas.map((linha) => {
             const isMatch = servicoFilterActive && Boolean(linha.matchServico);
             const isRegular = linha.custeio !== "INVESTIMENTO";
+            const metricas = derivarMetricasLinha(linha, linha.contratacao);
             return (
               <div
                 key={linha.id}
@@ -153,27 +155,55 @@ export function UnitItemsPanel({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 rounded-md bg-slate-50/90 px-2.5 py-2">
+                <div className="grid grid-cols-3 gap-2 rounded-md bg-slate-50/90 px-2.5 py-2">
                   <div>
                     <div className="text-[10px] uppercase tracking-wide text-slate-500">
                       Qtd. / Vl. Unit.
                     </div>
                     <div className="font-medium text-slate-800 tabular-nums">
-                      {linha.quantidade !== null || linha.valorUnitario !== null
-                        ? `${formatQuantityBR(linha.quantidade)} × ${formatCurrencyBRL(linha.valorUnitario)}`
+                      {metricas.quantidade !== null || metricas.valorUnitario !== null
+                        ? `${formatQuantityBR(metricas.quantidade)} × ${formatCurrencyBRL(metricas.valorUnitario)}`
                         : "—"}
                     </div>
                   </div>
                   <div className="text-right">
                     <div className="text-[10px] uppercase tracking-wide text-slate-500">
-                      Valor Vigente
+                      Valor Total (PDT)
                     </div>
                     <div className="font-bold text-slate-900 tabular-nums">
-                      {formatCurrencyBRL(linha.valorAtual)}
+                      {formatCurrencyBRL(metricas.valorTotalPdt)}
                       <span className="ml-1 text-[10px] font-normal text-slate-500">
                         {isRegular ? "/mês" : "único"}
                       </span>
                     </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] uppercase tracking-wide text-slate-500">
+                      Valor Contratado
+                    </div>
+                    {metricas.valorTotalContratado !== null ? (
+                      <div>
+                        <div className="font-bold text-slate-900 tabular-nums">
+                          {formatCurrencyBRL(metricas.valorTotalContratado)}
+                        </div>
+                        {metricas.diferenca !== null && (
+                          <div
+                            className={`text-[10px] font-semibold tabular-nums ${
+                              metricas.diferenca > 0
+                                ? "text-rose-600"
+                                : metricas.diferenca < 0
+                                  ? "text-emerald-600"
+                                  : "text-slate-500"
+                            }`}
+                          >
+                            {metricas.diferenca > 0 ? "+" : ""}
+                            {formatCurrencyBRL(metricas.diferenca)}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-slate-400">—</div>
+                    )}
                   </div>
                 </div>
 
@@ -268,7 +298,13 @@ export function UnitItemsPanel({
                   scope="col"
                   className="px-3 py-2 text-right whitespace-nowrap"
                 >
-                  Valor Vigente
+                  Valor Total (PDT)
+                </th>
+                <th
+                  scope="col"
+                  className="px-3 py-2 text-right whitespace-nowrap"
+                >
+                  Valor Total Contratado
                 </th>
                 <th scope="col" className="px-3 py-2">
                   Fornecedor / Status Contrato
@@ -280,6 +316,7 @@ export function UnitItemsPanel({
                 const isMatch =
                   servicoFilterActive && Boolean(linha.matchServico);
                 const isRegular = linha.custeio !== "INVESTIMENTO";
+                const metricas = derivarMetricasLinha(linha, linha.contratacao);
 
                 return (
                   <tr
@@ -361,15 +398,15 @@ export function UnitItemsPanel({
                     </td>
 
                     <td className="px-3 py-2.5 align-top text-right whitespace-nowrap tabular-nums">
-                      {linha.quantidade !== null ||
-                      linha.valorUnitario !== null ? (
+                      {metricas.quantidade !== null ||
+                      metricas.valorUnitario !== null ? (
                         <div>
                           <span className="font-medium text-slate-800">
-                            {formatQuantityBR(linha.quantidade)}
+                            {formatQuantityBR(metricas.quantidade)}
                           </span>
                           <span className="mx-1 text-slate-400">×</span>
                           <span className="text-slate-600">
-                            {formatCurrencyBRL(linha.valorUnitario)}
+                            {formatCurrencyBRL(metricas.valorUnitario)}
                           </span>
                         </div>
                       ) : (
@@ -379,13 +416,42 @@ export function UnitItemsPanel({
 
                     <td className="px-3 py-2.5 align-top text-right whitespace-nowrap tabular-nums">
                       <div className="font-bold text-slate-900">
-                        {formatCurrencyBRL(linha.valorAtual)}
+                        {formatCurrencyBRL(metricas.valorTotalPdt)}
                       </div>
                       <div className="text-[10px] text-slate-500">
                         {isRegular
-                          ? `Mensal · ${formatCurrencyBRL(roundCurrency(linha.valorAtual * 12))}/ano`
+                          ? `Mensal · ${formatCurrencyBRL(roundCurrency(metricas.valorTotalPdt * 12))}/ano`
                           : "Valor único"}
                       </div>
+                    </td>
+
+                    <td className="px-3 py-2.5 align-top text-right whitespace-nowrap tabular-nums">
+                      {metricas.valorTotalContratado !== null ? (
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            {formatCurrencyBRL(metricas.valorTotalContratado)}
+                          </div>
+                          {metricas.diferenca !== null && (
+                            <div
+                              className={`text-[10px] font-semibold ${
+                                metricas.diferenca > 0
+                                  ? "text-rose-600"
+                                  : metricas.diferenca < 0
+                                    ? "text-emerald-600"
+                                    : "text-slate-500"
+                              }`}
+                            >
+                              {metricas.diferenca > 0 ? "+" : ""}
+                              {formatCurrencyBRL(metricas.diferenca)}
+                              {metricas.percentualDiferenca !== null
+                                ? ` (${metricas.percentualDiferenca > 0 ? "+" : ""}${metricas.percentualDiferenca.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)`
+                                : ""}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
                     </td>
 
                     <td className="px-3 py-2.5 align-top">

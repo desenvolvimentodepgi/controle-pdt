@@ -17,6 +17,8 @@ export const tiposOrdem = ["SERVICO", "FORNECIMENTO"] as const;
 export const custeiosItem = ["REGULAR", "INVESTIMENTO"] as const;
 export const modosAlocacao = ["POR_UNIDADE", "POR_LOTE"] as const;
 export type ModoAlocacao = (typeof modosAlocacao)[number];
+export const tiposFiscal = ["FISCAL_ADMINISTRATIVO", "FISCAL_TECNICO"] as const;
+export type TipoFiscalContrato = (typeof tiposFiscal)[number];
 
 export function modalidadeComDisputa(modalidade: string): boolean {
   return modalidade === "LICITATORIO" || modalidade === "ATA_REGISTRO_PRECO";
@@ -30,8 +32,10 @@ export const labels: Record<string, string> = {
   ATA_REGISTRO_PRECO: "Ata de Registro de Preço",
   LOTE_UNICO: "Lote único",
   POR_ITEM: "Por item",
-  POR_LOTE: "Por Lote (Saldo Compartilhado)",
+  POR_LOTE: "Por Lote",
   POR_UNIDADE: "Por Unidade",
+  FISCAL_ADMINISTRATIVO: "Fiscal Administrativo",
+  FISCAL_TECNICO: "Fiscal Técnico",
   REGULAR: "Regular (Mensal)",
   INVESTIMENTO: "Investimento (Pontual)",
   PENDENTE: "Pendente",
@@ -96,11 +100,17 @@ const cnpj = shortText
 const processFields = {
   modalidade: z.enum(modalidades),
   agrupamento: z.enum(agrupamentos).default("LOTE_UNICO"),
+  quantidadeLotes: z.number().int().min(1).max(100).nullable().optional(),
   objeto: longText,
   sei: optionalShortText,
   origemTentativaId: id.optional(),
   legado: z.boolean().default(false),
 };
+
+export const contratoFiscalInputSchema = z.object({
+  fiscalId: id,
+  tipo: z.enum(tiposFiscal),
+});
 
 export const loteUnidadeInputSchema = z.object({
   sedeEmserh: z.boolean().default(false),
@@ -147,6 +157,7 @@ export const contractSchema = z.object({
     base: z.enum(bases).optional(),
   })).max(2000).default([]),
   lotes: z.array(loteInputSchema).max(200).optional(),
+  fiscais: z.array(contratoFiscalInputSchema).max(100).optional(),
 });
 
 export const orderItemSchema = z.object({
@@ -164,6 +175,7 @@ export const orderSchema = z.object({
   inicio: date,
   itens: z.array(orderItemSchema).min(1).max(2000).optional(),
   coberturaIds: z.array(id).min(1).max(2000).optional(),
+  fiscalIds: z.array(id).max(50).optional(),
 });
 
 export const aditivoItemSchema = z.object({
@@ -205,6 +217,7 @@ const groupItem = z.object({
   custeio: z.enum(custeiosItem).optional(),
   quantidade: quantity.default(1),
   valorMapaApuracao: money.nullable().optional(),
+  valorUnitarioLicitado: money.nullable().optional(),
   valorLicitado: money.nullable().optional(),
 });
 
@@ -235,6 +248,7 @@ const referenceInput = z.object({
   valorGlobal: money,
   linhas: z.array(legacyItem).max(2000).default([]),
   lotes: z.array(loteInputSchema).max(200).optional(),
+  fiscais: z.array(contratoFiscalInputSchema).max(100).optional(),
   ordens: z.array(z.object({
     tipo: z.enum(tiposOrdem),
     numero: shortText,
@@ -243,14 +257,35 @@ const referenceInput = z.object({
   })).max(2000).default([]),
 });
 
+export const resultadoItemInputSchema = z.object({
+  itemId: id,
+  quantidade: quantity.optional(),
+  valorUnitarioLicitado: money.nullable().optional(),
+  valorLicitado: money.nullable().optional(),
+});
+
 export const actionSchema = z.discriminatedUnion("acao", [
   z.object({ acao: z.literal("criar"), ...processFields }),
-  z.object({ acao: z.literal("editar"), objeto: longText, agrupamento: z.enum(agrupamentos).optional() }),
+  z.object({
+    acao: z.literal("editar"),
+    objeto: optionalLongText,
+    agrupamento: z.enum(agrupamentos).optional(),
+    quantidadeLotes: z.number().int().min(1).max(100).nullable().optional(),
+  }),
+  z.object({
+    acao: z.literal("configurarLotes"),
+    quantidadeLotes: z.number().int().min(1).max(100),
+    alocacoes: z.array(z.object({
+      disputaId: id,
+      loteNumero: z.number().int().min(1).max(100).nullable(),
+    })).max(2000),
+  }),
   z.object({
     acao: z.literal("editarContrato"),
     contratoId: id,
     seiKitContrato: nullableShortText,
     objeto: nullableLongText,
+    fiscais: z.array(contratoFiscalInputSchema).max(100).optional(),
   }),
   z.object({ acao: z.literal("abrir"), sei: shortText, data: date }),
   z.object({ acao: z.literal("autorizar"), data: date }),
@@ -258,6 +293,7 @@ export const actionSchema = z.discriminatedUnion("acao", [
     acao: z.literal("incluirDisputa"),
     codigo: optionalShortText,
     objeto: optionalLongText,
+    loteNumero: z.number().int().min(1).max(100).nullable().optional(),
     itens: z.array(groupItem).min(1).max(2000),
   }),
   z.object({
@@ -265,12 +301,15 @@ export const actionSchema = z.discriminatedUnion("acao", [
     disputaId: id,
     codigo: shortText,
     objeto: optionalLongText,
+    loteNumero: z.number().int().min(1).max(100).nullable().optional(),
     itens: z.array(groupItem).min(1).max(2000),
   }),
   z.object({
     acao: z.literal("atualizarValoresItem"),
     itemId: id,
+    quantidade: quantity.optional(),
     valorMapaApuracao: money.nullable().optional(),
+    valorUnitarioLicitado: money.nullable().optional(),
     valorLicitado: money.nullable().optional(),
   }),
   z.object({
@@ -282,12 +321,19 @@ export const actionSchema = z.discriminatedUnion("acao", [
   }),
   z.object({
     acao: z.literal("registrarResultado"),
-    tentativaId: id,
+    tentativaId: id.optional(),
+    tentativaIds: z.array(id).min(1).max(500).optional(),
+    loteNumero: z.number().int().min(1).max(100).optional(),
     resultado: z.enum(resultados),
     data: date,
     observacao: optionalLongText,
+    itensValores: z.array(resultadoItemInputSchema).max(500).optional(),
   }),
-  z.object({ acao: z.literal("repetir"), disputaId: id }),
+  z.object({
+    acao: z.literal("repetir"),
+    disputaId: id.optional(),
+    disputaIds: z.array(id).min(1).max(500).optional(),
+  }),
   z.object({ acao: z.literal("assinar"), ...contractSchema.shape }),
   z.object({ acao: z.literal("ordinacao"), ...orderSchema.shape }),
   z.object({

@@ -41,6 +41,7 @@ model Unidade {
   itensDisputa           ItemDisputa[]
   coberturasContratuais  CoberturaInstrumento[]
   lotesContratuais       LoteUnidadeInstrumento[]
+  fiscais                Fiscal[]
 
   @@index([categoria])
   @@index([contratoGestao])
@@ -221,6 +222,7 @@ model ProcessoContratacao {
   id                String                    @id @default(cuid())
   modalidade        String
   agrupamento       String
+  quantidadeLotes   Int?
   objeto            String                    @default("")
   sei               String?
   legado            Boolean                   @default(false)
@@ -246,6 +248,7 @@ model DisputaContratacao {
   processo    ProcessoContratacao     @relation(fields: [processoId], references: [id])
   codigo      String
   objeto      String
+  loteNumero  Int?
   itens       ItemDisputa[]
   tentativas  TentativaDisputa[]
 
@@ -265,10 +268,11 @@ model ItemDisputa {
   objeto            String
   custeio           String                 @default("REGULAR")
   quantidade        Decimal                @default(1) @db.Decimal(12, 4)
-  valorPdt          Decimal?               @db.Decimal(16, 2)
-  valorMapaApuracao Decimal?               @db.Decimal(16, 2)
-  valorLicitado     Decimal?               @db.Decimal(16, 2)
-  coberturas        CoberturaInstrumento[]
+  valorPdt              Decimal?               @db.Decimal(16, 2)
+  valorMapaApuracao     Decimal?               @db.Decimal(16, 2)
+  valorUnitarioLicitado Decimal?               @db.Decimal(16, 2)
+  valorLicitado         Decimal?               @db.Decimal(16, 2)
+  coberturas            CoberturaInstrumento[]
 
   @@index([disputaId])
   @@index([linhaId])
@@ -311,6 +315,7 @@ model InstrumentoFornecedor {
   ordens          OrdemInstrumento[]
   aditivos        AditivoInstrumento[]
   lotes           LoteInstrumento[]
+  fiscais         ContratoFiscal[]
 
   @@unique([numero, cnpj])
   @@index([processoId])
@@ -402,6 +407,7 @@ model OrdemInstrumento {
   createdAt            DateTime                @default(now())
   coberturas           CoberturaInstrumento[]
   itens                ItemOrdemInstrumento[]
+  fiscais              OrdemFiscal[]
 
   @@unique([contratoId, tipo, numero])
   @@index([loteId])
@@ -477,4 +483,52 @@ model AtendimentoIndenizatorio {
 
   @@unique([linhaId, tipoOrdem, numeroOrdem])
   @@index([processoId])
+}
+
+model Fiscal {
+  id           String           @id @default(cuid())
+  nomeCompleto String
+  matricula    String           @unique
+  cargo        String
+  unidadeId    String?
+  unidade      Unidade?         @relation(fields: [unidadeId], references: [id], onDelete: SetNull)
+  sedeEmserh   Boolean          @default(false)
+  setorSede    String?
+  ativo        Boolean          @default(true)
+  archivedAt   DateTime?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  contratos    ContratoFiscal[]
+  ordens       OrdemFiscal[]
+
+  @@index([nomeCompleto])
+  @@index([unidadeId])
+  @@index([ativo, archivedAt])
+}
+
+model ContratoFiscal {
+  id         String                @id @default(cuid())
+  contratoId String
+  contrato   InstrumentoFornecedor @relation(fields: [contratoId], references: [id], onDelete: Cascade)
+  fiscalId   String
+  fiscal     Fiscal                @relation(fields: [fiscalId], references: [id], onDelete: Restrict)
+  tipo       String                // FISCAL_ADMINISTRATIVO | FISCAL_TECNICO
+  createdAt  DateTime              @default(now())
+
+  @@unique([contratoId, fiscalId])
+  @@index([contratoId])
+  @@index([fiscalId])
+}
+
+model OrdemFiscal {
+  id        String           @id @default(cuid())
+  ordemId   String
+  ordem     OrdemInstrumento @relation(fields: [ordemId], references: [id], onDelete: Cascade)
+  fiscalId  String
+  fiscal    Fiscal           @relation(fields: [fiscalId], references: [id], onDelete: Restrict)
+  createdAt DateTime         @default(now())
+
+  @@unique([ordemId, fiscalId])
+  @@index([ordemId])
+  @@index([fiscalId])
 }
