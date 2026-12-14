@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { ambienteHomologacao } from "@/lib/contratos/ambiente";
+import { contratosHabilitados } from "@/lib/contratos/ambiente";
 import type { Prisma } from "@prisma/client";
 
 async function dadosContratuais(db: Prisma.TransactionClient) {
@@ -7,12 +7,59 @@ async function dadosContratuais(db: Prisma.TransactionClient) {
     SELECT to_regclass('"ProcessoContratacao"') IS NOT NULL AS instalado
   `;
   if (!schema?.instalado) return null;
-  const [processos, disputas, itens, tentativas, instrumentos, coberturas, ordens, indenizatorios] = await Promise.all([
-    db.processoContratacao.findMany(), db.disputaContratacao.findMany(), db.itemDisputa.findMany(),
-    db.tentativaDisputa.findMany(), db.instrumentoFornecedor.findMany(), db.coberturaInstrumento.findMany(),
-    db.ordemInstrumento.findMany(), db.atendimentoIndenizatorio.findMany(),
+  const [
+    processos,
+    disputas,
+    itens,
+    tentativas,
+    instrumentos,
+    lotes,
+    lotesUnidades,
+    coberturas,
+    ordens,
+    itensOrdem,
+    ordemFiscais,
+    aditivos,
+    itensAditivo,
+    indenizatorios,
+    fiscais,
+    contratoFiscais,
+  ] = await Promise.all([
+    db.processoContratacao.findMany(),
+    db.disputaContratacao.findMany(),
+    db.itemDisputa.findMany(),
+    db.tentativaDisputa.findMany(),
+    db.instrumentoFornecedor.findMany(),
+    db.loteInstrumento.findMany(),
+    db.loteUnidadeInstrumento.findMany(),
+    db.coberturaInstrumento.findMany(),
+    db.ordemInstrumento.findMany(),
+    db.itemOrdemInstrumento.findMany(),
+    db.ordemFiscal.findMany(),
+    db.aditivoInstrumento.findMany(),
+    db.itemAditivoInstrumento.findMany(),
+    db.atendimentoIndenizatorio.findMany(),
+    db.fiscal.findMany(),
+    db.contratoFiscal.findMany(),
   ]);
-  return { processos, disputas, itens, tentativas, instrumentos, coberturas, ordens, indenizatorios };
+  return {
+    processos,
+    disputas,
+    itens,
+    tentativas,
+    instrumentos,
+    lotes,
+    lotesUnidades,
+    coberturas,
+    ordens,
+    itensOrdem,
+    ordemFiscais,
+    aditivos,
+    itensAditivo,
+    indenizatorios,
+    fiscais,
+    contratoFiscais,
+  };
 }
 
 const SAFE_BACKUP_FILENAME_RE = /^pdt-backup-[a-zA-Z0-9_-]+\.json$/;
@@ -106,7 +153,7 @@ export async function createDatabaseBackup(
     db.itemRevisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
     db.fatoRelevanteUnidade.findMany({ orderBy: { createdAt: "asc" } }),
     db.auditLog.findMany({ orderBy: { createdAt: "asc" } }),
-    ambienteHomologacao ? dadosContratuais(db) : null,
+    contratosHabilitados ? dadosContratuais(db) : null,
   ]), { isolationLevel: "RepeatableRead", timeout: 30000 });
 
   const payload = {

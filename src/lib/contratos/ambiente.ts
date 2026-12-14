@@ -1,3 +1,5 @@
-export const ambienteHomologacao = process.env.NEXT_PUBLIC_AMBIENTE?.trim().toUpperCase() === "HOMOLOGACAO";
+export const ambienteHomologacao =
+  process.env.NEXT_PUBLIC_AMBIENTE?.trim().toUpperCase() === "HOMOLOGACAO";
 
-export const contratosHabilitados = ambienteHomologacao && process.env.NEXT_PUBLIC_GESTAO_CONTRATOS === "true";
+export const contratosHabilitados =
+  process.env.NEXT_PUBLIC_GESTAO_CONTRATOS?.trim().toLowerCase() !== "false";
