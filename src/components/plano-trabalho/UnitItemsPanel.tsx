@@ -1,12 +1,44 @@
 "use client";
 
+import Link from "next/link";
 import {
   formatCurrencyBRL,
   formatQuantityBR,
   roundCurrency,
 } from "@/lib/format";
+import { labels } from "@/lib/contratos/domain";
+import { derivarMetricasLinha } from "@/lib/contratos/situacao";
+import type { ReferenciaAtendimento } from "@/lib/contratos/consultas";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { PlanoUnidadeItem } from "./types";
+
+function isContratoAtendimento(atendimento: ReferenciaAtendimento): boolean {
+  return Boolean(
+    atendimento.contratoNumero ||
+      atendimento.estagio === "ASSINADO" ||
+      atendimento.estagio === "EM_EXECUCAO" ||
+      atendimento.rota === "/contratos"
+  );
+}
+
+function hrefAtendimento(atendimento: ReferenciaAtendimento): string {
+  if (isContratoAtendimento(atendimento)) {
+    return `/contratos/${atendimento.processoId}${atendimento.ancora ? `#${atendimento.ancora}` : ""}`;
+  }
+  return `/licitacoes/${atendimento.processoId}`;
+}
+
+function labelAtendimento(atendimento: ReferenciaAtendimento): string {
+  if (isContratoAtendimento(atendimento)) {
+    const numero =
+      atendimento.contratoNumero?.trim() ||
+      atendimento.nome.replace(/^Contrato\s+/i, "").trim();
+    return `Contrato: ${numero}`;
+  }
+  const modalidadeLabel = labels[atendimento.tipo] ?? "Licitação";
+  const textoProcesso = atendimento.sei?.trim() || atendimento.nome;
+  return `${modalidadeLabel}: ${textoProcesso}`;
+}
 
 interface UnitItemsPanelProps {
   unidade: PlanoUnidadeItem;
@@ -83,6 +115,7 @@ export function UnitItemsPanel({
           {visibleLinhas.map((linha) => {
             const isMatch = servicoFilterActive && Boolean(linha.matchServico);
             const isRegular = linha.custeio !== "INVESTIMENTO";
+            const metricas = derivarMetricasLinha(linha, linha.contratacao);
             return (
               <div
                 key={linha.id}
@@ -122,46 +155,119 @@ export function UnitItemsPanel({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 rounded-md bg-slate-50/90 px-2.5 py-2">
+                <div className="grid grid-cols-3 gap-2 rounded-md bg-slate-50/90 px-2.5 py-2">
                   <div>
                     <div className="text-[10px] uppercase tracking-wide text-slate-500">
                       Qtd. / Vl. Unit.
                     </div>
                     <div className="font-medium text-slate-800 tabular-nums">
-                      {linha.quantidade !== null || linha.valorUnitario !== null
-                        ? `${formatQuantityBR(linha.quantidade)} × ${formatCurrencyBRL(linha.valorUnitario)}`
+                      {metricas.quantidade !== null || metricas.valorUnitario !== null
+                        ? `${formatQuantityBR(metricas.quantidade)} × ${formatCurrencyBRL(metricas.valorUnitario)}`
                         : "—"}
                     </div>
                   </div>
                   <div className="text-right">
                     <div className="text-[10px] uppercase tracking-wide text-slate-500">
-                      Valor Vigente
+                      Valor Total (PDT)
                     </div>
                     <div className="font-bold text-slate-900 tabular-nums">
-                      {formatCurrencyBRL(linha.valorAtual)}
+                      {formatCurrencyBRL(metricas.valorTotalPdt)}
                       <span className="ml-1 text-[10px] font-normal text-slate-500">
                         {isRegular ? "/mês" : "único"}
                       </span>
                     </div>
                   </div>
+                  <div className="text-right">
+                    <div className="text-[10px] uppercase tracking-wide text-slate-500">
+                      Valor Contratado
+                    </div>
+                    {metricas.valorTotalContratado !== null ? (
+                      <div>
+                        <div className="font-bold text-slate-900 tabular-nums">
+                          {formatCurrencyBRL(metricas.valorTotalContratado)}
+                        </div>
+                        {metricas.diferenca !== null && (
+                          <div
+                            className={`text-[10px] font-semibold tabular-nums ${
+                              metricas.diferenca > 0
+                                ? "text-rose-600"
+                                : metricas.diferenca < 0
+                                  ? "text-emerald-600"
+                                  : "text-slate-500"
+                            }`}
+                          >
+                            {metricas.diferenca > 0 ? "+" : ""}
+                            {formatCurrencyBRL(metricas.diferenca)}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="text-slate-400">—</div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                  <div className="min-w-0 text-[11px] text-slate-600">
-                    <span className="font-medium text-slate-700">
-                      {linha.fornecedorNome || "Sem fornecedor"}
-                    </span>
-                    {linha.processoSeiContratacao ? (
+                  <div className="min-w-0 text-[11px] text-slate-600 space-y-0.5">
+                    {linha.fornecedorNome ? (
+                      <span className="block font-medium text-slate-700">
+                        {linha.fornecedorNome}
+                      </span>
+                    ) : !linha.contratacao?.sucessor ? (
+                      <span className="block font-medium text-slate-500">
+                        Sem fornecedor
+                      </span>
+                    ) : null}
+                    {linha.contratacao?.vigente ? (
+                      <div className="text-[10px] text-slate-600">
+                        <Link
+                          href={hrefAtendimento(linha.contratacao.vigente)}
+                          className="font-semibold text-blue-700 hover:underline"
+                        >
+                          {labelAtendimento(linha.contratacao.vigente)}
+                        </Link>
+                        {linha.contratacao.vigente.sei
+                          ? ` · SEI ${linha.contratacao.vigente.sei}`
+                          : ""}
+                      </div>
+                    ) : null}
+                    {linha.contratacao?.sucessor ? (
+                      <div className="text-[10px] text-slate-600">
+                        <Link
+                          href={hrefAtendimento(linha.contratacao.sucessor)}
+                          className="font-semibold text-blue-700 hover:underline"
+                        >
+                          {labelAtendimento(linha.contratacao.sucessor)}
+                        </Link>
+                        {isContratoAtendimento(linha.contratacao.sucessor) &&
+                        linha.contratacao.sucessor.sei
+                          ? ` · SEI ${linha.contratacao.sucessor.sei}`
+                          : ""}
+                      </div>
+                    ) : null}
+                    {!linha.contratacao?.vigente &&
+                    !linha.contratacao?.sucessor &&
+                    linha.processoSeiContratacao ? (
                       <span className="block text-[10px] text-slate-500">
                         SEI: {linha.processoSeiContratacao}
                       </span>
                     ) : null}
                   </div>
-                  <StatusBadge
-                    kind="statusContrato"
-                    value={linha.statusContratoAtual}
-                    fallbackLabel="Não informado"
-                  />
+                  <div className="flex flex-wrap items-center gap-1">
+                    <StatusBadge
+                      kind="statusContrato"
+                      value={linha.statusContratoAtual}
+                      fallbackLabel="Não Contratado"
+                    />
+                    {linha.tipoContratoAtual &&
+                    linha.tipoContratoAtual !== "NAO_CONTRATADO" &&
+                    linha.tipoContratoAtual !== "N_A" ? (
+                      <StatusBadge
+                        kind="tipoContrato"
+                        value={linha.tipoContratoAtual}
+                      />
+                    ) : null}
+                  </div>
                 </div>
               </div>
             );
@@ -192,7 +298,13 @@ export function UnitItemsPanel({
                   scope="col"
                   className="px-3 py-2 text-right whitespace-nowrap"
                 >
-                  Valor Vigente
+                  Valor Total (PDT)
+                </th>
+                <th
+                  scope="col"
+                  className="px-3 py-2 text-right whitespace-nowrap"
+                >
+                  Valor Total Contratado
                 </th>
                 <th scope="col" className="px-3 py-2">
                   Fornecedor / Status Contrato
@@ -204,6 +316,7 @@ export function UnitItemsPanel({
                 const isMatch =
                   servicoFilterActive && Boolean(linha.matchServico);
                 const isRegular = linha.custeio !== "INVESTIMENTO";
+                const metricas = derivarMetricasLinha(linha, linha.contratacao);
 
                 return (
                   <tr
@@ -240,7 +353,36 @@ export function UnitItemsPanel({
                           </span>
                         ) : null}
                       </div>
-                      {linha.processoSeiContratacao ? (
+                      {linha.contratacao?.vigente ? (
+                        <div className="mt-0.5 text-[11px] text-slate-600">
+                          <Link
+                            href={hrefAtendimento(linha.contratacao.vigente)}
+                            className="font-semibold text-blue-700 hover:underline"
+                          >
+                            {labelAtendimento(linha.contratacao.vigente)}
+                          </Link>
+                          {linha.contratacao.vigente.sei
+                            ? ` · SEI ${linha.contratacao.vigente.sei}`
+                            : ""}
+                        </div>
+                      ) : null}
+                      {linha.contratacao?.sucessor ? (
+                        <div className="mt-0.5 text-[11px] text-slate-600">
+                          <Link
+                            href={hrefAtendimento(linha.contratacao.sucessor)}
+                            className="font-semibold text-blue-700 hover:underline"
+                          >
+                            {labelAtendimento(linha.contratacao.sucessor)}
+                          </Link>
+                          {isContratoAtendimento(linha.contratacao.sucessor) &&
+                          linha.contratacao.sucessor.sei
+                            ? ` · SEI ${linha.contratacao.sucessor.sei}`
+                            : ""}
+                        </div>
+                      ) : null}
+                      {!linha.contratacao?.vigente &&
+                      !linha.contratacao?.sucessor &&
+                      linha.processoSeiContratacao ? (
                         <div className="mt-0.5 text-[10px] text-slate-500">
                           SEI: {linha.processoSeiContratacao}
                         </div>
@@ -256,15 +398,15 @@ export function UnitItemsPanel({
                     </td>
 
                     <td className="px-3 py-2.5 align-top text-right whitespace-nowrap tabular-nums">
-                      {linha.quantidade !== null ||
-                      linha.valorUnitario !== null ? (
+                      {metricas.quantidade !== null ||
+                      metricas.valorUnitario !== null ? (
                         <div>
                           <span className="font-medium text-slate-800">
-                            {formatQuantityBR(linha.quantidade)}
+                            {formatQuantityBR(metricas.quantidade)}
                           </span>
                           <span className="mx-1 text-slate-400">×</span>
                           <span className="text-slate-600">
-                            {formatCurrencyBRL(linha.valorUnitario)}
+                            {formatCurrencyBRL(metricas.valorUnitario)}
                           </span>
                         </div>
                       ) : (
@@ -274,31 +416,63 @@ export function UnitItemsPanel({
 
                     <td className="px-3 py-2.5 align-top text-right whitespace-nowrap tabular-nums">
                       <div className="font-bold text-slate-900">
-                        {formatCurrencyBRL(linha.valorAtual)}
+                        {formatCurrencyBRL(metricas.valorTotalPdt)}
                       </div>
                       <div className="text-[10px] text-slate-500">
                         {isRegular
-                          ? `Mensal · ${formatCurrencyBRL(roundCurrency(linha.valorAtual * 12))}/ano`
+                          ? `Mensal · ${formatCurrencyBRL(roundCurrency(metricas.valorTotalPdt * 12))}/ano`
                           : "Valor único"}
                       </div>
                     </td>
 
+                    <td className="px-3 py-2.5 align-top text-right whitespace-nowrap tabular-nums">
+                      {metricas.valorTotalContratado !== null ? (
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            {formatCurrencyBRL(metricas.valorTotalContratado)}
+                          </div>
+                          {metricas.diferenca !== null && (
+                            <div
+                              className={`text-[10px] font-semibold ${
+                                metricas.diferenca > 0
+                                  ? "text-rose-600"
+                                  : metricas.diferenca < 0
+                                    ? "text-emerald-600"
+                                    : "text-slate-500"
+                              }`}
+                            >
+                              {metricas.diferenca > 0 ? "+" : ""}
+                              {formatCurrencyBRL(metricas.diferenca)}
+                              {metricas.percentualDiferenca !== null
+                                ? ` (${metricas.percentualDiferenca > 0 ? "+" : ""}${metricas.percentualDiferenca.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)`
+                                : ""}
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+
                     <td className="px-3 py-2.5 align-top">
                       <div className="flex flex-col items-start gap-1">
-                        <span className="font-medium text-slate-800 leading-snug">
-                          {linha.fornecedorNome || (
-                            <span className="font-normal text-slate-400">
-                              Sem fornecedor
-                            </span>
-                          )}
-                        </span>
+                        {linha.fornecedorNome ? (
+                          <span className="font-medium text-slate-800 leading-snug">
+                            {linha.fornecedorNome}
+                          </span>
+                        ) : !linha.contratacao?.sucessor ? (
+                          <span className="font-normal text-slate-400">
+                            Sem fornecedor
+                          </span>
+                        ) : null}
                         <div className="flex flex-wrap items-center gap-1">
                           <StatusBadge
                             kind="statusContrato"
                             value={linha.statusContratoAtual}
-                            fallbackLabel="Não informado"
+                            fallbackLabel="Não Contratado"
                           />
                           {linha.tipoContratoAtual &&
+                          linha.tipoContratoAtual !== "NAO_CONTRATADO" &&
                           linha.tipoContratoAtual !== "N_A" ? (
                             <StatusBadge
                               kind="tipoContrato"

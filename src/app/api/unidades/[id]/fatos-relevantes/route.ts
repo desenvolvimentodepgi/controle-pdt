@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags, unidadeTag } from "@/lib/cache-tags";
 import { prisma } from "@/lib/prisma";
 import { CreateFatoRelevanteSchema } from "@/types/domain";
 import { parseJsonBody, requireActiveUser } from "../../../auth/_session";
@@ -102,6 +103,8 @@ export async function POST(
 
     return fato;
   });
+
+  invalidateCacheTags(CACHE_TAGS.UNIDADES, unidadeTag(id), CACHE_TAGS.REVISOES);
 
   return NextResponse.json({ fatoRelevante: created }, { status: 201 });
 }

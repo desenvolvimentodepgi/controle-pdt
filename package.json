@@ -19,6 +19,7 @@
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
+    "exceljs": "^4.4.0",
     "jose": "^6.2.18",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",

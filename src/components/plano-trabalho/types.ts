@@ -1,3 +1,5 @@
+import type { SituacaoContratualLinha } from "@/lib/contratos/consultas";
+
 export interface PlanoLinhaPdt {
   id: string;
   codigoLinha: string | null;
@@ -11,6 +13,7 @@ export interface PlanoLinhaPdt {
   tipoContratoAtual: string | null;
   fornecedorNome: string | null;
   processoSeiContratacao: string | null;
+  contratacao?: SituacaoContratualLinha;
   matchServico?: boolean;
 }
 
@@ -22,6 +25,9 @@ export interface PlanoUnidadeItem {
   aditivoAtual: string;
   vigenciaContratoGestao: string;
   ativa: boolean;
+  archivedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
   totalLinhas: number;
   valorTotalVigente: number;
   valorRegular: number;

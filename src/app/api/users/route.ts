@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { hashPassword } from "@/lib/auth";
+import { CACHE_TAGS, invalidateCacheTags, userTag } from "@/lib/cache-tags";
 import { canManageUsers } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { CreateUserSchema, DEFAULT_PASSWORD } from "@/types/domain";
@@ -105,6 +106,8 @@ export async function POST(request: Request) {
 
     return user;
   });
+
+  invalidateCacheTags(CACHE_TAGS.USERS, userTag(created.id));
 
   return NextResponse.json({ user: created }, { status: 201 });
 }

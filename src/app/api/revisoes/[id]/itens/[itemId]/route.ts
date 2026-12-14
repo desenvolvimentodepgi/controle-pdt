@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags, revisaoTag } from "@/lib/cache-tags";
 import { roundCurrency } from "@/lib/format";
 import { canEditOpenRevision, canRegisterReturn } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -126,6 +127,8 @@ export async function PATCH(
 
       return item;
     });
+
+    invalidateCacheTags(CACHE_TAGS.REVISOES, revisaoTag(id));
 
     return NextResponse.json({ item: serializeItemWithSinalizacoes(updated) });
   }
@@ -342,6 +345,8 @@ export async function PATCH(
     return item;
   });
 
+  invalidateCacheTags(CACHE_TAGS.REVISOES, revisaoTag(id));
+
   return NextResponse.json({ item: serializeItemWithSinalizacoes(updated) });
 }
 
@@ -404,6 +409,8 @@ export async function DELETE(
       after: archived,
     });
   });
+
+  invalidateCacheTags(CACHE_TAGS.REVISOES, revisaoTag(id));
 
   return NextResponse.json({ ok: true, id: itemId, archivedAt });
 }

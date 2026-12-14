@@ -1,4 +1,19 @@
 import { prisma } from "@/lib/prisma";
+import { ambienteHomologacao } from "@/lib/contratos/ambiente";
+import type { Prisma } from "@prisma/client";
+
+async function dadosContratuais(db: Prisma.TransactionClient) {
+  const [schema] = await db.$queryRaw<{ instalado: boolean }[]>`
+    SELECT to_regclass('"ProcessoContratacao"') IS NOT NULL AS instalado
+  `;
+  if (!schema?.instalado) return null;
+  const [processos, disputas, itens, tentativas, instrumentos, coberturas, ordens, indenizatorios] = await Promise.all([
+    db.processoContratacao.findMany(), db.disputaContratacao.findMany(), db.itemDisputa.findMany(),
+    db.tentativaDisputa.findMany(), db.instrumentoFornecedor.findMany(), db.coberturaInstrumento.findMany(),
+    db.ordemInstrumento.findMany(), db.atendimentoIndenizatorio.findMany(),
+  ]);
+  return { processos, disputas, itens, tentativas, instrumentos, coberturas, ordens, indenizatorios };
+}
 
 const SAFE_BACKUP_FILENAME_RE = /^pdt-backup-[a-zA-Z0-9_-]+\.json$/;
 const MAX_STORED_SNAPSHOTS = 30;
@@ -70,8 +85,9 @@ export async function createDatabaseBackup(
     itensRevisao,
     fatosRelevantes,
     auditLogs,
-  ] = await Promise.all([
-    prisma.user.findMany({
+    gestaoContratos,
+  ] = await prisma.$transaction((db) => Promise.all([
+    db.user.findMany({
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
@@ -83,17 +99,18 @@ export async function createDatabaseBackup(
         updatedAt: true,
       },
     }),
-    prisma.unidade.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.linhaPdt.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.historicoLinhaPdt.findMany({ orderBy: { dataArquivamento: "asc" } }),
-    prisma.revisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.itemRevisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.fatoRelevanteUnidade.findMany({ orderBy: { createdAt: "asc" } }),
-    prisma.auditLog.findMany({ orderBy: { createdAt: "asc" } }),
-  ]);
+    db.unidade.findMany({ orderBy: { createdAt: "asc" } }),
+    db.linhaPdt.findMany({ orderBy: { createdAt: "asc" } }),
+    db.historicoLinhaPdt.findMany({ orderBy: { dataArquivamento: "asc" } }),
+    db.revisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
+    db.itemRevisaoPdt.findMany({ orderBy: { createdAt: "asc" } }),
+    db.fatoRelevanteUnidade.findMany({ orderBy: { createdAt: "asc" } }),
+    db.auditLog.findMany({ orderBy: { createdAt: "asc" } }),
+    ambienteHomologacao ? dadosContratuais(db) : null,
+  ]), { isolationLevel: "RepeatableRead", timeout: 30000 });
 
   const payload = {
-    schemaVersion: 2,
+    schemaVersion: gestaoContratos ? 3 : 2,
     exportedAt: now.toISOString(),
     reason: safeReason,
     counts: {
@@ -115,6 +132,7 @@ export async function createDatabaseBackup(
       itensRevisao,
       fatosRelevantes,
       auditLogs,
+      ...(gestaoContratos ? { gestaoContratos } : {}),
     },
   };
 

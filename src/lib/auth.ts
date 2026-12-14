@@ -7,12 +7,19 @@ import { RoleSchema } from "@/types/domain";
 export const COOKIE_NAME = "pdt_session";
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24; // 24 hours
 
+let cachedJwtSecretStr: string | undefined;
+let cachedJwtSecretBytes: Uint8Array | null = null;
+
 function getJwtSecret(): Uint8Array {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 16) {
     throw new Error("JWT_SECRET não configurado ou muito curto no ambiente.");
   }
-  return new TextEncoder().encode(secret);
+  if (secret !== cachedJwtSecretStr || !cachedJwtSecretBytes) {
+    cachedJwtSecretStr = secret;
+    cachedJwtSecretBytes = new TextEncoder().encode(secret);
+  }
+  return cachedJwtSecretBytes;
 }
 
 /** Hashes a plaintext password using bcryptjs (salt rounds = 10). */

@@ -15,8 +15,10 @@ import {
   CUSTEIO_LABELS,
   STATUS_CONTRATO_LABELS,
   formatCurrencyBRL,
+  formatQuantityBR,
   roundCurrency,
 } from "@/lib/format";
+import { derivarMetricasLinha } from "@/lib/contratos/situacao";
 import {
   canCreateEditLinhaFull,
   canEditLinhaContractFields,
@@ -29,6 +31,7 @@ import {
 } from "@/types/domain";
 import { RoleGuard } from "@/components/RoleGuard";
 import { StatusBadge } from "@/components/StatusBadge";
+import { LinhaContratacao, camposContratuais } from "@/components/contratos/LinhaContratacao";
 import { normalizeSearchText, type LinhaPdtRecord } from "./types";
 
 export interface UnitLinesSectionProps {
@@ -67,15 +70,13 @@ export function UnitLinesSection({
   const filteredLinhas = useMemo(() => {
     const query = normalizeSearchText(search);
 
-    return linhas.filter((linha) => {
+    return linhas.map((linha) => ({ linha, campos: camposContratuais(linha) })).filter(({ linha, campos }) => {
       if (custeioFilter !== "TODOS" && linha.custeio !== custeioFilter) {
         return false;
       }
 
       if (statusFilter !== "TODOS") {
-        if (statusFilter === "__SEM_STATUS__") {
-          if (linha.statusContratoAtual) return false;
-        } else if (linha.statusContratoAtual !== statusFilter) {
+        if (campos.statusContratoAtual !== statusFilter) {
           return false;
         }
       }
@@ -84,9 +85,11 @@ export function UnitLinesSection({
         const matches =
           normalizeSearchText(linha.descricao).includes(query) ||
           normalizeSearchText(linha.codigoLinha).includes(query) ||
-          normalizeSearchText(linha.fornecedorNome).includes(query) ||
+          normalizeSearchText(campos.fornecedorNome).includes(query) ||
+          normalizeSearchText(linha.contratacao?.sucessor?.nome).includes(query) ||
+          normalizeSearchText(linha.contratacao?.sucessor?.sei).includes(query) ||
           normalizeSearchText(linha.area).includes(query) ||
-          normalizeSearchText(linha.processoSeiContratacao).includes(query);
+          normalizeSearchText(campos.processoSeiContratacao).includes(query);
         if (!matches) return false;
       }
 
@@ -96,7 +99,7 @@ export function UnitLinesSection({
 
   const filteredTotal = useMemo(() => {
     const sum = filteredLinhas.reduce(
-      (acc, item) => acc + (item.ativa ? Number(item.valorAtual) || 0 : 0),
+      (acc, { linha }) => acc + (linha.ativa ? Number(linha.valorAtual) || 0 : 0),
       0
     );
     return roundCurrency(sum);
@@ -214,7 +217,6 @@ export function UnitLinesSection({
                   {STATUS_CONTRATO_LABELS[status]}
                 </option>
               ))}
-              <option value="__SEM_STATUS__">Não informado</option>
             </select>
           </div>
         </div>
@@ -268,26 +270,27 @@ export function UnitLinesSection({
       ) : (
         <>
           {/* Tabela Desktop */}
-          <div className="hidden md:block overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+          <div className="hidden xl:block overflow-x-auto">
+            <table className="w-full table-auto border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-                  <th className="px-3 py-3 whitespace-nowrap">Código</th>
-                  <th className="px-3 py-3 whitespace-nowrap">Área</th>
-                  <th className="px-3 py-3 min-w-[210px]">Descrição</th>
-                  <th className="px-3 py-3 whitespace-nowrap">Custeio</th>
+                  <th className="px-3 py-3 whitespace-nowrap">Código / Área</th>
+                  <th className="px-3 py-3">Descrição</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap">Custeio</th>
+                  <th className="px-2.5 py-3 whitespace-nowrap text-right">
+                    Qtd. / Vl. Unit.
+                  </th>
                   <th className="px-3 py-3 whitespace-nowrap text-right">
-                    Valor Atual
+                    Valor Total (PDT)
                   </th>
-                  <th className="px-3 py-3 whitespace-nowrap">
-                    Status Contrato
+                  <th className="px-3 py-3 whitespace-nowrap text-right">
+                    Valor Total Contratado
                   </th>
-                  <th className="px-3 py-3 whitespace-nowrap">Tipo Contrato</th>
-                  <th className="px-3 py-3 whitespace-nowrap">
-                    Processo SEI Contratação
+                  <th className="px-2.5 py-3 whitespace-nowrap">
+                    Status / Tipo
                   </th>
-                  <th className="px-3 py-3 min-w-[140px]">Fornecedor</th>
-                  <th className="px-3 py-3 min-w-[160px]">Observação</th>
+                  <th className="px-2.5 py-3">Fornecedor / SEI</th>
+                  <th className="px-2.5 py-3">Observação</th>
                   {canFullEdit || canContractOnlyEdit ? (
                     <th className="px-3 py-3 whitespace-nowrap text-right">
                       Ações
@@ -296,11 +299,12 @@ export function UnitLinesSection({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-700">
-                {filteredLinhas.map((linha) => {
+                {filteredLinhas.map(({ linha, campos }) => {
                   const obsExpanded = Boolean(expandedObsIds[linha.id]);
                   const hasLongObs =
                     Boolean(linha.observacao) &&
                     (linha.observacao?.length ?? 0) > 70;
+                  const metricas = derivarMetricasLinha(linha, linha.contratacao);
 
                   return (
                     <tr
@@ -309,13 +313,17 @@ export function UnitLinesSection({
                         !linha.ativa ? "bg-slate-50/70 opacity-75" : ""
                       }`}
                     >
-                      <td className="px-3 py-3 whitespace-nowrap font-mono font-semibold text-slate-800">
-                        {linha.codigoLinha || "—"}
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <div className="font-mono font-semibold text-slate-800">
+                          {linha.codigoLinha || "—"}
+                        </div>
+                        {linha.area ? (
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {linha.area}
+                          </div>
+                        ) : null}
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap text-slate-600">
-                        {linha.area || "—"}
-                      </td>
-                      <td className="px-3 py-3 text-slate-900 font-medium leading-relaxed">
+                      <td className="px-3 py-3 text-slate-900 font-medium leading-relaxed break-words">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>{linha.descricao}</span>
                           {!linha.ativa ? (
@@ -326,56 +334,107 @@ export function UnitLinesSection({
                             />
                           ) : null}
                         </div>
+                        <LinhaContratacao linha={linha} />
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
+                      <td className="px-2.5 py-3 whitespace-nowrap">
                         <StatusBadge
                           kind="custeio"
                           value={linha.custeio}
                           size="sm"
                         />
                       </td>
+                      <td className="px-2.5 py-3 whitespace-nowrap text-right tabular-nums">
+                        {metricas.quantidade !== null ||
+                        metricas.valorUnitario !== null ? (
+                          <div>
+                            <span className="font-medium text-slate-800">
+                              {formatQuantityBR(metricas.quantidade)}
+                            </span>
+                            <span className="mx-1 text-slate-400">×</span>
+                            <span className="text-slate-600">
+                              {formatCurrencyBRL(metricas.valorUnitario)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
                       <td className="px-3 py-3 whitespace-nowrap text-right font-bold text-slate-900 tabular-nums">
-                        {formatCurrencyBRL(linha.valorAtual)}
+                        {formatCurrencyBRL(metricas.valorTotalPdt)}
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        {linha.statusContratoAtual ? (
-                          <StatusBadge
-                            kind="statusContrato"
-                            value={linha.statusContratoAtual}
-                            size="sm"
-                          />
+                      <td className="px-3 py-3 whitespace-nowrap text-right tabular-nums">
+                        {metricas.valorTotalContratado !== null ? (
+                          <div>
+                            <div className="font-bold text-slate-900">
+                              {formatCurrencyBRL(metricas.valorTotalContratado)}
+                            </div>
+                            {metricas.diferenca !== null && (
+                              <div
+                                className={`text-[10px] font-semibold ${
+                                  metricas.diferenca > 0
+                                    ? "text-rose-600"
+                                    : metricas.diferenca < 0
+                                      ? "text-emerald-600"
+                                      : "text-slate-500"
+                                }`}
+                              >
+                                {metricas.diferenca > 0 ? "+" : ""}
+                                {formatCurrencyBRL(metricas.diferenca)}
+                                {metricas.percentualDiferenca !== null
+                                  ? ` (${metricas.percentualDiferenca > 0 ? "+" : ""}${metricas.percentualDiferenca.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)`
+                                  : ""}
+                              </div>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        {linha.tipoContratoAtual ? (
-                          <StatusBadge
-                            kind="tipoContrato"
-                            value={linha.tipoContratoAtual}
-                            size="sm"
-                          />
-                        ) : (
-                          <span className="text-slate-400">—</span>
-                        )}
+                      <td className="px-2.5 py-3">
+                        <div className="flex flex-col items-start gap-1">
+                          {campos.statusContratoAtual ? (
+                            <StatusBadge
+                              kind="statusContrato"
+                              value={campos.statusContratoAtual}
+                              size="sm"
+                            />
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                          {campos.tipoContratoAtual &&
+                          campos.tipoContratoAtual !== "NAO_CONTRATADO" &&
+                          campos.tipoContratoAtual !== "N_A" ? (
+                            <StatusBadge
+                              kind="tipoContrato"
+                              value={campos.tipoContratoAtual}
+                              size="sm"
+                            />
+                          ) : null}
+                        </div>
                       </td>
-                      <td className="px-3 py-3 whitespace-nowrap font-mono text-[11px] text-slate-700">
-                        {linha.processoSeiContratacao || (
-                          <span className="font-sans text-slate-400">—</span>
-                        )}
+                      <td className="px-2.5 py-3 max-w-[220px]">
+                        <div className="space-y-0.5">
+                          <div className="text-slate-700 break-words leading-snug">
+                            {campos.fornecedorNome || (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </div>
+                          {campos.processoSeiContratacao ? (
+                            <div className="font-mono text-[11px] text-slate-500 break-all">
+                              SEI {campos.processoSeiContratacao}
+                            </div>
+                          ) : null}
+                        </div>
                       </td>
-                      <td className="px-3 py-3 text-slate-700">
-                        {linha.fornecedorNome || (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3 text-slate-600 leading-relaxed">
+                      <td className="px-2.5 py-3 max-w-[210px] text-slate-600 leading-relaxed">
                         <div className="space-y-1.5">
                           {linha.observacao ? (
                             <div>
                               <p
                                 className={
-                                  obsExpanded ? "whitespace-pre-wrap" : "line-clamp-2"
+                                  obsExpanded
+                                    ? "whitespace-pre-wrap break-words"
+                                    : "line-clamp-2 break-words"
                                 }
                                 title={linha.observacao}
                               >
@@ -472,9 +531,11 @@ export function UnitLinesSection({
             </table>
           </div>
 
-          {/* Cards Mobile */}
-          <div className="divide-y divide-slate-200 md:hidden">
-            {filteredLinhas.map((linha) => (
+          {/* Cards Mobile / Tablet */}
+          <div className="divide-y divide-slate-200 xl:hidden">
+            {filteredLinhas.map(({ linha, campos }) => {
+              const metricas = derivarMetricasLinha(linha, linha.contratacao);
+              return (
               <article key={linha.id} className="p-4 space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">
@@ -507,24 +568,40 @@ export function UnitLinesSection({
                     </h3>
                   </div>
 
-                  <div className="shrink-0 text-right">
-                    <div className="text-[11px] text-slate-500">Valor Atual</div>
-                    <div className="text-sm font-bold text-slate-900 tabular-nums">
-                      {formatCurrencyBRL(linha.valorAtual)}
+                  <div className="shrink-0 text-right space-y-1">
+                    <div>
+                      <div className="text-[11px] text-slate-500">Valor Total (PDT)</div>
+                      <div className="text-sm font-bold text-slate-900 tabular-nums">
+                        {formatCurrencyBRL(metricas.valorTotalPdt)}
+                      </div>
                     </div>
+                    {metricas.valorTotalContratado !== null && (
+                      <div>
+                        <div className="text-[11px] text-slate-500">Valor Contratado</div>
+                        <div className="text-sm font-bold text-slate-900 tabular-nums">
+                          {formatCurrencyBRL(metricas.valorTotalContratado)}
+                        </div>
+                      </div>
+                    )}
+                    {(metricas.quantidade !== null || metricas.valorUnitario !== null) && (
+                      <div className="text-[11px] text-slate-600 tabular-nums">
+                        {formatQuantityBR(metricas.quantidade)} × {formatCurrencyBRL(metricas.valorUnitario)}
+                      </div>
+                    )}
                   </div>
                 </div>
 
+                <LinhaContratacao linha={linha} />
                 <div className="grid grid-cols-2 gap-2.5 rounded-lg bg-slate-50 p-3 text-xs">
                   <div>
                     <div className="text-[11px] text-slate-500">
                       Status Contrato
                     </div>
                     <div className="mt-1">
-                      {linha.statusContratoAtual ? (
+                      {campos.statusContratoAtual ? (
                         <StatusBadge
                           kind="statusContrato"
-                          value={linha.statusContratoAtual}
+                          value={campos.statusContratoAtual}
                           size="sm"
                         />
                       ) : (
@@ -538,10 +615,10 @@ export function UnitLinesSection({
                       Tipo Contrato
                     </div>
                     <div className="mt-1">
-                      {linha.tipoContratoAtual ? (
+                      {campos.tipoContratoAtual ? (
                         <StatusBadge
                           kind="tipoContrato"
-                          value={linha.tipoContratoAtual}
+                          value={campos.tipoContratoAtual}
                           size="sm"
                         />
                       ) : (
@@ -555,14 +632,14 @@ export function UnitLinesSection({
                       Processo SEI Contratação
                     </div>
                     <div className="mt-0.5 font-mono text-[11px] font-medium text-slate-800 break-all">
-                      {linha.processoSeiContratacao || "—"}
+                      {campos.processoSeiContratacao || "—"}
                     </div>
                   </div>
 
                   <div>
                     <div className="text-[11px] text-slate-500">Fornecedor</div>
                     <div className="mt-0.5 font-medium text-slate-800 break-words">
-                      {linha.fornecedorNome || "—"}
+                      {campos.fornecedorNome || "—"}
                     </div>
                   </div>
 
@@ -640,7 +717,8 @@ export function UnitLinesSection({
                   </div>
                 ) : null}
               </article>
-            ))}
+              );
+            })}
           </div>
         </>
       )}

@@ -229,30 +229,34 @@ export const CUSTEIO_COLORS: Record<Custeio, string> = {
 
 export const STATUS_CONTRATO_LABELS: Record<StatusContrato, string> = {
   CONTRATO_EM_EXECUCAO: "Contrato em Execução",
+  CONTRATO_ASSINADO: "Contrato Assinado",
   CONTRATACAO_EM_ANDAMENTO: "Contratação em Andamento",
+  PROCESSO_LICITATORIO_ABERTO: "Processo Licitatório Aberto",
   NAO_CONTRATADO: "Não Contratado",
-  N_A: "N/A",
 };
 
 export const STATUS_CONTRATO_COLORS: Record<StatusContrato, string> = {
   CONTRATO_EM_EXECUCAO: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  CONTRATO_ASSINADO: "bg-blue-50 text-blue-700 border-blue-200",
   CONTRATACAO_EM_ANDAMENTO: "bg-amber-50 text-amber-700 border-amber-200",
+  PROCESSO_LICITATORIO_ABERTO: "bg-sky-50 text-sky-700 border-sky-200",
   NAO_CONTRATADO: "bg-rose-50 text-rose-700 border-rose-200",
-  N_A: "bg-slate-100 text-slate-600 border-slate-200",
 };
 
 export const TIPO_CONTRATO_LABELS: Record<TipoContrato, string> = {
   LICITATORIO: "Licitatório",
+  EMERGENCIAL: "Emergencial",
   INDENIZATORIO: "Indenizatório",
-  DISPENSA_LICITACAO: "Dispensa de Licitação",
-  N_A: "N/A",
+  ATA_REGISTRO_PRECO: "Ata de Registro de Preço",
+  NAO_CONTRATADO: "Não Contratado",
 };
 
 export const TIPO_CONTRATO_COLORS: Record<TipoContrato, string> = {
   LICITATORIO: "bg-blue-50 text-blue-700 border-blue-200",
+  EMERGENCIAL: "bg-purple-50 text-purple-700 border-purple-200",
   INDENIZATORIO: "bg-orange-50 text-orange-700 border-orange-200",
-  DISPENSA_LICITACAO: "bg-purple-50 text-purple-700 border-purple-200",
-  N_A: "bg-slate-100 text-slate-600 border-slate-200",
+  ATA_REGISTRO_PRECO: "bg-teal-50 text-teal-700 border-teal-200",
+  NAO_CONTRATADO: "bg-rose-50 text-rose-700 border-rose-200",
 };
 
 export const TIPO_CUSTEIO_REVISAO_LABELS: Record<TipoCusteioRevisao, string> = {
@@ -345,6 +349,11 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   BACKUP_CREATE: "Backup Manual",
 };
 
+const LEGACY_ENUM_ALIASES: Record<string, string> = {
+  DISPENSA_LICITACAO: "EMERGENCIAL",
+  N_A: "NAO_CONTRATADO",
+};
+
 /** Safe lookup helper returning the localized label or the raw code as fallback. */
 export function getEnumLabel(
   labels: Record<string, string>,
@@ -352,7 +361,8 @@ export function getEnumLabel(
   fallback = "—"
 ): string {
   if (!value) return fallback;
-  return labels[value] ?? value;
+  const alias = LEGACY_ENUM_ALIASES[value];
+  return labels[value] ?? (alias ? labels[alias] : undefined) ?? value;
 }
 
 /** Safe lookup helper returning the badge CSS classes or neutral default classes. */
@@ -362,5 +372,6 @@ export function getEnumColor(
   fallback = "bg-slate-100 text-slate-600 border-slate-200"
 ): string {
   if (!value) return fallback;
-  return colors[value] ?? fallback;
+  const alias = LEGACY_ENUM_ALIASES[value];
+  return colors[value] ?? (alias ? colors[alias] : undefined) ?? fallback;
 }

@@ -1,20 +1,17 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { CACHE_TAGS, invalidateCacheTags } from "@/lib/cache-tags";
+import { getRevisoesListData } from "@/lib/data/revisoes";
 import { roundCurrency } from "@/lib/format";
-import { canStartRevision, isRevisaoSetor } from "@/lib/permissions";
+import { canStartRevision } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
-import { computeRevisaoSla } from "@/lib/sla-revisao";
 import { CreateRevisaoSchema } from "@/types/domain";
 import {
-  computeRevisaoTotais,
-  normalizeSearchText,
   parseRevisaoDateUpdates,
   readJsonBody,
   recordAuditLog,
   requireAuthenticatedUser,
 } from "./_helpers";
-
-const SETOR_ALLOWED_STATUSES = ["EM_ELABORACAO", "DEVOLVIDA_SETOR"] as const;
 
 const CreateRevisaoRequestSchema = CreateRevisaoSchema.extend({
   unidadeIds: z.array(z.string().trim().min(1)).optional(),
@@ -27,158 +24,14 @@ export async function GET(request: Request) {
   if (auth.errorResponse) return auth.errorResponse;
 
   const { searchParams } = new URL(request.url);
-  const statusParam = searchParams.get("status")?.trim();
-  const contratoParam = searchParams.get("contratoGestao")?.trim();
-  const tipoCusteioParam = searchParams.get("tipoCusteio")?.trim();
-  const qParam = searchParams.get("q")?.trim();
-
-  const where: {
-    archivedAt: null;
-    statusRevisao?: string | { in: string[] };
-    contratoGestao?: string;
-    tipoCusteio?: string | null;
-  } = {
-    archivedAt: null,
-  };
-
-  let setorForceEmpty = false;
-
-  if (isRevisaoSetor(auth.user)) {
-    if (!statusParam || statusParam === "TODOS" || statusParam === "ABERTAS") {
-      where.statusRevisao = { in: [...SETOR_ALLOWED_STATUSES] };
-    } else {
-      const requestedStatuses = statusParam
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const allowedRequested = requestedStatuses.filter((s) =>
-        (SETOR_ALLOWED_STATUSES as readonly string[]).includes(s)
-      );
-      if (allowedRequested.length === 0) {
-        setorForceEmpty = true;
-      } else if (allowedRequested.length === 1) {
-        where.statusRevisao = allowedRequested[0];
-      } else {
-        where.statusRevisao = { in: allowedRequested };
-      }
-    }
-  } else if (statusParam && statusParam !== "TODOS") {
-    if (statusParam === "ABERTAS") {
-      where.statusRevisao = { in: ["EM_ELABORACAO", "DEVOLVIDA_SETOR"] };
-    } else if (statusParam.includes(",")) {
-      const statuses = statusParam
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      if (statuses.length > 0) {
-        where.statusRevisao = { in: statuses };
-      }
-    } else {
-      where.statusRevisao = statusParam;
-    }
-  }
-
-  if (contratoParam && contratoParam !== "TODOS") {
-    where.contratoGestao = contratoParam;
-  }
-
-  if (tipoCusteioParam && tipoCusteioParam !== "TODOS") {
-    where.tipoCusteio = tipoCusteioParam;
-  }
-
-  const [revisoesDb, contratosUnidades] = await Promise.all([
-    setorForceEmpty
-      ? Promise.resolve([])
-      : prisma.revisaoPdt.findMany({
-          where,
-          orderBy: { createdAt: "desc" },
-          include: {
-            criadoPor: {
-              select: { id: true, name: true, email: true, role: true },
-            },
-            itens: {
-              where: { archivedAt: null },
-              select: {
-                id: true,
-                unidadeId: true,
-                origemItem: true,
-                alteracaoSolicitada: true,
-                valorVigente: true,
-                valorProposto: true,
-                diferencaSolicitada: true,
-                resultadoRetorno: true,
-                valorAprovado: true,
-                unidade: {
-                  select: { id: true, nome: true },
-                },
-              },
-            },
-          },
-        }),
-    prisma.unidade.findMany({
-      where: { archivedAt: null, ativa: true },
-      select: { contratoGestao: true },
-      distinct: ["contratoGestao"],
-      orderBy: { contratoGestao: "asc" },
-    }),
-  ]);
-
-  const normalizedQuery = normalizeSearchText(qParam);
-
-  const revisoesMapped = revisoesDb
-    .map((revisao) => {
-      const unidadesMap = new Map<string, { id: string; nome: string }>();
-      for (const item of revisao.itens) {
-        if (!unidadesMap.has(item.unidade.id)) {
-          unidadesMap.set(item.unidade.id, {
-            id: item.unidade.id,
-            nome: item.unidade.nome,
-          });
-        }
-      }
-
-      const unidades = Array.from(unidadesMap.values()).sort((a, b) =>
-        a.nome.localeCompare(b.nome, "pt-BR")
-      );
-
-      const { totais, contagemRetorno } = computeRevisaoTotais(revisao.itens);
-
-      const { itens: _itensOmitted, ...revisaoHeader } = revisao;
-      void _itensOmitted;
-
-      return {
-        ...revisaoHeader,
-        totalItens: totais.totalItens,
-        unidadesCount: unidades.length,
-        unidades,
-        totais,
-        contagemRetorno,
-        sla: computeRevisaoSla(revisaoHeader),
-      };
-    })
-    .filter((revisao) => {
-      if (!normalizedQuery) return true;
-      const fieldsToSearch = [
-        revisao.tituloReferencia,
-        revisao.processoSei,
-        revisao.contratoGestao,
-        revisao.aditivoAlvo,
-        ...revisao.unidades.map((u) => u.nome),
-      ];
-      return fieldsToSearch.some((field) =>
-        normalizeSearchText(field).includes(normalizedQuery)
-      );
-    });
-
-  const contratosDisponiveis = contratosUnidades
-    .map((u) => u.contratoGestao)
-    .sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
-
-  return NextResponse.json({
-    revisoes: revisoesMapped,
-    total: revisoesMapped.length,
-    contratosDisponiveis,
+  const data = await getRevisoesListData(auth.user, {
+    status: searchParams.get("status") ?? undefined,
+    contratoGestao: searchParams.get("contratoGestao") ?? undefined,
+    tipoCusteio: searchParams.get("tipoCusteio") ?? undefined,
+    q: searchParams.get("q") ?? undefined,
   });
+
+  return NextResponse.json(data);
 }
 
 export async function POST(request: Request) {
@@ -354,6 +207,8 @@ export async function POST(request: Request) {
 
     return revisao;
   });
+
+  invalidateCacheTags(CACHE_TAGS.REVISOES);
 
   return NextResponse.json(
     {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { CACHE_TAGS, invalidateCacheTags, revisaoTag } from "@/lib/cache-tags";
 import { canSubmitRevision } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import {
@@ -121,6 +122,8 @@ export async function POST(
 
     return revisao;
   });
+
+  invalidateCacheTags(CACHE_TAGS.REVISOES, revisaoTag(id));
 
   return NextResponse.json({ revisao: updated });
 }

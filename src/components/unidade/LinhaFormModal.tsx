@@ -52,8 +52,8 @@ export function LinhaFormModal({
   const [valorInput, setValorInput] = useState("");
 
   // 5 campos de contratação
-  const [statusContratoAtual, setStatusContratoAtual] = useState("");
-  const [tipoContratoAtual, setTipoContratoAtual] = useState("");
+  const [statusContratoAtual, setStatusContratoAtual] = useState("NAO_CONTRATADO");
+  const [tipoContratoAtual, setTipoContratoAtual] = useState("NAO_CONTRATADO");
   const [processoSeiContratacao, setProcessoSeiContratacao] = useState("");
   const [fornecedorNome, setFornecedorNome] = useState("");
   const [observacao, setObservacao] = useState("");
@@ -73,8 +73,18 @@ export function LinhaFormModal({
         linha.custeio === "INVESTIMENTO" ? "INVESTIMENTO" : "REGULAR"
       );
       setValorInput(formatDecimalInputBR(linha.valorAtual));
-      setStatusContratoAtual(linha.statusContratoAtual ?? "");
-      setTipoContratoAtual(linha.tipoContratoAtual ?? "");
+      const normalizedStatus =
+        !linha.statusContratoAtual || linha.statusContratoAtual === "N_A"
+          ? "NAO_CONTRATADO"
+          : linha.statusContratoAtual;
+      const normalizedTipo =
+        !linha.tipoContratoAtual || linha.tipoContratoAtual === "N_A"
+          ? "NAO_CONTRATADO"
+          : linha.tipoContratoAtual === "DISPENSA_LICITACAO"
+            ? "EMERGENCIAL"
+            : linha.tipoContratoAtual;
+      setStatusContratoAtual(normalizedStatus);
+      setTipoContratoAtual(normalizedTipo);
       setProcessoSeiContratacao(linha.processoSeiContratacao ?? "");
       setFornecedorNome(linha.fornecedorNome ?? "");
       setObservacao(linha.observacao ?? "");
@@ -85,8 +95,8 @@ export function LinhaFormModal({
       setDescricao("");
       setCusteio("REGULAR");
       setValorInput("");
-      setStatusContratoAtual("");
-      setTipoContratoAtual("");
+      setStatusContratoAtual("NAO_CONTRATADO");
+      setTipoContratoAtual("NAO_CONTRATADO");
       setProcessoSeiContratacao("");
       setFornecedorNome("");
       setObservacao("");
@@ -126,8 +136,8 @@ export function LinhaFormModal({
       try {
         // Perfil REVISOR envia EXCLUSIVAMENTE os 5 campos contratuais
         const contractPayload = {
-          statusContratoAtual: emptyToNull(statusContratoAtual),
-          tipoContratoAtual: emptyToNull(tipoContratoAtual),
+          statusContratoAtual: statusContratoAtual || "NAO_CONTRATADO",
+          tipoContratoAtual: tipoContratoAtual || "NAO_CONTRATADO",
           processoSeiContratacao: emptyToNull(processoSeiContratacao),
           fornecedorNome: emptyToNull(fornecedorNome),
           observacao: emptyToNull(observacao),
@@ -186,8 +196,8 @@ export function LinhaFormModal({
       descricao: trimmedDescricao,
       custeio,
       valorAtual: parsedValor,
-      statusContratoAtual: emptyToNull(statusContratoAtual),
-      tipoContratoAtual: emptyToNull(tipoContratoAtual),
+      statusContratoAtual: statusContratoAtual || "NAO_CONTRATADO",
+      tipoContratoAtual: tipoContratoAtual || "NAO_CONTRATADO",
       processoSeiContratacao: emptyToNull(processoSeiContratacao),
       fornecedorNome: emptyToNull(fornecedorNome),
       observacao: emptyToNull(observacao),
@@ -417,7 +427,6 @@ export function LinhaFormModal({
                   disabled={saving}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20 disabled:bg-slate-50"
                 >
-                  <option value="">Não informado</option>
                   {STATUS_CONTRATO.map((status) => (
                     <option key={status} value={status}>
                       {STATUS_CONTRATO_LABELS[status]}
@@ -440,7 +449,6 @@ export function LinhaFormModal({
                   disabled={saving}
                   className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20 disabled:bg-slate-50"
                 >
-                  <option value="">Não informado</option>
                   {TIPO_CONTRATO.map((tipo) => (
                     <option key={tipo} value={tipo}>
                       {TIPO_CONTRATO_LABELS[tipo]}

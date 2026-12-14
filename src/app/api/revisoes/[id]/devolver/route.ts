@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags, revisaoTag } from "@/lib/cache-tags";
 import { canPostLockReturnToSector } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { DevolverSetorSchema } from "@/types/domain";
@@ -183,6 +184,8 @@ export async function POST(
 
     return revisao;
   });
+
+  invalidateCacheTags(CACHE_TAGS.REVISOES, revisaoTag(id));
 
   return NextResponse.json({ revisao: updated });
 }

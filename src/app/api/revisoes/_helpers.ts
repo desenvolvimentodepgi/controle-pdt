@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { getSessionUser } from "@/lib/auth";
+import { getActiveDbUser } from "@/app/api/auth/_session";
 import { parseDateBR, parseSinalizacoes, roundCurrency } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import type {
@@ -39,10 +40,7 @@ export async function requireAuthenticatedUser(
     };
   }
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: session.id },
-    select: { id: true, name: true, email: true, role: true, active: true },
-  });
+  const dbUser = await getActiveDbUser(session.id);
 
   if (!dbUser || !dbUser.active) {
     return {

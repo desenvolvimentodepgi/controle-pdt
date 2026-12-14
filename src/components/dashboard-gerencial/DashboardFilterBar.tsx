@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   Filter,
-  RotateCcw,
   Search,
   X,
 } from "lucide-react";
@@ -19,7 +18,6 @@ interface DashboardFilterBarProps {
   options: DashboardFilterOptions | null;
   loading?: boolean;
   onChange: (next: Partial<DashboardGerencialFilters>) => void;
-  onClearAll: () => void;
 }
 
 const CUSTEIO_OPTIONS = [
@@ -28,16 +26,52 @@ const CUSTEIO_OPTIONS = [
   { value: "INVESTIMENTO", label: "Investimento (Único)" },
 ];
 
+function normalizeFilterText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
 export function DashboardFilterBar({
   filters,
   options,
   loading = false,
   onChange,
-  onClearAll,
 }: DashboardFilterBarProps) {
+  const [unidadeOpen, setUnidadeOpen] = useState(false);
+  const [unidadeQuery, setUnidadeQuery] = useState("");
+  const unidadeBoxRef = useRef<HTMLDivElement | null>(null);
+
   const [serviceOpen, setServiceOpen] = useState(false);
   const [serviceQuery, setServiceQuery] = useState("");
   const serviceBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!unidadeOpen) return;
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        unidadeBoxRef.current &&
+        !unidadeBoxRef.current.contains(event.target as Node)
+      ) {
+        setUnidadeOpen(false);
+        setUnidadeQuery("");
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setUnidadeOpen(false);
+        setUnidadeQuery("");
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [unidadeOpen]);
 
   useEffect(() => {
     if (!serviceOpen) return;
@@ -49,19 +83,47 @@ export function DashboardFilterBar({
         setServiceOpen(false);
       }
     }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setServiceOpen(false);
+      }
+    }
     document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [serviceOpen]);
 
-  const filteredServices = useMemo(() => {
-    const list = options?.servicos ?? [];
-    const q = serviceQuery.trim().toLowerCase();
+  const selectedUnidade = useMemo(() => {
+    if (!filters.unidadeId) return null;
+    return (
+      options?.unidades.find((item) => item.id === filters.unidadeId) ?? null
+    );
+  }, [filters.unidadeId, options?.unidades]);
+
+  const filteredUnidades = useMemo(() => {
+    const list = options?.unidades ?? [];
+    const q = normalizeFilterText(unidadeQuery);
     if (!q) return list;
     return list.filter(
       (item) =>
-        item.label.toLowerCase().includes(q) ||
-        item.subcategoria.toLowerCase().includes(q) ||
-        item.categoriaObjeto.toLowerCase().includes(q)
+        normalizeFilterText(item.nome).includes(q) ||
+        normalizeFilterText(item.categoria).includes(q) ||
+        normalizeFilterText(formatUnitCategoryLabel(item.categoria)).includes(q)
+    );
+  }, [options?.unidades, unidadeQuery]);
+
+  const filteredServices = useMemo(() => {
+    const list = options?.servicos ?? [];
+    const q = normalizeFilterText(serviceQuery);
+    if (!q) return list;
+    return list.filter(
+      (item) =>
+        normalizeFilterText(item.label).includes(q) ||
+        normalizeFilterText(item.subcategoria).includes(q) ||
+        normalizeFilterText(item.categoriaObjeto).includes(q)
     );
   }, [options?.servicos, serviceQuery]);
 
@@ -72,6 +134,13 @@ export function DashboardFilterBar({
       valueLabel: string;
     }> = [];
 
+    if (filters.unidadeId) {
+      chips.push({
+        key: "unidadeId",
+        label: "Unidade",
+        valueLabel: selectedUnidade?.nome ?? filters.unidadeId,
+      });
+    }
     if (filters.categoria) {
       chips.push({
         key: "categoria",
@@ -130,40 +199,182 @@ export function DashboardFilterBar({
     }
 
     return chips;
-  }, [filters, options?.statusContratos, options?.tiposContrato]);
+  }, [
+    filters,
+    options?.statusContratos,
+    options?.tiposContrato,
+    selectedUnidade?.nome,
+  ]);
 
   const selectClass =
-    "w-full rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs font-medium text-slate-800 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:opacity-60 transition-colors";
+    "w-full rounded-lg px-2.5 py-1.5 text-xs font-medium focus:outline-none disabled:opacity-60 transition-colors";
+  const selectStyle = {
+    backgroundColor: "var(--bg-inset)",
+    border: "1px solid var(--border-hairline)",
+    color: "var(--text-primary)",
+  };
 
   return (
     <section
       aria-label="Filtros do Dashboard Gerencial"
-      className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-3"
+      className="surface-card rounded-xl p-3.5 space-y-3"
     >
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-          <Filter className="h-3.5 w-3.5 text-blue-700" />
+        <div
+          className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider"
+          style={{ color: "var(--text-muted)" }}
+        >
+          <Filter className="h-3.5 w-3.5" style={{ color: "var(--brand)" }} />
           <span>Filtros Analíticos</span>
         </div>
-
-        {activeChips.length > 0 ? (
-          <button
-            type="button"
-            onClick={onClearAll}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors"
-          >
-            <RotateCcw className="h-3 w-3" />
-            <span>Limpar filtros ({activeChips.length})</span>
-          </button>
-        ) : null}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-2.5">
+        {/* Unidade (searchable/typeable combobox) */}
+        <div className="space-y-1 relative" ref={unidadeBoxRef}>
+          <label
+            htmlFor="dash-filter-unidade"
+            className="block text-[11px] font-medium"
+            style={{ color: "var(--text-muted)" }}
+          >
+            Unidade
+          </label>
+          <div className="relative">
+            <input
+              id="dash-filter-unidade"
+              type="text"
+              role="combobox"
+              aria-expanded={unidadeOpen}
+              aria-autocomplete="list"
+              aria-controls="dash-filter-unidade-listbox"
+              value={unidadeOpen ? unidadeQuery : (selectedUnidade?.nome ?? "")}
+              onFocus={() => setUnidadeOpen(true)}
+              onChange={(e) => {
+                setUnidadeQuery(e.target.value);
+                if (!unidadeOpen) setUnidadeOpen(true);
+              }}
+              placeholder="Todas as unidades (digite para buscar)..."
+              disabled={loading && !options}
+              title={selectedUnidade?.nome || "Todas as unidades"}
+              className={`${selectClass} pr-7 truncate`}
+              style={selectStyle}
+            />
+            {filters.unidadeId || unidadeQuery ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange({ unidadeId: "" });
+                  setUnidadeQuery("");
+                  setUnidadeOpen(false);
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 hover:opacity-80"
+                style={{ color: "var(--text-muted)" }}
+                aria-label="Limpar filtro de unidade"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => setUnidadeOpen((prev) => !prev)}
+                disabled={loading && !options}
+                className="absolute right-2 top-1/2 -translate-y-1/2 hover:opacity-80"
+                style={{ color: "var(--text-muted)" }}
+                aria-label="Abrir lista de unidades"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {unidadeOpen ? (
+            <div
+              id="dash-filter-unidade-listbox"
+              role="listbox"
+              className="surface-card absolute left-0 z-30 mt-1 w-full sm:w-80 rounded-xl shadow-lg"
+            >
+              <div className="max-h-64 overflow-y-auto p-1">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={!filters.unidadeId}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onChange({ unidadeId: "" });
+                    setUnidadeOpen(false);
+                    setUnidadeQuery("");
+                  }}
+                  className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors"
+                  style={
+                    !filters.unidadeId
+                      ? {
+                          backgroundColor: "var(--brand-soft)",
+                          color: "var(--brand-text)",
+                          fontWeight: 600,
+                        }
+                      : { color: "var(--text-secondary)" }
+                  }
+                >
+                  Todas as unidades
+                </button>
+
+                {filteredUnidades.length === 0 ? (
+                  <div
+                    className="px-3 py-4 text-center text-xs"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    Nenhuma unidade encontrada.
+                  </div>
+                ) : (
+                  filteredUnidades.map((item) => {
+                    const active = filters.unidadeId === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          onChange({ unidadeId: item.id });
+                          setUnidadeOpen(false);
+                          setUnidadeQuery("");
+                        }}
+                        className="w-full rounded-lg px-2.5 py-1.5 text-left transition-colors"
+                        style={
+                          active
+                            ? {
+                                backgroundColor: "var(--brand-soft)",
+                                color: "var(--brand-text)",
+                              }
+                            : { color: "var(--text-secondary)" }
+                        }
+                      >
+                        <div className="text-xs font-medium leading-snug line-clamp-2">
+                          {item.nome}
+                        </div>
+                        <div
+                          className="mt-0.5 text-[10px]"
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          {formatUnitCategoryLabel(item.categoria)}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
+
         {/* Tipo da Unidade */}
         <div className="space-y-1">
           <label
             htmlFor="dash-filter-categoria"
-            className="block text-[11px] font-medium text-slate-500"
+            className="block text-[11px] font-medium"
+            style={{ color: "var(--text-muted)" }}
           >
             Tipo da Unidade
           </label>
@@ -173,6 +384,7 @@ export function DashboardFilterBar({
             onChange={(e) => onChange({ categoria: e.target.value })}
             disabled={loading && !options}
             className={selectClass}
+            style={selectStyle}
           >
             <option value="">Todos os tipos</option>
             {(options?.categorias ?? []).map((cat) => (
@@ -183,25 +395,27 @@ export function DashboardFilterBar({
           </select>
         </div>
 
-        {/* Contrato de Gestão */}
+        {/* Tipo de Contrato */}
         <div className="space-y-1">
           <label
-            htmlFor="dash-filter-contrato"
-            className="block text-[11px] font-medium text-slate-500"
+            htmlFor="dash-filter-tipo-contrato"
+            className="block text-[11px] font-medium"
+            style={{ color: "var(--text-muted)" }}
           >
-            Contrato de Gestão
+            Tipo de Contrato
           </label>
           <select
-            id="dash-filter-contrato"
-            value={filters.contratoGestao}
-            onChange={(e) => onChange({ contratoGestao: e.target.value })}
+            id="dash-filter-tipo-contrato"
+            value={filters.tipoContrato}
+            onChange={(e) => onChange({ tipoContrato: e.target.value })}
             disabled={loading && !options}
             className={selectClass}
+            style={selectStyle}
           >
-            <option value="">Todos os contratos</option>
-            {(options?.contratos ?? []).map((ct) => (
-              <option key={ct} value={ct}>
-                {ct}
+            <option value="">Todos os tipos</option>
+            {(options?.tiposContrato ?? []).map((tc) => (
+              <option key={tc.value} value={tc.value}>
+                {tc.label}
               </option>
             ))}
           </select>
@@ -211,7 +425,8 @@ export function DashboardFilterBar({
         <div className="space-y-1">
           <label
             htmlFor="dash-filter-custeio"
-            className="block text-[11px] font-medium text-slate-500"
+            className="block text-[11px] font-medium"
+            style={{ color: "var(--text-muted)" }}
           >
             Custeio
           </label>
@@ -221,6 +436,7 @@ export function DashboardFilterBar({
             onChange={(e) => onChange({ custeio: e.target.value })}
             disabled={loading && !options}
             className={selectClass}
+            style={selectStyle}
           >
             {CUSTEIO_OPTIONS.map((opt) => (
               <option key={opt.value || "all"} value={opt.value}>
@@ -234,7 +450,8 @@ export function DashboardFilterBar({
         <div className="space-y-1">
           <label
             htmlFor="dash-filter-subcategoria"
-            className="block text-[11px] font-medium text-slate-500"
+            className="block text-[11px] font-medium"
+            style={{ color: "var(--text-muted)" }}
           >
             Grupo / Subcategoria
           </label>
@@ -244,6 +461,7 @@ export function DashboardFilterBar({
             onChange={(e) => onChange({ subcategoria: e.target.value })}
             disabled={loading && !options}
             className={selectClass}
+            style={selectStyle}
           >
             <option value="">Todos os grupos</option>
             {(options?.subcategorias ?? []).map((sub) => (
@@ -258,7 +476,8 @@ export function DashboardFilterBar({
         <div className="space-y-1">
           <label
             htmlFor="dash-filter-status"
-            className="block text-[11px] font-medium text-slate-500"
+            className="block text-[11px] font-medium"
+            style={{ color: "var(--text-muted)" }}
           >
             Status Contratual
           </label>
@@ -268,6 +487,7 @@ export function DashboardFilterBar({
             onChange={(e) => onChange({ statusContrato: e.target.value })}
             disabled={loading && !options}
             className={selectClass}
+            style={selectStyle}
           >
             <option value="">Todos os status</option>
             {(options?.statusContratos ?? []).map((st) => (
@@ -280,7 +500,10 @@ export function DashboardFilterBar({
 
         {/* Serviço (searchable combobox) */}
         <div className="space-y-1 relative" ref={serviceBoxRef}>
-          <span className="block text-[11px] font-medium text-slate-500">
+          <span
+            className="block text-[11px] font-medium"
+            style={{ color: "var(--text-muted)" }}
+          >
             Serviço / Objeto
           </span>
           <button
@@ -288,32 +511,48 @@ export function DashboardFilterBar({
             onClick={() => setServiceOpen((prev) => !prev)}
             disabled={loading && !options}
             className={`${selectClass} flex items-center justify-between gap-1.5 text-left`}
+            style={selectStyle}
             title={filters.servico || "Todos os serviços"}
           >
             <span className="truncate">
               {filters.servico || "Todos os serviços"}
             </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+            <ChevronDown
+              className="h-3.5 w-3.5 shrink-0"
+              style={{ color: "var(--text-muted)" }}
+            />
           </button>
 
           {serviceOpen ? (
-            <div className="absolute right-0 z-30 mt-1 w-full sm:w-80 rounded-xl border border-slate-200 bg-white shadow-lg">
-              <div className="border-b border-slate-100 p-2">
+            <div className="surface-card absolute right-0 z-30 mt-1 w-full sm:w-80 rounded-xl shadow-lg">
+              <div
+                className="p-2"
+                style={{ borderBottom: "1px solid var(--border-hairline)" }}
+              >
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+                  <Search
+                    className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5"
+                    style={{ color: "var(--text-muted)" }}
+                  />
                   <input
                     type="text"
                     value={serviceQuery}
                     onChange={(e) => setServiceQuery(e.target.value)}
                     placeholder="Buscar serviço ou grupo..."
                     autoFocus
-                    className="w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-7 py-1.5 text-xs text-slate-800 focus:border-blue-500 focus:bg-white focus:outline-none"
+                    className="w-full rounded-lg pl-8 pr-7 py-1.5 text-xs focus:outline-none"
+                    style={{
+                      backgroundColor: "var(--bg-inset)",
+                      border: "1px solid var(--border-hairline)",
+                      color: "var(--text-primary)",
+                    }}
                   />
                   {serviceQuery ? (
                     <button
                       type="button"
                       onClick={() => setServiceQuery("")}
-                      className="absolute right-2 top-2 text-slate-400 hover:text-slate-600"
+                      className="absolute right-2 top-2"
+                      style={{ color: "var(--text-muted)" }}
                       aria-label="Limpar busca de serviço"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -330,17 +569,25 @@ export function DashboardFilterBar({
                     setServiceOpen(false);
                     setServiceQuery("");
                   }}
-                  className={`w-full rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors ${
+                  className="w-full rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors"
+                  style={
                     !filters.servico
-                      ? "bg-blue-50 font-semibold text-blue-700"
-                      : "text-slate-700 hover:bg-slate-100"
-                  }`}
+                      ? {
+                          backgroundColor: "var(--brand-soft)",
+                          color: "var(--brand-text)",
+                          fontWeight: 600,
+                        }
+                      : { color: "var(--text-secondary)" }
+                  }
                 >
                   Todos os serviços
                 </button>
 
                 {filteredServices.length === 0 ? (
-                  <div className="px-3 py-4 text-center text-xs text-slate-500">
+                  <div
+                    className="px-3 py-4 text-center text-xs"
+                    style={{ color: "var(--text-muted)" }}
+                  >
                     Nenhum serviço encontrado.
                   </div>
                 ) : (
@@ -355,16 +602,23 @@ export function DashboardFilterBar({
                           setServiceOpen(false);
                           setServiceQuery("");
                         }}
-                        className={`w-full rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+                        className="w-full rounded-lg px-2.5 py-1.5 text-left transition-colors"
+                        style={
                           active
-                            ? "bg-blue-50 text-blue-800"
-                            : "text-slate-700 hover:bg-slate-100"
-                        }`}
+                            ? {
+                                backgroundColor: "var(--brand-soft)",
+                                color: "var(--brand-text)",
+                              }
+                            : { color: "var(--text-secondary)" }
+                        }
                       >
                         <div className="text-xs font-medium leading-snug line-clamp-2">
                           {item.label}
                         </div>
-                        <div className="mt-0.5 text-[10px] text-slate-500">
+                        <div
+                          className="mt-0.5 text-[10px]"
+                          style={{ color: "var(--text-muted)" }}
+                        >
                           {item.subcategoria}
                         </div>
                       </button>
@@ -379,20 +633,28 @@ export function DashboardFilterBar({
 
       {/* Active filter chips */}
       {activeChips.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+        <div
+          className="flex flex-wrap items-center gap-1.5 pt-2"
+          style={{ borderTop: "1px solid var(--border-hairline)" }}
+        >
           {activeChips.map((chip) => (
             <span
               key={chip.key}
-              className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50/80 px-2.5 py-0.5 text-[11px] font-medium text-blue-800 max-w-full"
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium max-w-full"
+              style={{
+                backgroundColor: "var(--brand-soft)",
+                border: "1px solid var(--brand-border)",
+                color: "var(--brand-text)",
+              }}
             >
-              <span className="text-blue-600">{chip.label}:</span>
+              <span style={{ opacity: 0.85 }}>{chip.label}:</span>
               <span className="truncate max-w-[220px] font-semibold">
                 {chip.valueLabel}
               </span>
               <button
                 type="button"
                 onClick={() => onChange({ [chip.key]: "" })}
-                className="rounded-full p-0.5 text-blue-600 hover:bg-blue-200/70 hover:text-blue-900"
+                className="rounded-full p-0.5 hover:opacity-75"
                 aria-label={`Remover filtro ${chip.label}`}
               >
                 <X className="h-3 w-3" />

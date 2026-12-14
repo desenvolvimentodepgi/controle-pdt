@@ -246,17 +246,23 @@ export function ExecutiveFinancialTable({
   ]);
 
   const thButtonClass =
-    "inline-flex items-center gap-1 font-semibold uppercase tracking-wide text-[11px] text-slate-600 hover:text-slate-900 transition-colors";
+    "inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[11px] transition-colors hover:opacity-80";
 
   return (
-    <section className="lg:col-span-12 rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+    <section className="lg:col-span-12 surface-card rounded-xl overflow-hidden">
       {/* Header */}
-      <div className="border-b border-slate-100 p-4 sm:p-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <div
+        className="p-4 sm:p-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between"
+        style={{ borderBottom: "1px solid var(--border-hairline)" }}
+      >
         <div>
-          <h2 className="text-sm sm:text-base font-semibold text-slate-900">
+          <h2 className="text-sm font-semibold">
             Matriz Executiva Financeira
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p
+            className="text-xs mt-0.5"
+            style={{ color: "var(--text-muted)" }}
+          >
             Fechamento auditável (Mensal, Anual ×12, Investimento e Total) reconciliado com o consolidado geral
           </p>
         </div>
@@ -264,7 +270,11 @@ export function ExecutiveFinancialTable({
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Toggle Por Contrato <-> Por Unidade */}
           <div
-            className="inline-flex rounded-lg border border-slate-200 bg-slate-100/80 p-0.5 text-xs font-medium"
+            className="inline-flex rounded-lg p-0.5 text-xs font-medium"
+            style={{
+              backgroundColor: "var(--bg-inset)",
+              border: "1px solid var(--border-hairline)",
+            }}
             role="tablist"
             aria-label="Visão da matriz executiva"
           >
@@ -273,11 +283,16 @@ export function ExecutiveFinancialTable({
               role="tab"
               aria-selected={view === "contratos"}
               onClick={() => handleSwitchView("contratos")}
-              className={`rounded-md px-3 py-1.5 transition-colors ${
+              className="rounded-md px-3 py-1.5 transition-colors"
+              style={
                 view === "contratos"
-                  ? "bg-white text-blue-700 shadow-2xs font-semibold"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+                  ? {
+                      backgroundColor: "var(--bg-card)",
+                      color: "var(--text-primary)",
+                      fontWeight: 600,
+                    }
+                  : { color: "var(--text-muted)" }
+              }
             >
               Por Contrato de Gestão ({matrizContratos.length})
             </button>
@@ -286,11 +301,16 @@ export function ExecutiveFinancialTable({
               role="tab"
               aria-selected={view === "unidades"}
               onClick={() => handleSwitchView("unidades")}
-              className={`rounded-md px-3 py-1.5 transition-colors ${
+              className="rounded-md px-3 py-1.5 transition-colors"
+              style={
                 view === "unidades"
-                  ? "bg-white text-blue-700 shadow-2xs font-semibold"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
+                  ? {
+                      backgroundColor: "var(--bg-card)",
+                      color: "var(--text-primary)",
+                      fontWeight: 600,
+                    }
+                  : { color: "var(--text-muted)" }
+              }
             >
               Por Unidade ({matrizUnidades.length})
             </button>
@@ -298,7 +318,10 @@ export function ExecutiveFinancialTable({
 
           {/* Local Search */}
           <div className="relative w-full sm:w-56">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
+            <Search
+              className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5"
+              style={{ color: "var(--text-muted)" }}
+            />
             <input
               type="text"
               value={search}
@@ -308,13 +331,19 @@ export function ExecutiveFinancialTable({
                   ? "Buscar contrato..."
                   : "Buscar unidade ou tipo..."
               }
-              className="w-full rounded-lg border border-slate-200 bg-slate-50/80 pl-8 pr-7 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              className="w-full rounded-lg pl-8 pr-7 py-1.5 text-xs focus:outline-none"
+              style={{
+                backgroundColor: "var(--bg-inset)",
+                border: "1px solid var(--border-hairline)",
+                color: "var(--text-primary)",
+              }}
             />
             {search ? (
               <button
                 type="button"
                 onClick={() => setSearch("")}
-                className="absolute right-2 top-2 text-slate-400 hover:text-slate-600"
+                className="absolute right-2 top-2"
+                style={{ color: "var(--text-muted)" }}
                 aria-label="Limpar busca na tabela"
               >
                 <X className="h-3.5 w-3.5" />
@@ -327,7 +356,12 @@ export function ExecutiveFinancialTable({
             <button
               type="button"
               onClick={() => setShowAll((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-opacity hover:opacity-90"
+              style={{
+                backgroundColor: "var(--bg-inset)",
+                border: "1px solid var(--border-hairline)",
+                color: "var(--text-secondary)",
+              }}
             >
               {showAll ? (
                 <>
@@ -348,12 +382,18 @@ export function ExecutiveFinancialTable({
       {/* Table */}
       <div className="overflow-x-auto">
         {loading && totalMatchingRows === 0 ? (
-          <div className="py-12 text-center text-xs text-slate-400">
+          <div
+            className="py-12 text-center text-xs"
+            style={{ color: "var(--text-muted)" }}
+          >
             Carregando matriz executiva...
           </div>
         ) : totalMatchingRows === 0 ? (
-          <div className="py-12 flex flex-col items-center justify-center gap-2 text-center text-slate-500">
-            <Table2 className="h-7 w-7 text-slate-300" />
+          <div
+            className="py-12 flex flex-col items-center justify-center gap-2 text-center"
+            style={{ color: "var(--text-muted)" }}
+          >
+            <Table2 className="h-7 w-7 opacity-40" />
             <p className="text-xs font-medium">
               Nenhum registro encontrado para os critérios selecionados.
             </p>
@@ -361,7 +401,13 @@ export function ExecutiveFinancialTable({
         ) : (
           <table className="min-w-full border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/90">
+              <tr
+                style={{
+                  backgroundColor: "var(--bg-inset)",
+                  borderBottom: "1px solid var(--border-hairline)",
+                  color: "var(--text-muted)",
+                }}
+              >
                 <th className="py-2.5 pl-4 pr-3 text-left">
                   <button
                     type="button"
@@ -625,21 +671,31 @@ export function ExecutiveFinancialTable({
 
             {/* Fixed Total Geral Footer Row */}
             <tfoot>
-              <tr className="border-t-2 border-slate-300 bg-slate-100/90 font-bold text-slate-900 tabular-nums">
+              <tr
+                className="font-bold tabular-nums"
+                style={{
+                  backgroundColor: "var(--bg-inset)",
+                  borderTop: "2px solid var(--border-strong)",
+                  color: "var(--text-primary)",
+                }}
+              >
                 <td
                   colSpan={view === "unidades" ? 2 : 1}
                   className="py-3 pl-4 pr-3 text-left"
                 >
                   <div>{footerTotals.label}</div>
                   {!showAll && totalMatchingRows > 10 ? (
-                    <div className="text-[10px] font-medium text-slate-500">
+                    <div
+                      className="text-[10px] font-medium"
+                      style={{ color: "var(--text-muted)" }}
+                    >
                       Exibindo 10 de {totalMatchingRows} linhas · Total considera todo o recorte
                     </div>
                   ) : null}
                 </td>
 
                 <td className="py-3 px-3 text-right">{footerTotals.qtd}</td>
-                <td className="py-3 px-3 text-slate-400">—</td>
+                <td className="py-3 px-3" style={{ color: "var(--text-muted)" }}>—</td>
 
                 <td className="py-3 px-3 text-right whitespace-nowrap">
                   {formatCurrencyBRL(footerTotals.regularMensal)}
@@ -653,15 +709,26 @@ export function ExecutiveFinancialTable({
                   {formatCurrencyBRL(footerTotals.investimento)}
                 </td>
 
-                <td className="py-3 px-3 text-right text-blue-800 whitespace-nowrap">
+                <td
+                  className="py-3 px-3 text-right whitespace-nowrap"
+                  style={{ color: "var(--brand-text)" }}
+                >
                   {formatCurrencyBRL(footerTotals.totalAnualizado)}
                 </td>
 
-                <td className="py-3 px-3 text-right text-blue-800 whitespace-nowrap">
+                <td
+                  className="py-3 px-3 text-right whitespace-nowrap"
+                  style={{ color: "var(--brand-text)" }}
+                >
                   {formatPercentBR(footerTotals.pct)}
                 </td>
 
-                <td className="py-3 pl-2 pr-4 text-right text-slate-400">—</td>
+                <td
+                  className="py-3 pl-2 pr-4 text-right"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  —
+                </td>
               </tr>
             </tfoot>
           </table>

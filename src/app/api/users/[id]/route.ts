@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags, userTag } from "@/lib/cache-tags";
 import { canManageUsers } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { UpdateUserSchema } from "@/types/domain";
@@ -116,6 +117,8 @@ export async function PATCH(
 
     return user;
   });
+
+  invalidateCacheTags(CACHE_TAGS.USERS, userTag(id));
 
   return NextResponse.json({ user: updated }, { status: 200 });
 }

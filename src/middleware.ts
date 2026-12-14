@@ -1,22 +1,34 @@
 import { jwtVerify } from "jose";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { RoleSchema, type SessionUser } from "@/types/domain";
+import type { Role, SessionUser } from "@/types/domain";
 
 const COOKIE_NAME = "pdt_session";
 const PUBLIC_ASSET_RE = /\.(png|jpg|jpeg|svg|ico|webp)$/i;
+const VALID_ROLES = new Set<Role>(["DIRETOR", "ANALISTA", "REVISOR"]);
+
+let cachedSecretStr: string | undefined;
+let cachedSecretBytes: Uint8Array | null = null;
 
 function getJwtSecretBytes(): Uint8Array | null {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 16) {
     return null;
   }
-  return new TextEncoder().encode(secret);
+  if (secret !== cachedSecretStr || !cachedSecretBytes) {
+    cachedSecretStr = secret;
+    cachedSecretBytes = new TextEncoder().encode(secret);
+  }
+  return cachedSecretBytes;
+}
+
+function isValidRole(value: unknown): value is Role {
+  return typeof value === "string" && VALID_ROLES.has(value as Role);
 }
 
 /**
  * Edge-safe JWT session verification matching src/lib/auth.ts claims.
- * Uses jose directly so Edge middleware avoids bundling bcryptjs/next/headers.
+ * Avoids bundling zod, domain schemas, bcryptjs, or next/headers into Edge middleware.
  */
 async function verifySessionTokenEdge(
   token: string | undefined | null
@@ -30,15 +42,14 @@ async function verifySessionTokenEdge(
     const id = typeof payload.sub === "string" ? payload.sub : "";
     const name = typeof payload.name === "string" ? payload.name : "";
     const email = typeof payload.email === "string" ? payload.email : "";
-    const roleParsed = RoleSchema.safeParse(payload.role);
-    if (!id || !name || !email || !roleParsed.success) {
+    if (!id || !name || !email || !isValidRole(payload.role)) {
       return null;
     }
     return {
       id,
       name,
       email,
-      role: roleParsed.data,
+      role: payload.role,
     };
   } catch {
     return null;

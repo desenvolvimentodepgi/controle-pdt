@@ -94,7 +94,7 @@ function mapStatusContrato(value: unknown): StatusContrato | null {
   if (normalized === "NÃO CONTRATADO" || normalized === "NAO CONTRATADO") {
     return "NAO_CONTRATADO";
   }
-  if (normalized === "N/A") return "N_A";
+  if (normalized === "N/A") return "NAO_CONTRATADO";
   return null;
 }
 
@@ -107,10 +107,21 @@ function mapTipoContrato(value: unknown): TipoContrato | null {
   if (normalized === "INDENIZATÓRIO" || normalized === "INDENIZATORIO") {
     return "INDENIZATORIO";
   }
-  if (normalized === "DISPENSA LICITAÇÃO" || normalized === "DISPENSA LICITACAO") {
-    return "DISPENSA_LICITACAO";
+  if (
+    normalized === "EMERGENCIAL" ||
+    normalized === "DISPENSA LICITAÇÃO" ||
+    normalized === "DISPENSA LICITACAO"
+  ) {
+    return "EMERGENCIAL";
   }
-  if (normalized === "N/A") return "N_A";
+  if (
+    normalized === "ATA DE REGISTRO DE PREÇO" ||
+    normalized === "ATA DE REGISTRO DE PRECO" ||
+    normalized === "ATA_REGISTRO_PRECO"
+  ) {
+    return "ATA_REGISTRO_PRECO";
+  }
+  if (normalized === "N/A") return "NAO_CONTRATADO";
   return null;
 }
 

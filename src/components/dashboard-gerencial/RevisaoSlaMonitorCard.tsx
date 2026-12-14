@@ -2,15 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  CalendarClock,
-  CheckCircle2,
-  Clock,
-  Send,
-  Timer,
-} from "lucide-react";
+import { AlertTriangle, ArrowUpRight } from "lucide-react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatDateBR } from "@/lib/format";
 import type {
@@ -45,60 +37,60 @@ function formatDaysShort(days: number | null): string {
 
 function formatEnvioSeiDetail(info: StatusEnvioSeiInfo): {
   text: string;
-  toneClass: string;
+  color: string;
 } {
   switch (info.status) {
     case "PENDENTE": {
       if (info.diasParaPrazo === null) {
         return {
           text: "Sem prazo SEI definido",
-          toneClass: "text-slate-500",
+          color: "var(--text-muted)",
         };
       }
       if (info.pendenteEmAtraso) {
         return {
           text: `${info.diasAtraso}d de atraso`,
-          toneClass: "text-rose-700 font-medium",
+          color: "var(--rose)",
         };
       }
       if (info.diasParaPrazo === 0) {
         return {
           text: "Vence hoje",
-          toneClass: "text-amber-700 font-medium",
+          color: "var(--amber)",
         };
       }
       return {
         text: `Restam ${info.diasParaPrazo}d`,
-        toneClass: "text-amber-700",
+        color: "var(--amber)",
       };
     }
     case "ENVIADO_NO_PRAZO": {
       if (info.diasParaPrazo === 0) {
         return {
           text: "Enviado no dia limite",
-          toneClass: "text-emerald-700",
+          color: "var(--emerald)",
         };
       }
       if (info.diasParaPrazo !== null && info.diasParaPrazo > 0) {
         return {
           text: `${info.diasParaPrazo}d antes do prazo`,
-          toneClass: "text-emerald-700",
+          color: "var(--emerald)",
         };
       }
       return {
         text: "Dentro do prazo",
-        toneClass: "text-emerald-700",
+        color: "var(--emerald)",
       };
     }
     case "ENVIADO_EM_ATRASO":
       return {
         text: `${info.diasAtraso}d de atraso`,
-        toneClass: "text-rose-700 font-medium",
+        color: "var(--rose)",
       };
     case "ENVIADO_SEM_PRAZO":
       return {
         text: "Prazo SEI não informado",
-        toneClass: "text-slate-500",
+        color: "var(--text-muted)",
       };
   }
 }
@@ -111,29 +103,38 @@ function renderGticCell(item: MonitoramentoSlaItem) {
   return (
     <div className="space-y-0.5 tabular-nums">
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="font-semibold text-slate-900">
+        <span className="font-semibold">
           {gtic.totalDias} {gtic.totalDias === 1 ? "dia" : "dias"}
         </span>
         {gtic.emAndamento ? (
-          <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+          <span
+            className="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium"
+            style={{
+              backgroundColor: "var(--amber-soft)",
+              border: "1px solid var(--amber-border)",
+              color: "var(--amber)",
+            }}
+          >
             Em andamento
           </span>
         ) : null}
       </div>
 
       {gtic.teveDevolucao ? (
-        <div className="text-[11px] text-slate-500">
+        <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
           Ciclo 1: {formatDaysShort(gtic.ciclo1Dias)} + Ciclo 2:{" "}
           {hasC2 ? formatDaysShort(gtic.ciclo2Dias) : "—"}
         </div>
       ) : hasC1 ? (
-        <div className="text-[11px] text-slate-500">
+        <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
           {gtic.ciclo1EmAndamento
             ? `Ciclo 1 em andamento (${gtic.ciclo1Dias}d)`
             : `Ciclo 1: ${gtic.ciclo1Dias}d`}
         </div>
       ) : (
-        <div className="text-[11px] text-slate-400">Sem ciclo apurado</div>
+        <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+          Sem ciclo apurado
+        </div>
       )}
     </div>
   );
@@ -177,12 +178,12 @@ export function RevisaoSlaMonitorCard({
     { key: "PENDENTE", label: "Pendente", count: counts.PENDENTE },
     {
       key: "ENVIADO_NO_PRAZO",
-      label: "Enviado no Prazo",
+      label: "No Prazo",
       count: counts.ENVIADO_NO_PRAZO,
     },
     {
       key: "ENVIADO_EM_ATRASO",
-      label: "Enviado em Atraso",
+      label: "Em Atraso",
       count: counts.ENVIADO_EM_ATRASO,
     },
   ];
@@ -198,7 +199,9 @@ export function RevisaoSlaMonitorCard({
   const taxaNoPrazoLabel =
     data && data.taxaCumprimentoPrazo !== null
       ? `${data.taxaCumprimentoPrazo.toLocaleString("pt-BR", {
-          minimumFractionDigits: Number.isInteger(data.taxaCumprimentoPrazo) ? 0 : 1,
+          minimumFractionDigits: Number.isInteger(data.taxaCumprimentoPrazo)
+            ? 0
+            : 1,
           maximumFractionDigits: 1,
         })}%`
       : "—";
@@ -208,19 +211,24 @@ export function RevisaoSlaMonitorCard({
 
   return (
     <section
-      className={`rounded-xl border border-slate-200 bg-white shadow-xs flex flex-col ${
-        compact ? "p-4 gap-3.5" : "p-4 sm:p-5 gap-4"
+      className={`surface-card rounded-xl flex flex-col ${
+        compact ? "p-5 gap-4" : "p-5 gap-4"
       } ${className}`.trim()}
     >
       {/* Header + Quick Filters */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm sm:text-base font-semibold text-slate-900">
-              {title}
-            </h2>
+            <h2 className="text-sm font-semibold">{title}</h2>
             {data && data.pendentesEmAtraso > 0 ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-700">
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold"
+                style={{
+                  backgroundColor: "var(--rose-soft)",
+                  border: "1px solid var(--rose-border)",
+                  color: "var(--rose)",
+                }}
+              >
                 <AlertTriangle className="h-3 w-3" />
                 {data.pendentesEmAtraso}{" "}
                 {data.pendentesEmAtraso === 1
@@ -229,13 +237,21 @@ export function RevisaoSlaMonitorCard({
               </span>
             ) : null}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Acompanhamento de Prazo de Resposta (SEI), Envio para GCG, Tempo de Resposta da GTIC e Status de Envio.
+          <p
+            className="text-xs mt-0.5"
+            style={{ color: "var(--text-muted)" }}
+          >
+            Acompanhamento de Prazo de Resposta (SEI), Envio para GCG, Tempo de
+            Resposta da GTIC e Status de Envio.
           </p>
         </div>
 
         <div
-          className="flex flex-wrap items-center gap-1.5"
+          className="inline-flex flex-wrap p-0.5 rounded-lg text-xs"
+          style={{
+            backgroundColor: "var(--bg-inset)",
+            border: "1px solid var(--border-hairline)",
+          }}
           role="group"
           aria-label="Filtrar revisões por Status de Envio SEI"
         >
@@ -247,21 +263,20 @@ export function RevisaoSlaMonitorCard({
                 type="button"
                 aria-pressed={active}
                 onClick={() => setStatusFilter(btn.key)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-colors cursor-pointer"
+                style={
                   active
-                    ? "border-blue-600 bg-blue-50 text-blue-700 font-semibold"
-                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                }`}
+                    ? {
+                        backgroundColor: "var(--bg-card)",
+                        color: "var(--text-primary)",
+                        fontWeight: 600,
+                      }
+                    : { color: "var(--text-muted)" }
+                }
               >
                 <span>{btn.label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.2 text-[10px] tabular-nums ${
-                    active
-                      ? "bg-blue-100 text-blue-800"
-                      : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  {loading && !data ? "—" : btn.count}
+                <span className="mono text-[11px] tabular-nums">
+                  ({loading && !data ? "—" : btn.count})
                 </span>
               </button>
             );
@@ -271,108 +286,141 @@ export function RevisaoSlaMonitorCard({
 
       {/* 5 Summary KPIs */}
       {loading && !data ? (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 animate-pulse">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 animate-pulse">
           {Array.from({ length: 5 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="h-20 rounded-lg border border-slate-100 bg-slate-100/70"
-            />
+            <div key={idx} className="surface-inset h-20 rounded-lg" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 tabular-nums">
           {/* Pendentes */}
           <div
-            className={`rounded-lg border p-3 ${
-              (data?.pendentesEmAtraso ?? 0) > 0
-                ? "border-rose-200 bg-rose-50/40"
-                : "border-amber-200/80 bg-amber-50/40"
-            }`}
+            className="surface-inset rounded-lg p-3"
+            style={{
+              borderLeft: `3px solid ${
+                (data?.pendentesEmAtraso ?? 0) > 0
+                  ? "var(--rose)"
+                  : "var(--amber)"
+              }`,
+            }}
           >
-            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-              <span>Pendentes</span>
-              <Clock
-                className={`h-3.5 w-3.5 ${
+            <div
+              className="text-[10px] font-semibold uppercase tracking-wider"
+              style={{
+                color:
                   (data?.pendentesEmAtraso ?? 0) > 0
-                    ? "text-rose-600"
-                    : "text-amber-600"
-                }`}
-              />
+                    ? "var(--rose)"
+                    : "var(--amber)",
+              }}
+            >
+              Pendentes
             </div>
-            <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">
+            <div className="text-xl font-bold mt-1">
               {data?.pendentesEnvioSei ?? 0}
             </div>
             <div
-              className={`mt-0.5 text-[11px] tabular-nums ${
-                (data?.pendentesEmAtraso ?? 0) > 0
-                  ? "font-semibold text-rose-700"
-                  : "text-slate-500"
-              }`}
+              className="text-[11px] mt-0.5"
+              style={{
+                color:
+                  (data?.pendentesEmAtraso ?? 0) > 0
+                    ? "var(--rose)"
+                    : "var(--text-muted)",
+              }}
             >
               {(data?.pendentesEmAtraso ?? 0) > 0
                 ? `${data?.pendentesEmAtraso} com prazo vencido`
-                : "Nenhum prazo vencido"}
+                : "Dentro do prazo SEI"}
             </div>
           </div>
 
           {/* Enviados no Prazo */}
-          <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/40 p-3">
-            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-              <span>Enviados no Prazo</span>
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+          <div
+            className="surface-inset rounded-lg p-3"
+            style={{ borderLeft: "3px solid var(--emerald)" }}
+          >
+            <div
+              className="text-[10px] font-semibold uppercase tracking-wider"
+              style={{ color: "var(--emerald)" }}
+            >
+              Enviados no Prazo
             </div>
-            <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">
+            <div className="text-xl font-bold mt-1">
               {data?.enviadosNoPrazo ?? 0}
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+            <div
+              className="text-[11px] mt-0.5"
+              style={{ color: "var(--text-muted)" }}
+            >
               {(data?.enviadosSemPrazo ?? 0) > 0
                 ? `+ ${data?.enviadosSemPrazo} sem prazo SEI`
-                : "Enviados até o limite SEI"}
+                : "Até o limite SEI"}
             </div>
           </div>
 
           {/* Enviados em Atraso */}
-          <div className="rounded-lg border border-rose-200/80 bg-rose-50/30 p-3">
-            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-              <span>Enviados em Atraso</span>
-              <Send className="h-3.5 w-3.5 text-rose-600" />
+          <div
+            className="surface-inset rounded-lg p-3"
+            style={{ borderLeft: "3px solid var(--rose)" }}
+          >
+            <div
+              className="text-[10px] font-semibold uppercase tracking-wider"
+              style={{ color: "var(--rose)" }}
+            >
+              Enviados em Atraso
             </div>
-            <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">
+            <div className="text-xl font-bold mt-1">
               {data?.enviadosEmAtraso ?? 0}
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
-              Após o Prazo de Resposta SEI
+            <div
+              className="text-[11px] mt-0.5"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Após o prazo SEI
             </div>
           </div>
 
           {/* % No Prazo */}
-          <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3">
-            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-              <span>% No Prazo</span>
-              <CalendarClock className="h-3.5 w-3.5 text-blue-600" />
+          <div
+            className="surface-inset rounded-lg p-3"
+            style={{ borderLeft: "3px solid var(--brand)" }}
+          >
+            <div
+              className="text-[10px] font-semibold uppercase tracking-wider"
+              style={{ color: "var(--brand-text)" }}
+            >
+              % No Prazo
             </div>
-            <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">
-              {taxaNoPrazoLabel}
-            </div>
-            <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
+            <div className="text-xl font-bold mt-1">{taxaNoPrazoLabel}</div>
+            <div
+              className="text-[11px] mt-0.5"
+              style={{ color: "var(--text-muted)" }}
+            >
               {avaliadosCount > 0
-                ? `${data?.enviadosNoPrazo ?? 0} de ${avaliadosCount} com prazo`
+                ? `${data?.enviadosNoPrazo ?? 0} de ${avaliadosCount} envios avaliados`
                 : "Sem envios avaliados"}
             </div>
           </div>
 
           {/* Tempo Médio GTIC (dias) */}
-          <div className="col-span-2 sm:col-span-1 rounded-lg border border-slate-200 bg-slate-50/60 p-3">
-            <div className="flex items-center justify-between gap-1 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-              <span>Tempo Médio GTIC</span>
-              <Timer className="h-3.5 w-3.5 text-indigo-600" />
+          <div
+            className="col-span-2 sm:col-span-1 surface-inset rounded-lg p-3"
+            style={{ borderLeft: "3px solid var(--sky)" }}
+          >
+            <div
+              className="text-[10px] font-semibold uppercase tracking-wider"
+              style={{ color: "var(--sky)" }}
+            >
+              Tempo Médio GTIC
             </div>
-            <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">
+            <div className="text-xl font-bold mt-1">
               {formatAvgDays(data?.tempoMedioGticDias ?? null)}
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
-              Ciclo 1: {formatAvgDays(data?.tempoMedioCiclo1Dias ?? null)} + Ciclo 2:{" "}
-              {formatAvgDays(data?.tempoMedioCiclo2Dias ?? null)}
+            <div
+              className="text-[11px] mt-0.5"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Ciclo 1: {formatAvgDays(data?.tempoMedioCiclo1Dias ?? null)} + Ciclo
+              2: {formatAvgDays(data?.tempoMedioCiclo2Dias ?? null)}
             </div>
           </div>
         </div>
@@ -380,22 +428,33 @@ export function RevisaoSlaMonitorCard({
 
       {/* Table / Mobile Cards */}
       {loading && !data ? (
-        <div className="rounded-lg border border-slate-200 p-8 text-center text-xs text-slate-500">
+        <div
+          className="surface-inset rounded-lg p-8 text-center text-xs"
+          style={{ color: "var(--text-muted)" }}
+        >
           Carregando monitoramento de prazos SEI e tempos da GTIC...
         </div>
       ) : itens.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-4 py-8 text-center text-xs text-slate-500">
+        <div
+          className="surface-inset rounded-lg border-dashed px-4 py-8 text-center text-xs"
+          style={{ color: "var(--text-muted)" }}
+        >
           Nenhuma revisão registrada para monitoramento de SLA neste recorte.
         </div>
       ) : filteredItens.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-4 py-6 text-center space-y-2">
-          <p className="text-xs text-slate-600">
+        <div className="surface-inset rounded-lg border-dashed px-4 py-6 text-center space-y-2">
+          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
             Nenhuma revisão encontrada para o filtro selecionado.
           </p>
           <button
             type="button"
             onClick={() => setStatusFilter("ALL")}
-            className="inline-flex items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+            className="inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium cursor-pointer"
+            style={{
+              backgroundColor: "var(--bg-card)",
+              border: "1px solid var(--border-strong)",
+              color: "var(--text-primary)",
+            }}
           >
             Mostrar todas
           </button>
@@ -404,12 +463,22 @@ export function RevisaoSlaMonitorCard({
         <>
           {/* Desktop Table */}
           <div
-            className={`hidden md:block rounded-lg border border-slate-200 overflow-x-auto ${
-              compact ? "max-h-[380px] overflow-y-auto" : "max-h-[480px] overflow-y-auto"
+            className={`hidden md:block rounded-lg overflow-x-auto ${
+              compact
+                ? "max-h-[380px] overflow-y-auto"
+                : "max-h-[480px] overflow-y-auto"
             }`}
+            style={{ border: "1px solid var(--border-hairline)" }}
           >
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="sticky top-0 z-10 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600 border-b border-slate-200">
+              <thead
+                className="sticky top-0 z-10 text-[11px] font-semibold uppercase tracking-wider"
+                style={{
+                  backgroundColor: "var(--bg-inset)",
+                  color: "var(--text-muted)",
+                  borderBottom: "1px solid var(--border-hairline)",
+                }}
+              >
                 <tr>
                   <th className="py-2.5 px-3">Processo SEI / Contrato</th>
                   <th className="py-2.5 px-3 whitespace-nowrap">
@@ -429,23 +498,35 @@ export function RevisaoSlaMonitorCard({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
+              <tbody
+                className="divide-y"
+                style={{
+                  backgroundColor: "var(--bg-card)",
+                  borderColor: "var(--border-hairline)",
+                }}
+              >
                 {filteredItens.map((item) => {
                   const detail = formatEnvioSeiDetail(item.envioSei);
                   return (
                     <tr
                       key={item.id}
-                      className="hover:bg-slate-50/80 transition-colors"
+                      className="transition-colors hover:opacity-95"
+                      style={{
+                        borderBottom: "1px solid var(--border-hairline)",
+                      }}
                     >
                       <td className="py-2.5 px-3 align-top">
                         <Link
                           href={`/revisoes/${item.id}`}
                           className="group block min-w-[200px]"
                         >
-                          <div className="font-semibold text-slate-900 group-hover:text-blue-700 transition-colors">
+                          <div className="font-semibold group-hover:underline">
                             {item.tituloReferencia || `SEI ${item.processoSei}`}
                           </div>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                          <div
+                            className="mono mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]"
+                            style={{ color: "var(--text-muted)" }}
+                          >
                             <span>SEI {item.processoSei}</span>
                             <span>·</span>
                             <span>
@@ -461,21 +542,25 @@ export function RevisaoSlaMonitorCard({
 
                       <td className="py-2.5 px-3 align-top whitespace-nowrap tabular-nums">
                         {item.prazoRespostaSei ? (
-                          <span className="font-medium text-slate-800">
+                          <span className="font-medium">
                             {formatDateBR(item.prazoRespostaSei)}
                           </span>
                         ) : (
-                          <span className="text-slate-400">Sem prazo</span>
+                          <span style={{ color: "var(--text-muted)" }}>
+                            Sem prazo
+                          </span>
                         )}
                       </td>
 
                       <td className="py-2.5 px-3 align-top whitespace-nowrap tabular-nums">
                         {item.dataEnvioGcg ? (
-                          <span className="font-medium text-slate-800">
+                          <span className="font-medium">
                             {formatDateBR(item.dataEnvioGcg)}
                           </span>
                         ) : (
-                          <span className="text-slate-400">Não enviado</span>
+                          <span style={{ color: "var(--text-muted)" }}>
+                            Não enviado
+                          </span>
                         )}
                       </td>
 
@@ -490,7 +575,10 @@ export function RevisaoSlaMonitorCard({
                             value={item.envioSei.status}
                             pendenteEmAtraso={item.envioSei.pendenteEmAtraso}
                           />
-                          <span className={`text-[11px] ${detail.toneClass}`}>
+                          <span
+                            className="text-[11px] font-medium"
+                            style={{ color: detail.color }}
+                          >
                             {detail.text}
                           </span>
                         </div>
@@ -499,7 +587,12 @@ export function RevisaoSlaMonitorCard({
                       <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
                         <Link
                           href={`/revisoes/${item.id}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:text-blue-700 transition-colors"
+                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-opacity hover:opacity-85"
+                          style={{
+                            backgroundColor: "var(--bg-inset)",
+                            border: "1px solid var(--border-hairline)",
+                            color: "var(--text-primary)",
+                          }}
                         >
                           <span>Abrir</span>
                           <ArrowUpRight className="h-3 w-3" />
@@ -520,19 +613,25 @@ export function RevisaoSlaMonitorCard({
                 <Link
                   key={item.id}
                   href={`/revisoes/${item.id}`}
-                  className="block rounded-lg border border-slate-200 bg-white p-3 space-y-2.5 hover:border-blue-300 transition-colors"
+                  className="surface-inset block rounded-lg p-3 space-y-2.5 transition-opacity hover:opacity-90"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-slate-900 truncate">
+                      <div className="text-sm font-semibold truncate">
                         {item.tituloReferencia || `SEI ${item.processoSei}`}
                       </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5">
+                      <div
+                        className="mono text-[11px] mt-0.5"
+                        style={{ color: "var(--text-muted)" }}
+                      >
                         SEI {item.processoSei} · {item.contratoGestao} (
                         {item.aditivoAlvo})
                       </div>
                     </div>
-                    <ArrowUpRight className="h-4 w-4 text-slate-400 shrink-0 mt-0.5" />
+                    <ArrowUpRight
+                      className="h-4 w-4 shrink-0 mt-0.5"
+                      style={{ color: "var(--text-muted)" }}
+                    />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -545,30 +644,42 @@ export function RevisaoSlaMonitorCard({
                       value={item.envioSei.status}
                       pendenteEmAtraso={item.envioSei.pendenteEmAtraso}
                     />
-                    <span className={`text-[11px] ${detail.toneClass}`}>
+                    <span
+                      className="text-[11px] font-medium"
+                      style={{ color: detail.color }}
+                    >
                       · {detail.text}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 text-[11px] tabular-nums">
+                  <div
+                    className="grid grid-cols-2 gap-2 pt-2 text-[11px] tabular-nums"
+                    style={{ borderTop: "1px solid var(--border-hairline)" }}
+                  >
                     <div>
-                      <div className="text-slate-500">Prazo de Resposta (SEI)</div>
-                      <div className="font-medium text-slate-800">
+                      <div style={{ color: "var(--text-muted)" }}>
+                        Prazo de Resposta (SEI)
+                      </div>
+                      <div className="font-medium">
                         {item.prazoRespostaSei
                           ? formatDateBR(item.prazoRespostaSei)
                           : "Sem prazo"}
                       </div>
                     </div>
                     <div>
-                      <div className="text-slate-500">Envio para GCG</div>
-                      <div className="font-medium text-slate-800">
+                      <div style={{ color: "var(--text-muted)" }}>
+                        Envio para GCG
+                      </div>
+                      <div className="font-medium">
                         {item.dataEnvioGcg
                           ? formatDateBR(item.dataEnvioGcg)
                           : "Não enviado"}
                       </div>
                     </div>
                     <div className="col-span-2">
-                      <div className="text-slate-500">Tempo GTIC (dias)</div>
+                      <div style={{ color: "var(--text-muted)" }}>
+                        Tempo GTIC (dias)
+                      </div>
                       {renderGticCell(item)}
                     </div>
                   </div>

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CACHE_TAGS, invalidateCacheTags, revisaoTag } from "@/lib/cache-tags";
 import { roundCurrency } from "@/lib/format";
 import { canEditOpenRevision } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -162,6 +163,8 @@ export async function POST(
 
     return item;
   });
+
+  invalidateCacheTags(CACHE_TAGS.REVISOES, revisaoTag(id));
 
   return NextResponse.json(
     { item: serializeItemWithSinalizacoes(created) },

@@ -9,7 +9,7 @@ export function EnvBanner() {
   return (
     <div
       role="status"
-      className="w-full bg-amber-400 px-3 py-1.5 text-center text-xs font-bold uppercase tracking-[0.2em] text-amber-950"
+      className="sticky top-0 z-50 h-7 w-full flex items-center justify-center bg-amber-400 px-3 text-center text-xs font-bold uppercase tracking-[0.2em] text-amber-950"
     >
       Ambiente de homologação — dados de teste
     </div>
