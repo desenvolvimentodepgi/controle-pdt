@@ -53,6 +53,12 @@ interface DisplayRow {
   linhas: ParetoLinhaDetalhe[];
 }
 
+const PERCENT_ONE_FMT = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const DETAIL_PAGE_STEP = 50;
+
 export function ParetoConcentrationCard({
   paretoGrupos,
   paretoObjetos,
@@ -68,91 +74,91 @@ export function ParetoConcentrationCard({
   const [view, setView] = useState<ParetoView>("grupo");
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [unitSearch, setUnitSearch] = useState("");
+  const [visibleLimit, setVisibleLimit] = useState(DETAIL_PAGE_STEP);
   const [exportingKey, setExportingKey] = useState<string | null>(null);
 
-  const linhasPorGrupo = useMemo(() => {
+  const linhasPorChave = useMemo(() => {
     const map = new Map<string, ParetoLinhaDetalhe[]>();
     for (const l of paretoLinhas) {
-      const list = map.get(l.subcategoria);
+      const key =
+        view === "grupo"
+          ? l.subcategoria
+          : view === "objeto"
+            ? l.categoriaObjeto
+            : l.descricao;
+      const list = map.get(key);
       if (list) list.push(l);
-      else map.set(l.subcategoria, [l]);
+      else map.set(key, [l]);
     }
     return map;
-  }, [paretoLinhas]);
+  }, [paretoLinhas, view]);
 
-  const linhasPorObjeto = useMemo(() => {
-    const map = new Map<string, ParetoLinhaDetalhe[]>();
-    for (const l of paretoLinhas) {
-      const list = map.get(l.categoriaObjeto);
-      if (list) list.push(l);
-      else map.set(l.categoriaObjeto, [l]);
+  const rows: DisplayRow[] = useMemo(() => {
+    if (view === "grupo") {
+      return paretoGrupos.map((item) => ({
+        key: `grupo:${item.subcategoria}`,
+        label: item.subcategoria,
+        qtdUnidades: item.qtdUnidades,
+        qtdLinhas: item.qtdLinhas,
+        valorTotalAnualizado: item.valorTotalAnualizado,
+        pctTotal: item.pctTotal,
+        pctAcumulado: item.pctAcumulado,
+        isSelected: selectedSubcategoria === item.subcategoria,
+        onFilter: () =>
+          onSelectSubcategoria(
+            selectedSubcategoria === item.subcategoria
+              ? ""
+              : item.subcategoria
+          ),
+        linhas: linhasPorChave.get(item.subcategoria) ?? [],
+      }));
     }
-    return map;
-  }, [paretoLinhas]);
-
-  const linhasPorServico = useMemo(() => {
-    const map = new Map<string, ParetoLinhaDetalhe[]>();
-    for (const l of paretoLinhas) {
-      const list = map.get(l.descricao);
-      if (list) list.push(l);
-      else map.set(l.descricao, [l]);
+    if (view === "objeto") {
+      return paretoObjetos.slice(0, 10).map((item) => ({
+        key: `objeto:${item.label}`,
+        label: item.label,
+        subBadge: item.subcategoria,
+        qtdUnidades: item.qtdUnidades,
+        qtdLinhas: item.qtdLinhas,
+        valorTotalAnualizado: item.valorTotalAnualizado,
+        pctTotal: item.pctTotal,
+        pctAcumulado: item.pctAcumulado,
+        isSelected: selectedServico === item.label,
+        onFilter: () =>
+          onSelectServico(selectedServico === item.label ? "" : item.label),
+        linhas: linhasPorChave.get(item.label) ?? [],
+      }));
     }
-    return map;
-  }, [paretoLinhas]);
+    return paretoServicos.slice(0, 10).map((item) => ({
+      key: `servico:${item.label}`,
+      label: item.label,
+      subBadge: item.subcategoria,
+      qtdUnidades: item.qtdUnidades,
+      qtdLinhas: item.qtdLinhas,
+      valorTotalAnualizado: item.valorTotalAnualizado,
+      pctTotal: item.pctTotal,
+      pctAcumulado: item.pctAcumulado,
+      isSelected: selectedServico === item.label,
+      onFilter: () =>
+        onSelectServico(selectedServico === item.label ? "" : item.label),
+      drillDownHref: `/unidades?servico=${encodeURIComponent(item.label)}`,
+      linhas: linhasPorChave.get(item.label) ?? [],
+    }));
+  }, [
+    view,
+    paretoGrupos,
+    paretoObjetos,
+    paretoServicos,
+    linhasPorChave,
+    selectedSubcategoria,
+    selectedServico,
+    onSelectSubcategoria,
+    onSelectServico,
+  ]);
 
-  const rows: DisplayRow[] =
-    view === "grupo"
-      ? paretoGrupos.map((item) => ({
-          key: `grupo:${item.subcategoria}`,
-          label: item.subcategoria,
-          qtdUnidades: item.qtdUnidades,
-          qtdLinhas: item.qtdLinhas,
-          valorTotalAnualizado: item.valorTotalAnualizado,
-          pctTotal: item.pctTotal,
-          pctAcumulado: item.pctAcumulado,
-          isSelected: selectedSubcategoria === item.subcategoria,
-          onFilter: () =>
-            onSelectSubcategoria(
-              selectedSubcategoria === item.subcategoria
-                ? ""
-                : item.subcategoria
-            ),
-          linhas: linhasPorGrupo.get(item.subcategoria) ?? [],
-        }))
-      : view === "objeto"
-        ? paretoObjetos.slice(0, 10).map((item) => ({
-            key: `objeto:${item.label}`,
-            label: item.label,
-            subBadge: item.subcategoria,
-            qtdUnidades: item.qtdUnidades,
-            qtdLinhas: item.qtdLinhas,
-            valorTotalAnualizado: item.valorTotalAnualizado,
-            pctTotal: item.pctTotal,
-            pctAcumulado: item.pctAcumulado,
-            isSelected: selectedServico === item.label,
-            onFilter: () =>
-              onSelectServico(selectedServico === item.label ? "" : item.label),
-            linhas: linhasPorObjeto.get(item.label) ?? [],
-          }))
-        : paretoServicos.slice(0, 10).map((item) => ({
-            key: `servico:${item.label}`,
-            label: item.label,
-            subBadge: item.subcategoria,
-            qtdUnidades: item.qtdUnidades,
-            qtdLinhas: item.qtdLinhas,
-            valorTotalAnualizado: item.valorTotalAnualizado,
-            pctTotal: item.pctTotal,
-            pctAcumulado: item.pctAcumulado,
-            isSelected: selectedServico === item.label,
-            onFilter: () =>
-              onSelectServico(selectedServico === item.label ? "" : item.label),
-            drillDownHref: `/unidades?servico=${encodeURIComponent(item.label)}`,
-            linhas: linhasPorServico.get(item.label) ?? [],
-          }));
-
-  const maxVal = rows.reduce(
-    (max, r) => Math.max(max, r.valorTotalAnualizado),
-    0
+  const maxVal = useMemo(
+    () => rows.reduce((max, r) => Math.max(max, r.valorTotalAnualizado), 0),
+    [rows]
   );
 
   const highlightCount =
@@ -164,17 +170,13 @@ export function ParetoConcentrationCard({
     setView(nextView);
     setExpandedKey(null);
     setUnitSearch("");
+    setVisibleLimit(DETAIL_PAGE_STEP);
   }
 
   function handleToggleExpand(key: string) {
-    setExpandedKey((prev) => {
-      if (prev === key) {
-        setUnitSearch("");
-        return null;
-      }
-      setUnitSearch("");
-      return key;
-    });
+    setExpandedKey((prev) => (prev === key ? null : key));
+    setUnitSearch("");
+    setVisibleLimit(DETAIL_PAGE_STEP);
   }
 
   async function handleExportPdf(row: DisplayRow, linhasToExport: ParetoLinhaDetalhe[]) {
@@ -554,7 +556,10 @@ export function ParetoConcentrationCard({
                             <input
                               type="search"
                               value={unitSearch}
-                              onChange={(e) => setUnitSearch(e.target.value)}
+                              onChange={(e) => {
+                                setUnitSearch(e.target.value);
+                                setVisibleLimit(DETAIL_PAGE_STEP);
+                              }}
                               placeholder="Filtrar unidade..."
                               aria-label="Filtrar unidades expandidas"
                               className="rounded-md py-1 pl-6 pr-6 text-xs focus:outline-none"
@@ -567,7 +572,10 @@ export function ParetoConcentrationCard({
                             {unitSearch && (
                               <button
                                 type="button"
-                                onClick={() => setUnitSearch("")}
+                                onClick={() => {
+                                  setUnitSearch("");
+                                  setVisibleLimit(DETAIL_PAGE_STEP);
+                                }}
                                 className="absolute right-1.5 top-1/2 -translate-y-1/2"
                                 style={{ color: "var(--text-muted)" }}
                                 aria-label="Limpar busca"
@@ -645,7 +653,7 @@ export function ParetoConcentrationCard({
                             className="divide-y"
                             style={{ borderColor: "var(--border-hairline)" }}
                           >
-                            {filteredLinhas.map((linha) => {
+                            {filteredLinhas.slice(0, visibleLimit).map((linha) => {
                               const isInvest = linha.custeio === "INVESTIMENTO";
                               return (
                                 <tr
@@ -722,7 +730,7 @@ export function ParetoConcentrationCard({
                                             {linha.diferencaContratado > 0 ? "+" : ""}
                                             {formatCurrencyBRL(linha.diferencaContratado)}
                                             {linha.percentualDiferenca !== null
-                                              ? ` (${linha.percentualDiferenca > 0 ? "+" : ""}${linha.percentualDiferenca.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)`
+                                              ? ` (${linha.percentualDiferenca > 0 ? "+" : ""}${PERCENT_ONE_FMT.format(linha.percentualDiferenca)}%)`
                                               : ""}
                                           </div>
                                         )}
@@ -765,6 +773,39 @@ export function ParetoConcentrationCard({
                             })}
                           </tbody>
                         </table>
+                        {filteredLinhas.length > visibleLimit ? (
+                          <div
+                            className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                            style={{
+                              backgroundColor: "var(--bg-inset)",
+                              borderTop: "1px solid var(--border-hairline)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
+                            <span>
+                              Exibindo {visibleLimit} de {filteredLinhas.length} registros
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVisibleLimit((prev) => prev + DETAIL_PAGE_STEP)
+                              }
+                              className="rounded-md px-2.5 py-1 font-semibold transition-opacity hover:opacity-85"
+                              style={{
+                                backgroundColor: "var(--brand-soft)",
+                                color: "var(--brand-text)",
+                                border: "1px solid var(--brand-border)",
+                              }}
+                            >
+                              Mostrar mais (
+                              {Math.min(
+                                DETAIL_PAGE_STEP,
+                                filteredLinhas.length - visibleLimit
+                              )}{" "}
+                              de {filteredLinhas.length - visibleLimit} restantes)
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
                     )}
                   </div>

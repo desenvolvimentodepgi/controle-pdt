@@ -10,8 +10,8 @@ import type {
   StatusRevisao,
   TipoContrato,
   TipoCusteioRevisao,
-} from "@/types/domain";
-import { SINALIZACOES_ITEM } from "@/types/domain";
+} from "@/types/constants";
+import { SINALIZACOES_ITEM } from "@/types/constants";
 
 export interface EnumStyleMeta {
   label: string;

@@ -1,62 +1,56 @@
 import { z } from "zod";
+import {
+  modalidades,
+  agrupamentos,
+  resultados,
+  bases,
+  tiposOrdem,
+  custeiosItem,
+  modosAlocacao,
+  tiposFiscal,
+  modalidadeComDisputa,
+  labels,
+  diaISO,
+  diaBanco,
+  hojeSaoPaulo,
+  compararValores,
+  resumoDisputas,
+  estadoProcesso,
+  rotuloEtapaProcesso,
+  statusInstrumento,
+  type ModalidadeContratacao,
+  type AgrupamentoContratacao,
+  type ModoAlocacao,
+  type TipoFiscalContrato,
+  type StatusInstrumento,
+} from "./constants";
 
-export const modalidades = [
-  "LICITATORIO",
-  "EMERGENCIAL",
-  "INDENIZATORIO",
-  "ATA_REGISTRO_PRECO",
-] as const;
-export type ModalidadeContratacao = (typeof modalidades)[number];
-
-export const agrupamentos = ["LOTE_UNICO", "POR_ITEM", "POR_LOTE"] as const;
-export type AgrupamentoContratacao = (typeof agrupamentos)[number];
-
-export const resultados = ["HOMOLOGADA", "FRACASSADA"] as const;
-export const bases = ["MENSAL", "PONTUAL"] as const;
-export const tiposOrdem = ["SERVICO", "FORNECIMENTO"] as const;
-export const custeiosItem = ["REGULAR", "INVESTIMENTO"] as const;
-export const modosAlocacao = ["POR_UNIDADE", "POR_LOTE"] as const;
-export type ModoAlocacao = (typeof modosAlocacao)[number];
-export const tiposFiscal = ["FISCAL_ADMINISTRATIVO", "FISCAL_TECNICO"] as const;
-export type TipoFiscalContrato = (typeof tiposFiscal)[number];
-
-export function modalidadeComDisputa(modalidade: string): boolean {
-  return modalidade === "LICITATORIO" || modalidade === "ATA_REGISTRO_PRECO";
-}
-
-export const labels: Record<string, string> = {
-  LICITATORIO: "Licitação",
-  EMERGENCIAL: "Emergencial",
-  DISPENSA_LICITACAO: "Emergencial",
-  INDENIZATORIO: "Indenizatório",
-  ATA_REGISTRO_PRECO: "Ata de Registro de Preço",
-  LOTE_UNICO: "Lote único",
-  POR_ITEM: "Por item",
-  POR_LOTE: "Por Lote",
-  POR_UNIDADE: "Por Unidade",
-  FISCAL_ADMINISTRATIVO: "Fiscal Administrativo",
-  FISCAL_TECNICO: "Fiscal Técnico",
-  REGULAR: "Regular (Mensal)",
-  INVESTIMENTO: "Investimento (Pontual)",
-  PENDENTE: "Pendente",
-  HOMOLOGADA: "Homologado",
-  FRACASSADA: "Fracassado",
-  MENSAL: "Mensal",
-  PONTUAL: "Total pontual",
-  SERVICO: "Ordem de Serviço",
-  FORNECIMENTO: "Ordem de Fornecimento",
-  NAO_INICIADO: "Não Iniciado",
-  ABERTA_LICITACAO: "Processo Licitatório Aberto",
-  ABERTA_ATA: "Abertura de Ata de Registro de Preço",
-  ABERTA_EMERGENCIAL: "Abertura de Processo Emergencial",
-  ABERTA_INDENIZATORIO: "Abertura de Processo Indenizatório",
-  ABERTA_DISPENSA: "Abertura de Processo Emergencial",
-  AUTORIZADA: "Autorizada",
-  PARCIAL: "Resultado parcial",
-  ASSINADO: "Contrato assinado",
-  EM_EXECUCAO: "Contrato em Execução",
-  ENCERRADO: "Encerrado",
-  ARQUIVADO: "Arquivado",
+export {
+  modalidades,
+  agrupamentos,
+  resultados,
+  bases,
+  tiposOrdem,
+  custeiosItem,
+  modosAlocacao,
+  tiposFiscal,
+  modalidadeComDisputa,
+  labels,
+  diaISO,
+  diaBanco,
+  hojeSaoPaulo,
+  compararValores,
+  resumoDisputas,
+  estadoProcesso,
+  rotuloEtapaProcesso,
+  statusInstrumento,
+};
+export type {
+  ModalidadeContratacao,
+  AgrupamentoContratacao,
+  ModoAlocacao,
+  TipoFiscalContrato,
+  StatusInstrumento,
 };
 
 const id = z.string().trim().min(1).max(100);
@@ -359,69 +353,3 @@ export const actionSchema = z.discriminatedUnion("acao", [
 
 export type ContractAction = z.infer<typeof actionSchema>;
 export type ContractActor = { id: string; name: string; role: string };
-
-export const diaISO = (date: Date) => date.toISOString().slice(0, 10);
-export const diaBanco = (value: string) => new Date(value + "T00:00:00.000Z");
-
-export function hojeSaoPaulo(now = new Date()) {
-  const parts = new Intl.DateTimeFormat("pt-BR", {
-    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit",
-  }).formatToParts(now);
-  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value;
-  return [get("year"), get("month"), get("day")].join("-");
-}
-
-export function compararValores(aprovado: number, contratado: number) {
-  const diferenca = Math.round((contratado - aprovado) * 100) / 100;
-  return { aprovado, contratado, diferenca, percentual: aprovado > 0 ? diferenca / aprovado * 100 : null };
-}
-
-export function resumoDisputas(resultadosAtuais: string[]) {
-  const homologados = resultadosAtuais.filter((r) => r === "HOMOLOGADA").length;
-  const fracassados = resultadosAtuais.filter((r) => r === "FRACASSADA").length;
-  return { homologados, fracassados, pendentes: resultadosAtuais.length - homologados - fracassados };
-}
-
-export function estadoProcesso(
-  modalidade: string,
-  aberto: boolean,
-  autorizado: boolean,
-  { homologados, fracassados, pendentes }: ReturnType<typeof resumoDisputas>,
-  arquivado = false,
-) {
-  if (arquivado) return "ARQUIVADO";
-  if (!modalidadeComDisputa(modalidade) && autorizado) return "AUTORIZADA";
-  if (homologados && fracassados) return "PARCIAL";
-  if (fracassados && !homologados && !pendentes) return "FRACASSADA";
-  if (homologados && !pendentes) return "HOMOLOGADA";
-  if (!aberto) return "NAO_INICIADO";
-  if (modalidade === "LICITATORIO") return "ABERTA_LICITACAO";
-  if (modalidade === "ATA_REGISTRO_PRECO") return "ABERTA_ATA";
-  if (modalidade === "INDENIZATORIO") return "ABERTA_INDENIZATORIO";
-  return "ABERTA_EMERGENCIAL";
-}
-
-export function rotuloEtapaProcesso(value: string) {
-  if (value === "FRACASSADA") return "Fracassada";
-  if (value === "HOMOLOGADA") return "Homologada";
-  return labels[value] ?? value;
-}
-
-export type StatusInstrumento = "ARQUIVADO" | "ENCERRADO" | "EM_EXECUCAO" | "ASSINADO";
-
-export function statusInstrumento(
-  hoje: string,
-  inicioVigencia: string,
-  fimVigencia: string,
-  iniciosOrdens: string[],
-  arquivado = false,
-  legado = false,
-  modoAlocacao: string = "POR_UNIDADE",
-): StatusInstrumento {
-  if (arquivado) return "ARQUIVADO";
-  if (fimVigencia < hoje) return "ENCERRADO";
-  if (legado && modoAlocacao === "POR_UNIDADE") {
-    return inicioVigencia <= hoje ? "EM_EXECUCAO" : "ASSINADO";
-  }
-  return iniciosOrdens.some((inicio) => inicio <= hoje) ? "EM_EXECUCAO" : "ASSINADO";
-}

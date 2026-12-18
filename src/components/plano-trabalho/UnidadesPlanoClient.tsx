@@ -35,12 +35,13 @@ import {
   roundCurrency,
 } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
-import { STATUS_REVISAO, UNIDADE_CATEGORIAS } from "@/types/domain";
+import { STATUS_REVISAO, UNIDADE_CATEGORIAS } from "@/types/constants";
 import { useSessionUser } from "@/components/AppShell";
 import { RoleGuard } from "@/components/RoleGuard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { ServiceFilterCombobox } from "@/components/plano-trabalho/ServiceFilterCombobox";
 import { UnitItemsPanel } from "@/components/plano-trabalho/UnitItemsPanel";
+import { useMediaQuery } from "@/hooks/useIsDesktop";
 import type {
   PlanoUnidadeItem,
   UnidadesApiResponse,
@@ -113,6 +114,7 @@ export function UnidadesPlanoClient({
   initialFilters,
 }: UnidadesPlanoClientProps) {
   const user = useSessionUser();
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
 
   const [unidades, setUnidades] = useState<PlanoUnidadeItem[]>(
     initialData.unidades
@@ -730,9 +732,9 @@ export function UnidadesPlanoClient({
           </p>
         </div>
       ) : (
-        <>
-          {/* Tabela Desktop com Accordion Inline */}
-          <div className="hidden md:block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        isDesktop ? (
+          /* Tabela Desktop com Accordion Inline */
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-sm">
                 <thead className="bg-slate-50/90 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -1053,9 +1055,9 @@ export function UnidadesPlanoClient({
               </table>
             </div>
           </div>
-
-          {/* Cards Mobile com Seção Expansível */}
-          <div className="md:hidden space-y-3">
+        ) : (
+          /* Cards Mobile com Seção Expansível */
+          <div className="space-y-3">
             {sortedUnidades.map((u) => {
               const isExpanded = expandedIds.has(u.id);
               const matchCount = u.linhasMatchCount ?? 0;
@@ -1171,7 +1173,7 @@ export function UnidadesPlanoClient({
               );
             })}
           </div>
-        </>
+        )
       )}
     </div>
   );

@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { formatCurrencyBRL } from "@/lib/format";
-import { hojeSaoPaulo, labels, resultados } from "@/lib/contratos/domain";
+import { hojeSaoPaulo, labels, resultados } from "@/lib/contratos/constants";
 import type { DetalheProcesso } from "@/lib/contratos/consultas";
 import {
   botao,

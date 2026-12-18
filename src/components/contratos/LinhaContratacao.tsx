@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { LinhaPdtRecord } from "@/components/unidade/types";
 import type { ReferenciaAtendimento } from "@/lib/contratos/consultas";
-import { labels } from "@/lib/contratos/domain";
+import { labels } from "@/lib/contratos/constants";
 import { derivarCamposContratuais } from "@/lib/contratos/situacao";
 import { Comparativo, dataLocal } from "./FormFields";
 

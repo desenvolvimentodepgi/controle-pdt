@@ -12,7 +12,7 @@ import {
   type TipoCusteioRevisao,
   hasExclusaoAlteracao,
   parseAlteracoesSolicitadas,
-} from "@/types/domain";
+} from "@/types/constants";
 
 export interface RevisaoCriadorResumo {
   id: string;
@@ -270,13 +270,15 @@ export interface ConclusaoResumo {
   backupFile: string;
 }
 
+const CURRENCY_INPUT_FMT = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 /** Formats a numeric value for Brazilian text inputs (e.g. 1234.56 -> "1.234,56"). */
 export function formatCurrencyInputBR(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "";
-  return roundCurrency(value).toLocaleString("pt-BR", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
+  return CURRENCY_INPUT_FMT.format(roundCurrency(value));
 }
 
 /** Formats a signed monetary delta in BRL (+R$ 100,00 / -R$ 100,00 / R$ 0,00). */

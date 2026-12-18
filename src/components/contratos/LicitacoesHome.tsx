@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -8,10 +9,14 @@ import {
   modalidadeComDisputa,
   modalidades,
   rotuloEtapaProcesso,
-} from "@/lib/contratos/domain";
+} from "@/lib/contratos/constants";
 import type { ListaProcessos } from "@/lib/contratos/consultas";
-import { NovoProcesso } from "./Cadastros";
 import { botao, botaoSecundario, CaixaErro, jsonApi, Painel, Selo } from "./FormFields";
+
+const NovoProcesso = dynamic(
+  () => import("./Cadastros").then((m) => m.NovoProcesso),
+  { ssr: false }
+);
 
 const etapasLicitacao = [
   "NAO_INICIADO",

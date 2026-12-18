@@ -21,7 +21,7 @@ import {
   parseAlteracoesSolicitadas,
   requiresJustificativaTecnica,
   requiresMemoriaCalculo,
-} from "@/types/domain";
+} from "@/types/constants";
 import {
   type ItemRevisaoDetalhe,
   type LinhaPdtOption,

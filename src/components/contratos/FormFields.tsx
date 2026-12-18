@@ -3,7 +3,7 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { formatCurrencyBRL, formatDateBR } from "@/lib/format";
 import { normalizeSearchPT } from "@/components/cadastro-unidades/types";
-import { custeiosItem, hojeSaoPaulo, labels, type ModoAlocacao } from "@/lib/contratos/domain";
+import { custeiosItem, hojeSaoPaulo, labels, type ModoAlocacao } from "@/lib/contratos/constants";
 import type {
   CatalogoContratacao,
   LinhaCatalogo,
@@ -13,6 +13,9 @@ import type {
 export type { CatalogoContratacao, LinhaCatalogo, UnidadeCatalogo };
 
 type Json = Record<string, unknown>;
+
+const QUANTITY_FMT = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 });
+const PERCENT_TWO_FMT = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 
 export const botao =
   "rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-semibold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50";
@@ -213,7 +216,7 @@ export function toNumberOrNull(value: unknown): number | null {
 export function formatQuantityBR(value: unknown): string {
   const n = toNumberOrNull(value);
   if (n === null) return "—";
-  return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 4 }).format(n);
+  return QUANTITY_FMT.format(n);
 }
 
 export function parseOptionalMoney(raw: string): number | null {
@@ -571,27 +574,30 @@ export function SeletorItemUnidade({
   const [itemGrupoKey, setItemGrupoKey] = useState("");
   const [buscaUnidadeDoItem, setBuscaUnidadeDoItem] = useState("");
 
+  const unidadesCatalogo = catalogo.unidades;
+  const linhasCatalogo = catalogo.linhas;
+
   const isSede = value.unidadeKey === SEDE_EMSERH_KEY;
   const unidadeSelecionada = useMemo(
-    () => (value.unidadeKey && !isSede ? catalogo.unidades.find((u) => u.id === value.unidadeKey) ?? null : null),
-    [catalogo.unidades, value.unidadeKey, isSede],
+    () => (value.unidadeKey && !isSede ? unidadesCatalogo.find((u) => u.id === value.unidadeKey) ?? null : null),
+    [unidadesCatalogo, value.unidadeKey, isSede],
   );
 
   const unidadesById = useMemo(() => {
-    const map = new Map<string, (typeof catalogo.unidades)[number]>();
-    for (const u of catalogo.unidades) {
+    const map = new Map<string, UnidadeCatalogo>();
+    for (const u of unidadesCatalogo) {
       map.set(u.id, u);
     }
     return map;
-  }, [catalogo.unidades]);
+  }, [unidadesCatalogo]);
 
   const contagemPorUnidade = useMemo(() => {
     const map = new Map<string, number>();
-    for (const linha of catalogo.linhas) {
+    for (const linha of linhasCatalogo) {
       map.set(linha.unidadeId, (map.get(linha.unidadeId) ?? 0) + 1);
     }
     return map;
-  }, [catalogo.linhas]);
+  }, [linhasCatalogo]);
 
   const gruposDeItens = useMemo(() => {
     const map = new Map<
@@ -599,12 +605,12 @@ export function SeletorItemUnidade({
       {
         key: string;
         descricao: string;
-        linhas: typeof catalogo.linhas;
+        linhas: LinhaCatalogo[];
         codigos: string[];
       }
     >();
 
-    for (const linha of catalogo.linhas) {
+    for (const linha of linhasCatalogo) {
       const key = normalizeSearchPT(linha.descricao);
       if (!key) continue;
       let grupo = map.get(key);
@@ -626,7 +632,7 @@ export function SeletorItemUnidade({
     return Array.from(map.values()).sort((a, b) =>
       a.descricao.localeCompare(b.descricao, "pt-BR"),
     );
-  }, [catalogo.linhas]);
+  }, [linhasCatalogo]);
 
   const gruposFiltrados = useMemo(() => {
     const q = normalizeSearchPT(buscaItemGlobal);
@@ -651,7 +657,7 @@ export function SeletorItemUnidade({
         linha,
         unidade: unidadesById.get(linha.unidadeId),
       }))
-      .filter((entry): entry is { linha: (typeof catalogo.linhas)[number]; unidade: (typeof catalogo.unidades)[number] } => Boolean(entry.unidade))
+      .filter((entry): entry is { linha: LinhaCatalogo; unidade: UnidadeCatalogo } => Boolean(entry.unidade))
       .sort((a, b) => a.unidade.nome.localeCompare(b.unidade.nome, "pt-BR"));
 
     if (!q) return items;
@@ -664,9 +670,9 @@ export function SeletorItemUnidade({
 
   const unidadesFiltradas = useMemo(() => {
     const q = normalizeSearchPT(buscaUnidade);
-    if (!q) return catalogo.unidades;
-    return catalogo.unidades.filter((u) => normalizeSearchPT(u.nome).includes(q));
-  }, [catalogo.unidades, buscaUnidade]);
+    if (!q) return unidadesCatalogo;
+    return unidadesCatalogo.filter((u) => normalizeSearchPT(u.nome).includes(q));
+  }, [unidadesCatalogo, buscaUnidade]);
 
   const mostrarSedeNaLista = useMemo(() => {
     const q = normalizeSearchPT(buscaUnidade);
@@ -675,8 +681,8 @@ export function SeletorItemUnidade({
   }, [buscaUnidade]);
 
   const linhasDaUnidade = useMemo(
-    () => (unidadeSelecionada ? catalogo.linhas.filter((l) => l.unidadeId === unidadeSelecionada.id) : []),
-    [catalogo.linhas, unidadeSelecionada],
+    () => (unidadeSelecionada ? linhasCatalogo.filter((l) => l.unidadeId === unidadeSelecionada.id) : []),
+    [linhasCatalogo, unidadeSelecionada],
   );
 
   const linhasFiltradas = useMemo(() => {
@@ -1256,7 +1262,7 @@ export function Comparativo({
   const per =
     percentual === null
       ? ""
-      : " (" + new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(Math.abs(percentual)) + "%)";
+      : " (" + PERCENT_TWO_FMT.format(Math.abs(percentual)) + "%)";
   const destaque =
     diferenca === null
       ? "Bases diferentes"

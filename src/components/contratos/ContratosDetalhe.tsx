@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronUp, History } from "lucide-react";
 import { useSessionUser } from "@/components/AppShell";
 import { formatCurrencyBRL, formatDateTimeBR } from "@/lib/format";
@@ -12,22 +13,56 @@ import {
   labels,
   modalidadeComDisputa,
   rotuloEtapaProcesso,
-} from "@/lib/contratos/domain";
-import { TIPO_FISCAL_LABELS } from "@/lib/contratos/fiscais";
+  TIPO_FISCAL_LABELS,
+} from "@/lib/contratos/constants";
 import type { DetalheProcesso } from "@/lib/contratos/consultas";
-import { ContratoExistente, NovoProcesso } from "./Cadastros";
 import { fetchCatalogoContratacao, getCachedCatalogoContratacao } from "./catalogoCache";
-import {
-  FormAditivo,
-  FormAssinatura,
-  FormConfigurarLotes,
-  FormDisputa,
-  FormEditarContrato,
-  FormUnidadesLote,
-  FormValoresItem,
-} from "./DetalheForms";
-import { ModalRegistrarOrdem } from "./ModalRegistrarOrdem";
-import { ModalRegistrarResultado, type ResultadoAlvo } from "./ModalRegistrarResultado";
+import type { ResultadoAlvo } from "./ModalRegistrarResultado";
+
+const ContratoExistente = dynamic(
+  () => import("./Cadastros").then((m) => m.ContratoExistente),
+  { ssr: false }
+);
+const NovoProcesso = dynamic(
+  () => import("./Cadastros").then((m) => m.NovoProcesso),
+  { ssr: false }
+);
+const FormAditivo = dynamic(
+  () => import("./DetalheForms").then((m) => m.FormAditivo),
+  { ssr: false }
+);
+const FormAssinatura = dynamic(
+  () => import("./DetalheForms").then((m) => m.FormAssinatura),
+  { ssr: false }
+);
+const FormConfigurarLotes = dynamic(
+  () => import("./DetalheForms").then((m) => m.FormConfigurarLotes),
+  { ssr: false }
+);
+const FormDisputa = dynamic(
+  () => import("./DetalheForms").then((m) => m.FormDisputa),
+  { ssr: false }
+);
+const FormEditarContrato = dynamic(
+  () => import("./DetalheForms").then((m) => m.FormEditarContrato),
+  { ssr: false }
+);
+const FormUnidadesLote = dynamic(
+  () => import("./DetalheForms").then((m) => m.FormUnidadesLote),
+  { ssr: false }
+);
+const FormValoresItem = dynamic(
+  () => import("./DetalheForms").then((m) => m.FormValoresItem),
+  { ssr: false }
+);
+const ModalRegistrarOrdem = dynamic(
+  () => import("./ModalRegistrarOrdem").then((m) => m.ModalRegistrarOrdem),
+  { ssr: false }
+);
+const ModalRegistrarResultado = dynamic(
+  () => import("./ModalRegistrarResultado").then((m) => m.ModalRegistrarResultado),
+  { ssr: false }
+);
 import {
   botao,
   botaoSecundario,
@@ -226,6 +261,51 @@ export function ContratosDetalhe({
     </button>
   );
 
+  const comDisputa = dados && dados.id === id ? modalidadeComDisputa(dados.modalidade) : false;
+
+  const disputasPendentes = useMemo(
+    () =>
+      dados && dados.id === id
+        ? dados.disputas.filter((d) => d.tentativas[0]?.resultado === "PENDENTE")
+        : [],
+    [dados, id],
+  );
+  const disputasFracassadas = useMemo(
+    () =>
+      dados && dados.id === id
+        ? dados.disputas.filter((d) => d.tentativas[0]?.resultado === "FRACASSADA")
+        : [],
+    [dados, id],
+  );
+  const assinaveis = useMemo(() => {
+    if (!dados || dados.id !== id) return [];
+    return dados.disputas.flatMap((disputa) => {
+      const [tentativa] = disputa.tentativas;
+      const liberado =
+        tentativa && (comDisputa ? tentativa.resultado === "HOMOLOGADA" : !!dados.dataAutorizacao);
+      if (!liberado) return [];
+      return disputa.itens
+        .filter((item) => {
+          if (item.coberturas.length > 0) return false;
+          if (item.linha) {
+            return (
+              item.linha.ativa &&
+              !item.linha.archivedAt &&
+              item.linha.unidade.ativa &&
+              !item.linha.unidade.archivedAt
+            );
+          }
+          return true;
+        })
+        .map((item) => ({
+          ...item,
+          tentativaId: tentativa.id,
+          codigo: disputa.codigo,
+          loteNumero: disputa.loteNumero,
+        }));
+    });
+  }, [dados, id, comDisputa]);
+
   if (!dados || dados.id !== id) {
     return (
       <div className="space-y-3">
@@ -246,17 +326,9 @@ export function ContratosDetalhe({
   const processoAtual = dados;
   const editar = !processoAtual.archivedAt;
   const aberto = !!processoAtual.dataAbertura;
-  const comDisputa = modalidadeComDisputa(processoAtual.modalidade);
   const isPorLote = comDisputa && processoAtual.agrupamento === "POR_LOTE";
   const isLoteUnico = comDisputa && processoAtual.agrupamento === "LOTE_UNICO";
   const isPorItem = comDisputa && processoAtual.agrupamento === "POR_ITEM";
-
-  const disputasPendentes = processoAtual.disputas.filter(
-    (d) => d.tentativas[0]?.resultado === "PENDENTE",
-  );
-  const disputasFracassadas = processoAtual.disputas.filter(
-    (d) => d.tentativas[0]?.resultado === "FRACASSADA",
-  );
 
   function abrirModalResultadoDisputas(
     disputasAlvo: DetalheProcesso["disputas"],
@@ -487,32 +559,6 @@ export function ContratosDetalhe({
       </article>
     );
   }
-
-  const assinaveis = dados.disputas.flatMap((disputa) => {
-    const [tentativa] = disputa.tentativas;
-    const liberado =
-      tentativa && (comDisputa ? tentativa.resultado === "HOMOLOGADA" : !!dados.dataAutorizacao);
-    if (!liberado) return [];
-    return disputa.itens
-      .filter((item) => {
-        if (item.coberturas.length > 0) return false;
-        if (item.linha) {
-          return (
-            item.linha.ativa &&
-            !item.linha.archivedAt &&
-            item.linha.unidade.ativa &&
-            !item.linha.unidade.archivedAt
-          );
-        }
-        return true;
-      })
-      .map((item) => ({
-        ...item,
-        tentativaId: tentativa.id,
-        codigo: disputa.codigo,
-        loteNumero: disputa.loteNumero,
-      }));
-  });
 
   const arquivavel =
     editar && gerente && dados.contratos.every((c) => !!c.archivedAt) && dados.indenizatorios.length === 0;
@@ -1312,7 +1358,11 @@ export function ContratosDetalhe({
                   Itens contratados e saldo contratual
                 </h4>
                 <ul className="divide-y divide-slate-200/70 rounded-lg border border-slate-200/80 bg-slate-50">
-                  {contrato.coberturas.map((cobertura) => {
+                  {(() => {
+                    const comparativosByLinha = new Map(
+                      contrato.comparativos.map((c) => [c.linhaId, c]),
+                    );
+                    return contrato.coberturas.map((cobertura) => {
                     const unidadeId = cobertura.unidade?.id ?? cobertura.linha?.unidade.id ?? null;
                     const unidadeNome = cobertura.unidade?.nome ?? cobertura.linha?.unidade.nome ?? null;
                     const descricao =
@@ -1331,7 +1381,7 @@ export function ContratosDetalhe({
                           ? round2(qtd * valorUnit)
                           : null;
                     const comparativo = cobertura.linhaId
-                      ? contrato.comparativos.find((c) => c.linhaId === cobertura.linhaId) ?? null
+                      ? comparativosByLinha.get(cobertura.linhaId) ?? null
                       : null;
                     const isInvest = cobertura.custeio === "INVESTIMENTO";
 
@@ -1418,7 +1468,8 @@ export function ContratosDetalhe({
                         {comparativo && <Comparativo valor={comparativo} />}
                       </li>
                     );
-                  })}
+                  });
+                  })()}
                 </ul>
               </div>
               )}

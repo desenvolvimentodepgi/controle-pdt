@@ -271,6 +271,16 @@ export interface DashboardGerencialResponse {
   matrizUnidades: MatrizUnidadeRow[];
 }
 
+const INT_PT_FMT = new Intl.NumberFormat("pt-BR");
+const ONE_DECIMAL_PT_FMT = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+const PERCENT_FMT_CACHE = new Map<number, Intl.NumberFormat>([
+  [0, INT_PT_FMT],
+  [1, ONE_DECIMAL_PT_FMT],
+]);
+
 /** Formats BRL in concise PT-BR notation for chart axes & labels (e.g. R$ 13,2M, R$ 550K). */
 export function formatCompactBRL(value: number): string {
   if (!Number.isFinite(value)) return "R$ 0";
@@ -278,35 +288,31 @@ export function formatCompactBRL(value: number): string {
   const abs = Math.abs(value);
 
   if (abs >= 1_000_000_000) {
-    const formatted = (abs / 1_000_000_000).toLocaleString("pt-BR", {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    });
+    const formatted = ONE_DECIMAL_PT_FMT.format(abs / 1_000_000_000);
     return `${sign}R$ ${formatted}B`;
   }
   if (abs >= 1_000_000) {
-    const formatted = (abs / 1_000_000).toLocaleString("pt-BR", {
-      minimumFractionDigits: abs >= 100_000_000 ? 0 : 1,
-      maximumFractionDigits: 1,
-    });
-    return `${sign}R$ ${formatted}M`;
+    const fmt = abs >= 100_000_000 ? INT_PT_FMT : ONE_DECIMAL_PT_FMT;
+    return `${sign}R$ ${fmt.format(abs / 1_000_000)}M`;
   }
   if (abs >= 1_000) {
-    const formatted = (abs / 1_000).toLocaleString("pt-BR", {
-      minimumFractionDigits: abs >= 100_000 ? 0 : 1,
-      maximumFractionDigits: abs >= 100_000 ? 0 : 1,
-    });
-    return `${sign}R$ ${formatted}K`;
+    const fmt = abs >= 100_000 ? INT_PT_FMT : ONE_DECIMAL_PT_FMT;
+    return `${sign}R$ ${fmt.format(abs / 1_000)}K`;
   }
-  return `${sign}R$ ${Math.round(abs).toLocaleString("pt-BR")}`;
+  return `${sign}R$ ${INT_PT_FMT.format(Math.round(abs))}`;
 }
 
 export function formatPercentBR(value: number, decimals = 1): string {
   if (!Number.isFinite(value)) return "0,0%";
-  return `${value.toLocaleString("pt-BR", {
-    minimumFractionDigits: decimals,
-    maximumFractionDigits: decimals,
-  })}%`;
+  let fmt = PERCENT_FMT_CACHE.get(decimals);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat("pt-BR", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    PERCENT_FMT_CACHE.set(decimals, fmt);
+  }
+  return `${fmt.format(value)}%`;
 }
 
 export function shortenUnitCategory(categoria: string): string {

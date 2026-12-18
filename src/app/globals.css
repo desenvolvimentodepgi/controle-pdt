@@ -133,7 +133,7 @@
 .nav-item {
   color: var(--text-secondary);
   border: 1px solid transparent;
-  transition: all 140ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .nav-item:hover {

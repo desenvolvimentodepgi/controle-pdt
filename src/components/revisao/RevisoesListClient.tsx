@@ -22,12 +22,13 @@ import {
   formatCurrencyBRL,
   formatDateBR,
 } from "@/lib/format";
-import { STATUS_REVISAO, type StatusRevisao } from "@/types/domain";
+import { STATUS_REVISAO, type StatusRevisao } from "@/types/constants";
 import { canStartRevision, isRevisaoSetor } from "@/lib/permissions";
 import { useSessionUser } from "@/components/AppShell";
 import { StatusBadge } from "@/components/StatusBadge";
 import { type RevisaoListaItem, formatDeltaBRL } from "@/components/revisao/types";
 import type { RevisoesListData } from "@/lib/data/revisoes";
+import { useMediaQuery } from "@/hooks/useIsDesktop";
 
 const KPI_CARDS: Array<{
   status: StatusRevisao;
@@ -109,6 +110,7 @@ export function RevisoesListClient({
   initialFilters,
 }: RevisoesListClientProps) {
   const user = useSessionUser();
+  const isDesktop = useMediaQuery("(min-width: 1024px)", true);
   const allowStartRevision = canStartRevision(user);
   const setorView = isRevisaoSetor(user);
 
@@ -451,9 +453,9 @@ export function RevisoesListClient({
           </div>
         </div>
       ) : (
-        <>
-          {/* Tabela Desktop */}
-          <div className="hidden lg:block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        isDesktop ? (
+          /* Tabela Desktop */
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-sm">
                 <thead className="bg-slate-50/90 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -643,9 +645,9 @@ export function RevisoesListClient({
               </table>
             </div>
           </div>
-
-          {/* Cards Mobile / Tablet */}
-          <div className="lg:hidden space-y-3">
+        ) : (
+          /* Cards Mobile / Tablet */
+          <div className="space-y-3">
             {revisoes.map((rev) => {
               const hasRetorno =
                 rev.statusRevisao === "EM_COMPARACAO" ||
@@ -737,7 +739,7 @@ export function RevisoesListClient({
               );
             })}
           </div>
-        </>
+        )
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import { useMediaQuery } from "@/hooks/useIsDesktop";
 import {
   Check,
   CheckCircle2,
@@ -28,7 +29,7 @@ import {
   type StatusRevisao,
   hasExclusaoAlteracao,
   parseAlteracoesSolicitadas,
-} from "@/types/domain";
+} from "@/types/constants";
 import { StatusBadge } from "@/components/StatusBadge";
 import {
   type ItemRevisaoDetalhe,
@@ -77,7 +78,7 @@ function getDeltaAprovadoColor(delta: number | null): string {
   return delta < 0 ? "text-rose-700" : "text-blue-700";
 }
 
-function ComparativoItemController({
+const ComparativoItemController = memo(function ComparativoItemController({
   revisaoId,
   statusRevisao,
   item,
@@ -1080,7 +1081,7 @@ function ComparativoItemController({
       ) : null}
     </div>
   );
-}
+});
 
 export function ComparativoItensSection({
   revisaoId,
@@ -1094,6 +1095,7 @@ export function ComparativoItensSection({
   onCorrectItem,
   onReturnSaved,
 }: ComparativoItensSectionProps) {
+  const isDesktop = useMediaQuery("(min-width: 1024px)", true);
   const isComparisonOrConcluded =
     statusRevisao === "EM_COMPARACAO" || statusRevisao === "CONCLUIDA";
   const showPostLockCorrect =
@@ -1114,10 +1116,9 @@ export function ComparativoItensSection({
     );
   }
 
-  return (
-    <>
-      {/* Tabela Desktop */}
-      <div className="hidden lg:block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+  return isDesktop ? (
+      /* Tabela Desktop */
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-sm">
             <thead className="bg-slate-50/90 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -1172,9 +1173,9 @@ export function ComparativoItensSection({
           </table>
         </div>
       </div>
-
-      {/* Cards Mobile / Tablet */}
-      <div className="lg:hidden space-y-3">
+  ) : (
+      /* Cards Mobile / Tablet */
+      <div className="space-y-3">
         {itens.map((item) => (
           <ComparativoItemController
             key={item.id}
@@ -1192,6 +1193,5 @@ export function ComparativoItensSection({
           />
         ))}
       </div>
-    </>
   );
 }

@@ -22,8 +22,9 @@ import {
   hasExclusaoAlteracao,
   parseAlteracoesSolicitadas,
   type SessionUser,
-} from "@/types/domain";
+} from "@/types/constants";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useMediaQuery } from "@/hooks/useIsDesktop";
 import {
   formatSignedDeltaBRL,
   type UnidadeItemRevisaoRecord,
@@ -96,6 +97,7 @@ export function UnitRevisionsSection({
   user,
 }: UnitRevisionsSectionProps) {
   const allowStartRevision = canStartRevision(user);
+  const isDesktop = useMediaQuery("(min-width: 1024px)", true);
   const [showPreviousRevisions, setShowPreviousRevisions] = useState(false);
   const [expandedRevIds, setExpandedRevIds] = useState<Record<string, boolean>>(
     () => (revisoes.length > 0 ? { [revisoes[0].id]: true } : {})
@@ -465,8 +467,9 @@ export function UnitRevisionsSection({
                       </div>
                     ) : (
                       <div className="rounded-xl border border-slate-200 overflow-hidden">
-                        {/* Tabela Desktop */}
-                        <div className="hidden lg:block overflow-x-auto">
+                        {isDesktop ? (
+                          /* Tabela Desktop */
+                          <div className="overflow-x-auto">
                           <table className="w-full border-collapse text-left text-xs">
                             <thead>
                               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
@@ -687,10 +690,10 @@ export function UnitRevisionsSection({
                               })}
                             </tbody>
                           </table>
-                        </div>
-
-                        {/* Cards Comparativos Mobile e Tablet */}
-                        <div className="divide-y divide-slate-200 lg:hidden">
+                          </div>
+                        ) : (
+                          /* Cards Comparativos Mobile e Tablet */
+                          <div className="divide-y divide-slate-200">
                           {rev.itens.map((item) => {
                             const display = buildItemDisplayData(item);
                             const docOpen = Boolean(
@@ -869,7 +872,8 @@ export function UnitRevisionsSection({
                               </div>
                             );
                           })}
-                        </div>
+                          </div>
+                        )}
                       </div>
                     )
                   ) : null}

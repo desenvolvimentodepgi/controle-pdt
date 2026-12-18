@@ -1,5 +1,5 @@
-import type { Role, SessionUser, StatusRevisao } from "@/types/domain";
-import { ROLES } from "@/types/domain";
+import type { Role, SessionUser, StatusRevisao } from "@/types/constants";
+import { ROLES } from "@/types/constants";
 
 export type RoleSubject =
   | Role

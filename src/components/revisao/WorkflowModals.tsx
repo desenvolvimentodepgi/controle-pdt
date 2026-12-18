@@ -35,7 +35,7 @@ import {
   formatAlteracoesSolicitadas,
   hasExclusaoAlteracao,
   parseAlteracoesSolicitadas,
-} from "@/types/domain";
+} from "@/types/constants";
 import {
   type ConclusaoResumo,
   type ItemRevisaoDetalhe,

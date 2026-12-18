@@ -4,6 +4,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -168,6 +169,40 @@ function NavLinkIndicator() {
   );
 }
 
+function ScrollToTopButton() {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    function handleScroll() {
+      setVisible(window.scrollY > 240);
+    }
+
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
+  if (!visible) return null;
+
+  return (
+    <button
+      type="button"
+      onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+      aria-label="Voltar ao topo"
+      title="Voltar ao topo"
+      className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40 inline-flex items-center gap-1.5 rounded-full p-3 sm:px-3.5 sm:py-2.5 text-xs font-semibold shadow-lg transition-opacity hover:opacity-95 focus:outline-none"
+      style={{
+        backgroundColor: "var(--bg-hero)",
+        color: "var(--text-hero)",
+        border: "1px solid var(--border-strong)",
+      }}
+    >
+      <ArrowUp className="h-4 w-4 shrink-0" />
+      <span className="hidden sm:inline">Voltar ao topo</span>
+    </button>
+  );
+}
+
 export interface AppShellProps {
   user: SessionUser;
   children: ReactNode;
@@ -179,30 +214,30 @@ export function AppShell({ user, children }: AppShellProps) {
   const { theme, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [showScrollTop, setShowScrollTop] = useState(false);
 
-  useEffect(() => {
-    function handleScroll() {
-      setShowScrollTop(window.scrollY > 240);
-    }
-
-    handleScroll();
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  const visibleNavItems = NAV_ITEMS.filter((item) => {
-    if (item.homologacaoOnly && !contratosHabilitados) return false;
-    if (item.adminOnly && !canManageUsers(user)) return false;
-    if (item.unitManagerOnly && !canManageUnit(user)) return false;
-    return true;
-  });
-
-  const execNavItems = visibleNavItems.filter((item) => item.group === "exec");
-  const contractsNavItems = visibleNavItems.filter(
-    (item) => item.group === "contracts"
+  const visibleNavItems = useMemo(
+    () =>
+      NAV_ITEMS.filter((item) => {
+        if (item.homologacaoOnly && !contratosHabilitados) return false;
+        if (item.adminOnly && !canManageUsers(user)) return false;
+        if (item.unitManagerOnly && !canManageUnit(user)) return false;
+        return true;
+      }),
+    [user]
   );
-  const govNavItems = visibleNavItems.filter((item) => item.group === "gov");
+
+  const execNavItems = useMemo(
+    () => visibleNavItems.filter((item) => item.group === "exec"),
+    [visibleNavItems]
+  );
+  const contractsNavItems = useMemo(
+    () => visibleNavItems.filter((item) => item.group === "contracts"),
+    [visibleNavItems]
+  );
+  const govNavItems = useMemo(
+    () => visibleNavItems.filter((item) => item.group === "gov"),
+    [visibleNavItems]
+  );
   const pageTitle = resolvePageTitle(pathname);
   const userInitials = getUserInitials(user.name);
   const isDark = theme === "dark";
@@ -591,27 +626,11 @@ export function AppShell({ user, children }: AppShellProps) {
         </div>
 
         {/* Botão flutuante Voltar ao topo */}
-        {showScrollTop ? (
-          <button
-            type="button"
-            onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-            aria-label="Voltar ao topo"
-            title="Voltar ao topo"
-            className="fixed bottom-20 right-4 md:bottom-6 md:right-6 z-40 inline-flex items-center gap-1.5 rounded-full p-3 sm:px-3.5 sm:py-2.5 text-xs font-semibold shadow-lg transition-opacity hover:opacity-95 focus:outline-none"
-            style={{
-              backgroundColor: "var(--bg-hero)",
-              color: "var(--text-hero)",
-              border: "1px solid var(--border-strong)",
-            }}
-          >
-            <ArrowUp className="h-4 w-4 shrink-0" />
-            <span className="hidden sm:inline">Voltar ao topo</span>
-          </button>
-        ) : null}
+        <ScrollToTopButton />
 
         {/* Barra de navegação inferior no Mobile */}
         <nav
-          className="fixed bottom-0 inset-x-0 z-30 flex md:hidden backdrop-blur-xs shadow-sm"
+          className="fixed bottom-0 inset-x-0 z-30 flex md:hidden shadow-sm"
           style={{
             backgroundColor: "var(--bg-card)",
             borderTop: "1px solid var(--border-hairline)",

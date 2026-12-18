@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Building2, CheckCircle2, EyeOff, X } from "lucide-react";
 import { formatDateInputISO } from "@/lib/format";
-import { UNIDADE_CATEGORIAS, type UnidadeCategoria } from "@/types/domain";
+import { UNIDADE_CATEGORIAS, type UnidadeCategoria } from "@/types/constants";
 import { isUnidadeAtiva, type CadastroUnidadeItem } from "./types";
 
 export interface UnidadeFormModalProps {

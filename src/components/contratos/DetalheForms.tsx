@@ -4,12 +4,15 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, Search, Trash2, UserCheck, X } from "lucide-react";
 import { normalizeSearchPT } from "@/components/cadastro-unidades/types";
 import { formatCurrencyBRL } from "@/lib/format";
-import { tiposOrdem, type ModoAlocacao } from "@/lib/contratos/domain";
 import {
+  tiposOrdem,
   TIPO_FISCAL_LABELS,
   validarListaFiscaisContrato,
-} from "@/lib/contratos/fiscais";
+  type ModoAlocacao,
+} from "@/lib/contratos/constants";
 import type { DetalheProcesso } from "@/lib/contratos/consultas";
+
+const PERCENT_TWO_FMT = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 import {
   SeletorFiscaisContrato,
   type FiscalSelecionadoDraft,
@@ -2398,7 +2401,7 @@ export function FormAditivo({
                               }
                             >
                               {pctAcrescimo >= 0 ? "+" : ""}
-                              {new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(pctAcrescimo)}%
+                              {PERCENT_TWO_FMT.format(pctAcrescimo)}%
                               {pctAcrescimo > 25.0001 ? " (excede 25%)" : ""}
                             </span>
                           )}

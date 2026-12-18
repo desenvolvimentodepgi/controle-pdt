@@ -22,12 +22,16 @@ interface RevisaoSlaMonitorCardProps {
   className?: string;
 }
 
+const INT_PT_FMT = new Intl.NumberFormat("pt-BR");
+const ONE_DECIMAL_PT_FMT = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
 function formatAvgDays(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "—";
-  return `${value.toLocaleString("pt-BR", {
-    minimumFractionDigits: Number.isInteger(value) ? 0 : 1,
-    maximumFractionDigits: 1,
-  })}d`;
+  const fmt = Number.isInteger(value) ? INT_PT_FMT : ONE_DECIMAL_PT_FMT;
+  return `${fmt.format(value)}d`;
 }
 
 function formatDaysShort(days: number | null): string {
@@ -198,12 +202,7 @@ export function RevisaoSlaMonitorCard({
 
   const taxaNoPrazoLabel =
     data && data.taxaCumprimentoPrazo !== null
-      ? `${data.taxaCumprimentoPrazo.toLocaleString("pt-BR", {
-          minimumFractionDigits: Number.isInteger(data.taxaCumprimentoPrazo)
-            ? 0
-            : 1,
-          maximumFractionDigits: 1,
-        })}%`
+      ? `${(Number.isInteger(data.taxaCumprimentoPrazo) ? INT_PT_FMT : ONE_DECIMAL_PT_FMT).format(data.taxaCumprimentoPrazo)}%`
       : "—";
 
   const avaliadosCount =

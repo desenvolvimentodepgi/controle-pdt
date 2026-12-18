@@ -1,17 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useSessionUser } from "@/components/AppShell";
 import { formatCurrencyBRL } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
-import { labels, modalidades } from "@/lib/contratos/domain";
+import { labels, modalidades } from "@/lib/contratos/constants";
 import type { ListaContratos } from "@/lib/contratos/consultas";
-import { ContratoExistente } from "./Cadastros";
 import { fetchCatalogoContratacao, getCachedCatalogoContratacao } from "./catalogoCache";
-import { Importacao } from "./Importacao";
+
+const ContratoExistente = dynamic(
+  () => import("./Cadastros").then((m) => m.ContratoExistente),
+  { ssr: false }
+);
+const Importacao = dynamic(
+  () => import("./Importacao").then((m) => m.Importacao),
+  { ssr: false }
+);
 import {
   botao,
   botaoSecundario,

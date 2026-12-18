@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -16,11 +17,16 @@ import {
 import { formatCurrencyBRL } from "@/lib/format";
 import { useSessionUser } from "@/components/AppShell";
 import { ConfirmModal } from "@/components/ConfirmModal";
-import {
-  LinhaFormModal,
-  type LinhaFormMode,
-} from "@/components/unidade/LinhaFormModal";
+import type { LinhaFormMode } from "@/components/unidade/LinhaFormModal";
 import { LinhaObservacaoModal } from "@/components/unidade/LinhaObservacaoModal";
+
+const LinhaFormModal = dynamic(
+  () =>
+    import("@/components/unidade/LinhaFormModal").then(
+      (mod) => mod.LinhaFormModal
+    ),
+  { ssr: false }
+);
 import { UnitAuditSection } from "@/components/unidade/UnitAuditSection";
 import { UnitFatosRelevantesSection } from "@/components/unidade/UnitFatosRelevantesSection";
 import { UnitHeader } from "@/components/unidade/UnitHeader";
@@ -380,31 +386,35 @@ export function UnidadeDetalheClient({
       <UnitAuditSection auditLogs={auditLogs} />
 
       {/* Modal Criar / Editar Linha do PDT / Atualizar Contratação */}
-      <LinhaFormModal
-        open={linhaModal.open}
-        mode={linhaModal.mode}
-        unidadeId={unidade.id}
-        linha={linhaModal.linha}
-        onClose={() => setLinhaModal((prev) => ({ ...prev, open: false }))}
-        onSaved={() => loadUnitDetails({ silent: true })}
-      />
+      {linhaModal.open ? (
+        <LinhaFormModal
+          open
+          mode={linhaModal.mode}
+          unidadeId={unidade.id}
+          linha={linhaModal.linha}
+          onClose={() => setLinhaModal((prev) => ({ ...prev, open: false }))}
+          onSaved={() => loadUnitDetails({ silent: true })}
+        />
+      ) : null}
 
       {/* Modal Rápido de Observação da Linha */}
-      <LinhaObservacaoModal
-        open={observacaoLinhaTarget !== null}
-        linha={observacaoLinhaTarget}
-        onClose={() => setObservacaoLinhaTarget(null)}
-        onSaved={() => loadUnitDetails({ silent: true })}
-      />
+      {observacaoLinhaTarget ? (
+        <LinhaObservacaoModal
+          open
+          linha={observacaoLinhaTarget}
+          onClose={() => setObservacaoLinhaTarget(null)}
+          onSaved={() => loadUnitDetails({ silent: true })}
+        />
+      ) : null}
 
       {/* Modal Arquivar Linha do PDT */}
-      <ConfirmModal
-        open={archiveLinhaTarget !== null}
-        title="Arquivar Linha do PDT"
-        variant="danger"
-        confirmLabel="Arquivar Linha"
-        description={
-          archiveLinhaTarget ? (
+      {archiveLinhaTarget ? (
+        <ConfirmModal
+          open
+          title="Arquivar Linha do PDT"
+          variant="danger"
+          confirmLabel="Arquivar Linha"
+          description={
             <div className="space-y-2">
               <p>
                 Confirma o arquivamento da linha{" "}
@@ -425,15 +435,15 @@ export function UnidadeDetalheClient({
                 registrada no log de auditoria.
               </p>
             </div>
-          ) : null
-        }
-        loading={archiveLinhaLoading}
-        error={archiveLinhaError}
-        onCancel={() => {
-          if (!archiveLinhaLoading) setArchiveLinhaTarget(null);
-        }}
-        onConfirm={handleConfirmArchiveLinha}
-      />
+          }
+          loading={archiveLinhaLoading}
+          error={archiveLinhaError}
+          onCancel={() => {
+            if (!archiveLinhaLoading) setArchiveLinhaTarget(null);
+          }}
+          onConfirm={handleConfirmArchiveLinha}
+        />
+      ) : null}
     </div>
   );
 }

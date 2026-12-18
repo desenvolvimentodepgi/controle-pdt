@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -10,7 +11,6 @@ import {
   FileSpreadsheet,
   KeyRound,
   Pencil,
-  Plus,
   RefreshCw,
   ShieldAlert,
   UserCheck,
@@ -19,16 +19,21 @@ import {
   UserX,
   X,
 } from "lucide-react";
-import {
-  ROLE_LABELS,
-  formatDateBR,
-  formatDateTimeBR,
-} from "@/lib/format";
+import { formatDateBR, formatDateTimeBR } from "@/lib/format";
 import { canManageBackups, canManageUsers } from "@/lib/permissions";
-import { DEFAULT_PASSWORD, ROLES, type Role } from "@/types/domain";
+import { DEFAULT_PASSWORD, type Role } from "@/types/constants";
 import { useSessionUser } from "@/components/AppShell";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { StatusBadge } from "@/components/StatusBadge";
+import { useMediaQuery } from "@/hooks/useIsDesktop";
+
+const UsuarioFormModal = dynamic(
+  () =>
+    import("@/components/usuarios/UsuarioFormModal").then(
+      (mod) => mod.UsuarioFormModal
+    ),
+  { ssr: false }
+);
 
 export interface UserRecord {
   id: string;
@@ -66,6 +71,7 @@ export function UsuariosBackupClient({
   const currentUser = useSessionUser();
   const isAllowed = canManageUsers(currentUser);
   const canBackup = canManageBackups(currentUser);
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
 
   const [activeTab, setActiveTab] = useState<"usuarios" | "backup">("usuarios");
 
@@ -79,13 +85,6 @@ export function UsuariosBackupClient({
   // Modal Criar/Editar Usuário
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
-  const [formName, setFormName] = useState("");
-  const [formEmail, setFormEmail] = useState("");
-  const [formRole, setFormRole] = useState<Role>("REVISOR");
-  const [formCargo, setFormCargo] = useState("");
-  const [formActive, setFormActive] = useState(true);
-  const [userSaving, setUserSaving] = useState(false);
-  const [userModalError, setUserModalError] = useState<string | null>(null);
 
   // ConfirmModal Resetar senha
   const [resetTarget, setResetTarget] = useState<UserRecord | null>(null);
@@ -251,82 +250,12 @@ export function UsuariosBackupClient({
 
   function openCreateUserModal() {
     setEditingUser(null);
-    setFormName("");
-    setFormEmail("");
-    setFormRole("REVISOR");
-    setFormCargo("");
-    setFormActive(true);
-    setUserModalError(null);
     setUserModalOpen(true);
   }
 
   function openEditUserModal(target: UserRecord) {
     setEditingUser(target);
-    setFormName(target.name);
-    setFormEmail(target.email);
-    setFormRole(target.role);
-    setFormCargo(target.cargo ?? "");
-    setFormActive(target.active);
-    setUserModalError(null);
     setUserModalOpen(true);
-  }
-
-  async function handleSaveUser(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (userSaving) return;
-
-    setUserModalError(null);
-    const trimmedName = formName.trim();
-    const trimmedEmail = formEmail.trim().toLowerCase();
-
-    if (trimmedName.length < 2) {
-      setUserModalError("Informe o nome com pelo menos 2 caracteres.");
-      return;
-    }
-    if (!trimmedEmail) {
-      setUserModalError("Informe um e-mail válido.");
-      return;
-    }
-
-    setUserSaving(true);
-    try {
-      const endpoint = editingUser
-        ? `/api/users/${editingUser.id}`
-        : "/api/users";
-      const method = editingUser ? "PATCH" : "POST";
-
-      const body: Record<string, unknown> = {
-        name: trimmedName,
-        email: trimmedEmail,
-        cargo: formCargo.trim(),
-        role: formRole,
-        active: formActive,
-      };
-
-      const response = await fetch(endpoint, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-
-      const payload = (await response.json().catch(() => ({}))) as {
-        error?: string;
-      };
-
-      if (!response.ok) {
-        setUserModalError(
-          payload.error || "Não foi possível salvar os dados do usuário."
-        );
-        return;
-      }
-
-      setUserModalOpen(false);
-      await loadUsers();
-    } catch {
-      setUserModalError("Falha de conexão ao salvar usuário.");
-    } finally {
-      setUserSaving(false);
-    }
   }
 
   async function handleConfirmReset() {
@@ -547,9 +476,9 @@ export function UsuariosBackupClient({
               Nenhum usuário cadastrado.
             </div>
           ) : (
-            <>
-              {/* Tabela Desktop */}
-              <div className="hidden md:block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+            isDesktop ? (
+              /* Tabela Desktop */
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-slate-200 text-sm">
                     <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -685,9 +614,9 @@ export function UsuariosBackupClient({
                   </table>
                 </div>
               </div>
-
-              {/* Cards Mobile */}
-              <div className="md:hidden space-y-3">
+            ) : (
+              /* Cards Mobile */
+              <div className="space-y-3">
                 {users.map((u) => {
                   const isSelf = currentUser?.id === u.id;
                   return (
@@ -761,7 +690,7 @@ export function UsuariosBackupClient({
                   );
                 })}
               </div>
-            </>
+            )
           )}
         </section>
       ) : (
@@ -830,9 +759,8 @@ export function UsuariosBackupClient({
                 Clique em &ldquo;Gerar Backup Agora&rdquo; para criar o primeiro snapshot JSON do banco.
               </p>
             </div>
-          ) : (
-            <>
-              <div className="hidden md:block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+          ) : isDesktop ? (
+              <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-slate-200 text-sm">
                     <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -888,8 +816,8 @@ export function UsuariosBackupClient({
                   </table>
                 </div>
               </div>
-
-              <div className="md:hidden space-y-3">
+            ) : (
+              <div className="space-y-3">
                 {backups.map((b) => (
                   <div
                     key={b.filename}
@@ -918,227 +846,66 @@ export function UsuariosBackupClient({
                   </div>
                 ))}
               </div>
-            </>
           )}
         </section>
       )}
 
       {/* Modal Criar / Editar Usuário */}
       {userModalOpen ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="user-modal-title"
-          onClick={() => {
-            if (!userSaving) setUserModalOpen(false);
-          }}
-        >
-          <div
-            className="w-full max-w-md rounded-xl border border-slate-200 bg-white shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-700">
-                  {editingUser ? (
-                    <Pencil className="h-4 w-4" />
-                  ) : (
-                    <Plus className="h-4 w-4" />
-                  )}
-                </div>
-                <h2
-                  id="user-modal-title"
-                  className="text-base font-semibold text-slate-900"
-                >
-                  {editingUser ? "Editar Usuário" : "Novo Usuário"}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUserModalOpen(false)}
-                disabled={userSaving}
-                className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-                aria-label="Fechar"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveUser} className="space-y-4 p-5">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="user-name"
-                  className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
-                >
-                  Nome completo <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  id="user-name"
-                  type="text"
-                  required
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  disabled={userSaving}
-                  placeholder="Ex.: Maria Silva"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="user-email"
-                  className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
-                >
-                  E-mail corporativo <span className="text-rose-600">*</span>
-                </label>
-                <input
-                  id="user-email"
-                  type="email"
-                  required
-                  value={formEmail}
-                  onChange={(e) => setFormEmail(e.target.value)}
-                  disabled={userSaving}
-                  placeholder="usuario@emserh.ma.gov.br"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="user-role"
-                  className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
-                >
-                  Perfil de acesso <span className="text-rose-600">*</span>
-                </label>
-                <select
-                  id="user-role"
-                  value={formRole}
-                  onChange={(e) => setFormRole(e.target.value as Role)}
-                  disabled={userSaving}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
-                >
-                  {ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {ROLE_LABELS[r]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="user-cargo"
-                  className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
-                >
-                  Cargo
-                </label>
-                <input
-                  id="user-cargo"
-                  type="text"
-                  value={formCargo}
-                  onChange={(e) => setFormCargo(e.target.value)}
-                  disabled={userSaving}
-                  placeholder="Ex.: Gerente de Planejamento"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-700/20"
-                />
-              </div>
-
-              {!editingUser ? (
-                <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                  A senha inicial será a senha padrão{" "}
-                  <strong>{DEFAULT_PASSWORD}</strong>. No primeiro acesso, o
-                  usuário será obrigado a cadastrar uma nova senha.
-                </p>
-              ) : null}
-
-              {editingUser && currentUser?.id === editingUser.id ? null : (
-                <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={formActive}
-                    onChange={(e) => setFormActive(e.target.checked)}
-                    disabled={userSaving}
-                    className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700"
-                  />
-                  <span>Usuário ativo (pode fazer login)</span>
-                </label>
-              )}
-
-              {userModalError ? (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
-                  {userModalError}
-                </div>
-              ) : null}
-
-              <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setUserModalOpen(false)}
-                  disabled={userSaving}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="submit"
-                  disabled={userSaving}
-                  className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-                >
-                  {userSaving ? "Salvando..." : "Salvar"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <UsuarioFormModal
+          editingUser={editingUser}
+          currentUserId={currentUser?.id}
+          onClose={() => setUserModalOpen(false)}
+          onSaved={loadUsers}
+        />
       ) : null}
 
       {/* Modal Confirmar Resetar Senha */}
-      <ConfirmModal
-        open={Boolean(resetTarget)}
-        title="Resetar senha"
-        description={
-          resetTarget ? (
+      {resetTarget ? (
+        <ConfirmModal
+          open
+          title="Resetar senha"
+          description={
             <p>
               A senha de <strong>{resetTarget.name}</strong> ({resetTarget.email})
               voltará para a senha padrão <strong>{DEFAULT_PASSWORD}</strong> e
               o usuário precisará cadastrar uma nova senha no próximo acesso.
             </p>
-          ) : null
-        }
-        confirmLabel="Resetar senha"
-        variant="primary"
-        loading={resetLoading}
-        error={resetError}
-        onCancel={() => setResetTarget(null)}
-        onConfirm={() => void handleConfirmReset()}
-      />
+          }
+          confirmLabel="Resetar senha"
+          variant="primary"
+          loading={resetLoading}
+          error={resetError}
+          onCancel={() => setResetTarget(null)}
+          onConfirm={() => void handleConfirmReset()}
+        />
+      ) : null}
 
       {/* Modal Confirmar Ativar/Desativar */}
-      <ConfirmModal
-        open={Boolean(toggleTarget)}
-        title={
-          toggleTarget?.active
-            ? "Desativar conta de usuário"
-            : "Reativar conta de usuário"
-        }
-        description={
-          toggleTarget ? (
+      {toggleTarget ? (
+        <ConfirmModal
+          open
+          title={
+            toggleTarget.active
+              ? "Desativar conta de usuário"
+              : "Reativar conta de usuário"
+          }
+          description={
             <p>
               Tem certeza que deseja{" "}
               <strong>{toggleTarget.active ? "desativar" : "reativar"}</strong>{" "}
               o acesso de <strong>{toggleTarget.name}</strong> (
               {toggleTarget.email})?
             </p>
-          ) : null
-        }
-        confirmLabel={toggleTarget?.active ? "Desativar" : "Reativar"}
-        variant={toggleTarget?.active ? "danger" : "primary"}
-        loading={toggleLoading}
-        error={toggleError}
-        onCancel={() => setToggleTarget(null)}
-        onConfirm={() => void handleConfirmToggleActive()}
-      />
+          }
+          confirmLabel={toggleTarget.active ? "Desativar" : "Reativar"}
+          variant={toggleTarget.active ? "danger" : "primary"}
+          loading={toggleLoading}
+          error={toggleError}
+          onCancel={() => setToggleTarget(null)}
+          onConfirm={() => void handleConfirmToggleActive()}
+        />
+      ) : null}
     </div>
   );
 }

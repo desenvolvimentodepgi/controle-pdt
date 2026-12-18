@@ -20,7 +20,7 @@ import {
   tiposFiscal,
   type FiscalRecord,
   type TipoFiscal,
-} from "@/lib/contratos/fiscais";
+} from "@/lib/contratos/constants";
 import { botaoSecundario, inputClass, jsonApi } from "./FormFields";
 
 export interface FiscalSelecionadoDraft {
@@ -241,6 +241,7 @@ export function SeletorFiscaisContrato({
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
+                role="combobox"
                 value={busca}
                 onFocus={() => setDropdownOpen(true)}
                 onClick={() => setDropdownOpen(true)}
@@ -254,6 +255,7 @@ export function SeletorFiscaisContrato({
                 }}
                 placeholder="Clique ou digite nome, matrícula, cargo ou unidade..."
                 aria-expanded={dropdownOpen}
+                aria-controls="fiscais-combobox-list"
                 aria-autocomplete="list"
                 className={`${inputClass} pl-8 pr-14`}
               />
@@ -281,7 +283,11 @@ export function SeletorFiscaisContrato({
               </div>
 
               {dropdownOpen && (
-                <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white shadow-lg">
+                <div
+                  id="fiscais-combobox-list"
+                  role="listbox"
+                  className="absolute left-0 right-0 top-full z-30 mt-1 max-h-56 overflow-y-auto divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white shadow-lg"
+                >
                   {disponiveis.length === 0 ? (
                     <p className="px-3 py-2.5 text-xs text-amber-800">
                       Nenhum fiscal cadastrado ainda. Clique em &ldquo;Cadastrar novo fiscal&rdquo; e

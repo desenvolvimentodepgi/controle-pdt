@@ -7,9 +7,9 @@ import {
   modalidadeComDisputa,
   modalidades,
   tiposOrdem,
+  validarListaFiscaisContrato,
   type ModoAlocacao,
-} from "@/lib/contratos/domain";
-import { validarListaFiscaisContrato } from "@/lib/contratos/fiscais";
+} from "@/lib/contratos/constants";
 import {
   SeletorFiscaisContrato,
   type FiscalSelecionadoDraft,

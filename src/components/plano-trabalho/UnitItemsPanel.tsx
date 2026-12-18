@@ -1,12 +1,13 @@
 "use client";
 
+import { memo } from "react";
 import Link from "next/link";
 import {
   formatCurrencyBRL,
   formatQuantityBR,
   roundCurrency,
 } from "@/lib/format";
-import { labels } from "@/lib/contratos/domain";
+import { labels } from "@/lib/contratos/constants";
 import { derivarMetricasLinha } from "@/lib/contratos/situacao";
 import type { ReferenciaAtendimento } from "@/lib/contratos/consultas";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -47,13 +48,18 @@ interface UnitItemsPanelProps {
   compact?: boolean;
 }
 
+const PERCENT_FMT = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
 function getCusteioShortLabel(custeio: string): string {
   if (custeio === "REGULAR") return "Regular";
   if (custeio === "INVESTIMENTO") return "Investimento";
   return custeio;
 }
 
-export function UnitItemsPanel({
+export const UnitItemsPanel = memo(function UnitItemsPanel({
   unidade,
   servicoFilterActive,
   onlyMatchingService,
@@ -448,7 +454,7 @@ export function UnitItemsPanel({
                               {metricas.diferenca > 0 ? "+" : ""}
                               {formatCurrencyBRL(metricas.diferenca)}
                               {metricas.percentualDiferenca !== null
-                                ? ` (${metricas.percentualDiferenca > 0 ? "+" : ""}${metricas.percentualDiferenca.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)`
+                                ? ` (${metricas.percentualDiferenca > 0 ? "+" : ""}${PERCENT_FMT.format(metricas.percentualDiferenca)}%)`
                                 : ""}
                             </div>
                           )}
@@ -531,4 +537,4 @@ export function UnitItemsPanel({
       </div>
     </div>
   );
-}
+});

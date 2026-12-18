@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -21,10 +22,18 @@ import {
 } from "lucide-react";
 import { formatCurrencyBRL, formatDateBR } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
-import { UNIDADE_CATEGORIAS } from "@/types/domain";
+import { UNIDADE_CATEGORIAS } from "@/types/constants";
 import { useSessionUser } from "@/components/AppShell";
 import { ConfirmModal } from "@/components/ConfirmModal";
-import { UnidadeFormModal } from "@/components/cadastro-unidades/UnidadeFormModal";
+import { useMediaQuery } from "@/hooks/useIsDesktop";
+
+const UnidadeFormModal = dynamic(
+  () =>
+    import("@/components/cadastro-unidades/UnidadeFormModal").then(
+      (mod) => mod.UnidadeFormModal
+    ),
+  { ssr: false }
+);
 import {
   isUnidadeAtiva,
   normalizeSearchPT,
@@ -55,9 +64,24 @@ export function CadastroUnidadesClient({
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  const isDesktop = useMediaQuery("(min-width: 1024px)", true);
+
   // Filtros
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [tipoFilter, setTipoFilter] = useState("TODOS");
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setDebouncedSearchQuery("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("TODAS");
   const [contratoFilter, setContratoFilter] = useState("TODOS");
 
@@ -155,7 +179,7 @@ export function CadastroUnidadesClient({
   }, [unidades]);
 
   const filteredUnidades = useMemo(() => {
-    const q = normalizeSearchPT(searchQuery);
+    const q = normalizeSearchPT(debouncedSearchQuery);
 
     return unidades.filter((u) => {
       const ativa = isUnidadeAtiva(u);
@@ -182,7 +206,7 @@ export function CadastroUnidadesClient({
 
       return true;
     });
-  }, [unidades, searchQuery, tipoFilter, statusFilter, contratoFilter]);
+  }, [unidades, debouncedSearchQuery, tipoFilter, statusFilter, contratoFilter]);
 
   const hasActiveFilters =
     searchQuery.trim() !== "" ||
@@ -617,9 +641,9 @@ export function CadastroUnidadesClient({
           )}
         </div>
       ) : (
-        <>
-          {/* Tabela Desktop */}
-          <div className="hidden lg:block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        isDesktop ? (
+          /* Tabela Desktop */
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-sm">
                 <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -750,9 +774,9 @@ export function CadastroUnidadesClient({
               </table>
             </div>
           </div>
-
-          {/* Cards Mobile / Tablet */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:hidden">
+        ) : (
+          /* Cards Mobile / Tablet */
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {filteredUnidades.map((u) => {
               const ativa = isUnidadeAtiva(u);
               return (
@@ -855,31 +879,33 @@ export function CadastroUnidadesClient({
               );
             })}
           </div>
-        </>
+        )
       )}
 
       {/* Modal Criar / Editar Unidade */}
-      <UnidadeFormModal
-        open={formModalOpen}
-        unidade={editingUnidade}
-        contratosSugeridos={contratosDisponiveis}
-        onClose={() => setFormModalOpen(false)}
-        onSaved={async (msg) => {
-          setFeedback(msg);
-          await loadUnidades({ silent: true });
-        }}
-      />
+      {formModalOpen ? (
+        <UnidadeFormModal
+          open
+          unidade={editingUnidade}
+          contratosSugeridos={contratosDisponiveis}
+          onClose={() => setFormModalOpen(false)}
+          onSaved={async (msg) => {
+            setFeedback(msg);
+            await loadUnidades({ silent: true });
+          }}
+        />
+      ) : null}
 
       {/* Modal Confirmação Ativo Sim / Não */}
-      <ConfirmModal
-        open={toggleTarget !== null}
-        title={
-          toggleTarget && isUnidadeAtiva(toggleTarget)
-            ? "Inativar Unidade (Ativo = Não)?"
-            : "Reativar Unidade (Ativo = Sim)?"
-        }
-        description={
-          toggleTarget ? (
+      {toggleTarget ? (
+        <ConfirmModal
+          open
+          title={
+            isUnidadeAtiva(toggleTarget)
+              ? "Inativar Unidade (Ativo = Não)?"
+              : "Reativar Unidade (Ativo = Sim)?"
+          }
+          description={
             isUnidadeAtiva(toggleTarget) ? (
               <div className="space-y-2">
                 <p>
@@ -915,26 +941,24 @@ export function CadastroUnidadesClient({
                 </p>
               </div>
             )
-          ) : null
-        }
-        confirmLabel={
-          toggleTarget && isUnidadeAtiva(toggleTarget)
-            ? "Confirmar Inativação (Não)"
-            : "Confirmar Reativação (Sim)"
-        }
-        variant={
-          toggleTarget && isUnidadeAtiva(toggleTarget) ? "warning" : "primary"
-        }
-        loading={toggleLoading}
-        error={toggleError}
-        onCancel={() => {
-          if (!toggleLoading) {
-            setToggleTarget(null);
-            setToggleError(null);
           }
-        }}
-        onConfirm={handleConfirmToggleAtivo}
-      />
+          confirmLabel={
+            isUnidadeAtiva(toggleTarget)
+              ? "Confirmar Inativação (Não)"
+              : "Confirmar Reativação (Sim)"
+          }
+          variant={isUnidadeAtiva(toggleTarget) ? "warning" : "primary"}
+          loading={toggleLoading}
+          error={toggleError}
+          onCancel={() => {
+            if (!toggleLoading) {
+              setToggleTarget(null);
+              setToggleError(null);
+            }
+          }}
+          onConfirm={handleConfirmToggleAtivo}
+        />
+      ) : null}
     </div>
   );
 }

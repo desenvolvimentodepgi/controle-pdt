@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { RoleSubject } from "@/lib/permissions";
-import type { Role } from "@/types/domain";
-import { ROLES } from "@/types/domain";
+import type { Role } from "@/types/constants";
+import { ROLES } from "@/types/constants";
 
 export interface RoleGuardProps {
   user: RoleSubject;

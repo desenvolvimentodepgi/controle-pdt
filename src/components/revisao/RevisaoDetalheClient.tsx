@@ -1,6 +1,7 @@
 ﻿"use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -46,23 +47,15 @@ import {
   isRevisaoSetor,
 } from "@/lib/permissions";
 import { computeRevisaoSla } from "@/lib/sla-revisao";
-import { RESULTADO_RETORNO } from "@/types/domain";
+import { RESULTADO_RETORNO } from "@/types/constants";
 import { useSessionUser } from "@/components/AppShell";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { StatusBadge } from "@/components/StatusBadge";
 import { AuditLogTimeline } from "@/components/revisao/AuditLogTimeline";
 import { ComparativoItensSection } from "@/components/revisao/ComparativoItensSection";
-import { ItemRevisaoModal } from "@/components/revisao/ItemRevisaoModal";
-import { RevisaoHeaderModal } from "@/components/revisao/RevisaoHeaderModal";
 import { RevisaoStepper } from "@/components/revisao/RevisaoStepper";
-import {
-  ConcluirRevisaoModal,
-  CorrigirPosLockModal,
-  DevolverSetorModal,
-  EnviarGcgModal,
-  EnviarRevisaoModal,
-  IniciarComparacaoModal,
-} from "@/components/revisao/WorkflowModals";
+import type { RevisaoHeaderModalProps } from "@/components/revisao/RevisaoHeaderModal";
+import type { ItemRevisaoModalProps } from "@/components/revisao/ItemRevisaoModal";
 import {
   type ConclusaoResumo,
   type ItemRevisaoDetalhe,
@@ -71,6 +64,39 @@ import {
   computeTotalsForItems,
   formatDeltaBRL,
 } from "@/components/revisao/types";
+
+const RevisaoHeaderModal = dynamic<RevisaoHeaderModalProps>(
+  () => import("@/components/revisao/RevisaoHeaderModal").then((m) => m.RevisaoHeaderModal),
+  { ssr: false }
+);
+const ItemRevisaoModal = dynamic<ItemRevisaoModalProps>(
+  () => import("@/components/revisao/ItemRevisaoModal").then((m) => m.ItemRevisaoModal),
+  { ssr: false }
+);
+const EnviarRevisaoModal = dynamic(
+  () => import("@/components/revisao/WorkflowModals").then((m) => m.EnviarRevisaoModal),
+  { ssr: false }
+);
+const EnviarGcgModal = dynamic(
+  () => import("@/components/revisao/WorkflowModals").then((m) => m.EnviarGcgModal),
+  { ssr: false }
+);
+const IniciarComparacaoModal = dynamic(
+  () => import("@/components/revisao/WorkflowModals").then((m) => m.IniciarComparacaoModal),
+  { ssr: false }
+);
+const ConcluirRevisaoModal = dynamic(
+  () => import("@/components/revisao/WorkflowModals").then((m) => m.ConcluirRevisaoModal),
+  { ssr: false }
+);
+const CorrigirPosLockModal = dynamic(
+  () => import("@/components/revisao/WorkflowModals").then((m) => m.CorrigirPosLockModal),
+  { ssr: false }
+);
+const DevolverSetorModal = dynamic(
+  () => import("@/components/revisao/WorkflowModals").then((m) => m.DevolverSetorModal),
+  { ssr: false }
+);
 
 function normalizeText(value: string | null | undefined): string {
   if (!value) return "";
@@ -103,7 +129,15 @@ export function RevisaoDetalheClient({
   // Filtros internos da revisão
   const [unidadeFilter, setUnidadeFilter] = useState("");
   const [itemSearch, setItemSearch] = useState("");
+  const [debouncedItemSearch, setDebouncedItemSearch] = useState("");
   const [resultadoFilter, setResultadoFilter] = useState("");
+
+  useEffect(() => {
+    const trimmed = itemSearch.trim();
+    if (trimmed === debouncedItemSearch) return;
+    const timer = setTimeout(() => setDebouncedItemSearch(trimmed), 150);
+    return () => clearTimeout(timer);
+  }, [itemSearch, debouncedItemSearch]);
 
   // Modais de edição aberta
   const [headerModalOpen, setHeaderModalOpen] = useState(false);
@@ -243,7 +277,7 @@ export function RevisaoDetalheClient({
 
   // Itens exibidos na tabela (após unidade + busca + filtro resultado)
   const filteredItens = useMemo(() => {
-    const term = normalizeText(itemSearch);
+    const term = normalizeText(debouncedItemSearch);
     return itensEscopoUnidade.filter((item) => {
       if (resultadoFilter && item.resultadoRetorno !== resultadoFilter) {
         return false;
@@ -261,7 +295,7 @@ export function RevisaoDetalheClient({
       ];
       return fields.some((f) => normalizeText(f).includes(term));
     });
-  }, [itensEscopoUnidade, itemSearch, resultadoFilter]);
+  }, [itensEscopoUnidade, debouncedItemSearch, resultadoFilter]);
 
   const latestReturnMotivo = useMemo(() => {
     const found = auditLogs.find((log) => log.action === "RETURN_TO_SECTOR" && log.motivo);
@@ -337,7 +371,7 @@ export function RevisaoDetalheClient({
     );
   }, [allItens, unidadesDoContrato]);
 
-  const itensParaPdf = useMemo(() => {
+  const buildItensParaPdf = useCallback(() => {
     const unitById = new Map(unidadesDoContrato.map((u) => [u.id, u]));
     return allItens.map((item) => {
       const unitInfo = unitById.get(item.unidadeId);
@@ -370,7 +404,7 @@ export function RevisaoDetalheClient({
       const { generateRevisaoPdf } = await import("@/lib/pdf-revisao");
       await generateRevisaoPdf({
         revisao,
-        itens: itensParaPdf,
+        itens: buildItensParaPdf(),
         unidadeFiltroId: hasUnitFilter ? unidadeFilter : undefined,
       });
     } finally {
@@ -385,7 +419,7 @@ export function RevisaoDetalheClient({
       const { generateRetornoParcialNegadoPdf } = await import("@/lib/pdf-revisao");
       await generateRetornoParcialNegadoPdf({
         revisao,
-        itens: itensParaPdf,
+        itens: buildItensParaPdf(),
         unidadeFiltroId: hasUnitFilter ? unidadeFilter : undefined,
       });
     } finally {
@@ -437,7 +471,7 @@ export function RevisaoDetalheClient({
     }
   }
 
-  function handleItemReturnSaved(updatedItem: ItemRevisaoDetalhe) {
+  const handleItemReturnSaved = useCallback((updatedItem: ItemRevisaoDetalhe) => {
     setData((prev) => {
       if (!prev) return prev;
       const nextItens = prev.itens.map((it) =>
@@ -449,7 +483,23 @@ export function RevisaoDetalheClient({
         totais: computeTotalsForItems(nextItens),
       };
     });
-  }
+  }, []);
+
+  const handleEditItem = useCallback((item: ItemRevisaoDetalhe) => {
+    setItemToEdit(item);
+    setItemModalOpen(true);
+  }, []);
+
+  const handleRemoveItem = useCallback((item: ItemRevisaoDetalhe) => {
+    setRemoveError(null);
+    setItemToRemove(item);
+  }, []);
+
+  const handleCorrectItem = useCallback((item: ItemRevisaoDetalhe) => {
+    setCorrigirInitialTab("item");
+    setCorrigirInitialItem(item);
+    setCorrigirOpen(true);
+  }, []);
 
   if (loading) {
     return (
@@ -1304,197 +1354,205 @@ export function RevisaoDetalheClient({
         canEditOpen={allowEditOpen}
         canRegisterReturn={allowRegisterReturn}
         canPostLockCorrect={allowPostLockCorrect}
-        onEditItem={(item) => {
-          setItemToEdit(item);
-          setItemModalOpen(true);
-        }}
-        onRemoveItem={(item) => {
-          setRemoveError(null);
-          setItemToRemove(item);
-        }}
-        onCorrectItem={(item) => {
-          setCorrigirInitialTab("item");
-          setCorrigirInitialItem(item);
-          setCorrigirOpen(true);
-        }}
+        onEditItem={handleEditItem}
+        onRemoveItem={handleRemoveItem}
+        onCorrectItem={handleCorrectItem}
         onReturnSaved={handleItemReturnSaved}
       />
 
       {/* Timeline de Auditoria */}
       <AuditLogTimeline logs={auditLogs} />
 
-      {/* Modais de Edição Aberta */}
-      <RevisaoHeaderModal
-        open={headerModalOpen}
-        revisao={revisao}
-        onClose={() => setHeaderModalOpen(false)}
-        onSaved={async () => {
-          setActionBanner("Cabeçalho da revisão atualizado com sucesso.");
-          await fetchRevisao(true);
-        }}
-      />
+      {/* Modais de Edição Aberta (montados apenas quando abertos) */}
+      {headerModalOpen ? (
+        <RevisaoHeaderModal
+          open={headerModalOpen}
+          revisao={revisao}
+          onClose={() => setHeaderModalOpen(false)}
+          onSaved={async () => {
+            setActionBanner("Cabeçalho da revisão atualizado com sucesso.");
+            await fetchRevisao(true);
+          }}
+        />
+      ) : null}
 
-      <ItemRevisaoModal
-        open={itemModalOpen}
-        revisaoId={revisao.id}
-        unidadesDoContrato={unidadesDoContrato}
-        itemToEdit={itemToEdit}
-        defaultUnidadeId={
-          hasUnitFilter
-            ? unidadeFilter
-            : unidadesImpactadas.length === 1
-              ? unidadesImpactadas[0].id
-              : undefined
-        }
-        onClose={() => {
-          setItemModalOpen(false);
-          setItemToEdit(null);
-        }}
-        onSaved={async () => {
-          setActionBanner(
-            itemToEdit
-              ? "Item da revisão atualizado."
-              : "Novo item adicionado à revisão."
-          );
-          await fetchRevisao(true);
-        }}
-      />
+      {itemModalOpen ? (
+        <ItemRevisaoModal
+          open={itemModalOpen}
+          revisaoId={revisao.id}
+          unidadesDoContrato={unidadesDoContrato}
+          itemToEdit={itemToEdit}
+          defaultUnidadeId={
+            hasUnitFilter
+              ? unidadeFilter
+              : unidadesImpactadas.length === 1
+                ? unidadesImpactadas[0].id
+                : undefined
+          }
+          onClose={() => {
+            setItemModalOpen(false);
+            setItemToEdit(null);
+          }}
+          onSaved={async () => {
+            setActionBanner(
+              itemToEdit
+                ? "Item da revisão atualizado."
+                : "Novo item adicionado à revisão."
+            );
+            await fetchRevisao(true);
+          }}
+        />
+      ) : null}
 
-      <ConfirmModal
-        open={Boolean(itemToRemove)}
-        title="Remover item da revisão"
-        description={
-          itemToRemove ? (
+      {itemToRemove ? (
+        <ConfirmModal
+          open
+          title="Remover item da revisão"
+          description={
             <span>
               Deseja remover o item{" "}
               <strong className="text-slate-900">{itemToRemove.descricao}</strong> (
               {itemToRemove.unidade.nome}) desta revisão? A ação ficará registrada no histórico de auditoria.
             </span>
-          ) : null
-        }
-        confirmLabel="Remover item"
-        variant="danger"
-        loading={removeLoading}
-        error={removeError}
-        onCancel={() => {
-          if (!removeLoading) setItemToRemove(null);
-        }}
-        onConfirm={handleRemoveItemConfirm}
-      />
+          }
+          confirmLabel="Remover item"
+          variant="danger"
+          loading={removeLoading}
+          error={removeError}
+          onCancel={() => {
+            if (!removeLoading) setItemToRemove(null);
+          }}
+          onConfirm={handleRemoveItemConfirm}
+        />
+      ) : null}
 
       {/* Modais de Fluxo */}
-      <EnviarRevisaoModal
-        open={enviarOpen}
-        revisao={revisao}
-        totalItens={globalTotais.totalItens}
-        unidadesCount={globalTotais.unidadesCount}
-        onClose={() => setEnviarOpen(false)}
-        onSuccess={async () => {
-          setActionBanner(
-            "Solicitação finalizada e travada. Status alterado para Aguardando Resposta."
-          );
-          await fetchRevisao(true);
-        }}
-      />
+      {enviarOpen ? (
+        <EnviarRevisaoModal
+          open
+          revisao={revisao}
+          totalItens={globalTotais.totalItens}
+          unidadesCount={globalTotais.unidadesCount}
+          onClose={() => setEnviarOpen(false)}
+          onSuccess={async () => {
+            setActionBanner(
+              "Solicitação finalizada e travada. Status alterado para Aguardando Resposta."
+            );
+            await fetchRevisao(true);
+          }}
+        />
+      ) : null}
 
-      <EnviarGcgModal
-        open={enviarGcgOpen}
-        revisao={revisao}
-        onClose={() => setEnviarGcgOpen(false)}
-        onSuccess={async () => {
-          setActionBanner(
-            "Envio para a GCG registrado. Botão de Retorno Contrato Assinado habilitado."
-          );
-          await fetchRevisao(true);
-        }}
-      />
+      {enviarGcgOpen ? (
+        <EnviarGcgModal
+          open
+          revisao={revisao}
+          onClose={() => setEnviarGcgOpen(false)}
+          onSuccess={async () => {
+            setActionBanner(
+              "Envio para a GCG registrado. Botão de Retorno Contrato Assinado habilitado."
+            );
+            await fetchRevisao(true);
+          }}
+        />
+      ) : null}
 
-      <IniciarComparacaoModal
-        open={iniciarCompOpen}
-        revisao={revisao}
-        onClose={() => setIniciarCompOpen(false)}
-        onSuccess={async () => {
-          setActionBanner(
-            "Retorno do contrato assinado registrado. Revisão liberada para comparação item a item."
-          );
-          await fetchRevisao(true);
-        }}
-      />
+      {iniciarCompOpen ? (
+        <IniciarComparacaoModal
+          open
+          revisao={revisao}
+          onClose={() => setIniciarCompOpen(false)}
+          onSuccess={async () => {
+            setActionBanner(
+              "Retorno do contrato assinado registrado. Revisão liberada para comparação item a item."
+            );
+            await fetchRevisao(true);
+          }}
+        />
+      ) : null}
 
-      <ConcluirRevisaoModal
-        open={concluirOpen}
-        revisao={revisao}
-        itens={allItens}
-        unidadesImpactadas={unidadesImpactadas}
-        onClose={() => setConcluirOpen(false)}
-        onConfirm={async ({ atualizarAditivoUnidades, novaVigencia }) => {
-          const response = await fetch(`/api/revisoes/${revisao.id}/concluir`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ atualizarAditivoUnidades, novaVigencia }),
-          });
-          const payload = (await response.json().catch(() => ({}))) as {
-            resumo?: ConclusaoResumo;
-            error?: string;
-          };
-          if (!response.ok || !payload.resumo) {
-            throw new Error(payload.error || "Não foi possível concluir a revisão.");
-          }
-          setConclusaoBanner(payload.resumo);
-          setActionBanner(
-            "Revisão concluída e aplicada ao Plano de Trabalho com sucesso!"
-          );
-          await fetchRevisao(true);
-          return payload.resumo;
-        }}
-      />
+      {concluirOpen ? (
+        <ConcluirRevisaoModal
+          open
+          revisao={revisao}
+          itens={allItens}
+          unidadesImpactadas={unidadesImpactadas}
+          onClose={() => setConcluirOpen(false)}
+          onConfirm={async ({ atualizarAditivoUnidades, novaVigencia }) => {
+            const response = await fetch(`/api/revisoes/${revisao.id}/concluir`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ atualizarAditivoUnidades, novaVigencia }),
+            });
+            const payload = (await response.json().catch(() => ({}))) as {
+              resumo?: ConclusaoResumo;
+              error?: string;
+            };
+            if (!response.ok || !payload.resumo) {
+              throw new Error(payload.error || "Não foi possível concluir a revisão.");
+            }
+            setConclusaoBanner(payload.resumo);
+            setActionBanner(
+              "Revisão concluída e aplicada ao Plano de Trabalho com sucesso!"
+            );
+            await fetchRevisao(true);
+            return payload.resumo;
+          }}
+        />
+      ) : null}
 
       {/* Modais Exclusivos Analista Pós-Finalização */}
-      <CorrigirPosLockModal
-        open={corrigirOpen && allowPostLockCorrect}
-        revisao={revisao}
-        itens={allItens}
-        unidadesDoContrato={unidadesDoContrato}
-        initialTab={corrigirInitialTab}
-        initialItem={corrigirInitialItem}
-        onClose={() => setCorrigirOpen(false)}
-        onCorrected={async () => {
-          setActionBanner("Correção pós-finalização registrada na auditoria.");
-          await fetchRevisao(true);
-        }}
-      />
+      {corrigirOpen && allowPostLockCorrect ? (
+        <CorrigirPosLockModal
+          open
+          revisao={revisao}
+          itens={allItens}
+          unidadesDoContrato={unidadesDoContrato}
+          initialTab={corrigirInitialTab}
+          initialItem={corrigirInitialItem}
+          onClose={() => setCorrigirOpen(false)}
+          onCorrected={async () => {
+            setActionBanner("Correção pós-finalização registrada na auditoria.");
+            await fetchRevisao(true);
+          }}
+        />
+      ) : null}
 
-      <DevolverSetorModal
-        open={devolverOpen}
-        revisao={revisao}
-        itens={allItens}
-        onClose={() => setDevolverOpen(false)}
-        onSuccess={async () => {
-          setActionBanner(
-            "Revisão devolvida ao setor com os motivos registrados por linha."
-          );
-          await fetchRevisao(true);
-        }}
-      />
+      {devolverOpen ? (
+        <DevolverSetorModal
+          open
+          revisao={revisao}
+          itens={allItens}
+          onClose={() => setDevolverOpen(false)}
+          onSuccess={async () => {
+            setActionBanner(
+              "Revisão devolvida ao setor com os motivos registrados por linha."
+            );
+            await fetchRevisao(true);
+          }}
+        />
+      ) : null}
 
-      <ConfirmModal
-        open={archiveOpen}
-        title="Arquivar revisão"
-        description={
-          <span>
-            Deseja arquivar a revisão{" "}
-            <strong className="text-slate-900">{revisao.tituloReferencia}</strong>? Ela deixará de aparecer nas listagens ativas, preservando os registros no banco.
-          </span>
-        }
-        confirmLabel="Arquivar revisão"
-        variant="danger"
-        loading={archiveLoading}
-        error={archiveError}
-        onCancel={() => {
-          if (!archiveLoading) setArchiveOpen(false);
-        }}
-        onConfirm={handleArchiveConfirm}
-      />
+      {archiveOpen ? (
+        <ConfirmModal
+          open
+          title="Arquivar revisão"
+          description={
+            <span>
+              Deseja arquivar a revisão{" "}
+              <strong className="text-slate-900">{revisao.tituloReferencia}</strong>? Ela deixará de aparecer nas listagens ativas, preservando os registros no banco.
+            </span>
+          }
+          confirmLabel="Arquivar revisão"
+          variant="danger"
+          loading={archiveLoading}
+          error={archiveError}
+          onCancel={() => {
+            if (!archiveLoading) setArchiveOpen(false);
+          }}
+          onConfirm={handleArchiveConfirm}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { roundCurrency, STATUS_REVISAO_LABELS } from "@/lib/format";
-import { STATUS_REVISAO, type StatusRevisao } from "@/types/domain";
+import { STATUS_REVISAO, type StatusRevisao } from "@/types/constants";
 import type {
   ProximoVencimentoItem,
   RadarRevisoesData,

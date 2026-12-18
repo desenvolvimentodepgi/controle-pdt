@@ -1,5 +1,5 @@
 import { STATUS_ENVIO_SEI_LABELS } from "@/lib/format";
-import { STATUS_ENVIO_SEI, type StatusEnvioSei } from "@/types/domain";
+import { STATUS_ENVIO_SEI, type StatusEnvioSei } from "@/types/constants";
 
 const MS_PER_DAY = 86_400_000;
 

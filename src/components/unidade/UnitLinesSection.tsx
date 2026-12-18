@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useMediaQuery } from "@/hooks/useIsDesktop";
 import {
   Archive,
   FileEdit,
@@ -28,11 +29,16 @@ import {
   CUSTEIOS,
   STATUS_CONTRATO,
   type SessionUser,
-} from "@/types/domain";
+} from "@/types/constants";
 import { RoleGuard } from "@/components/RoleGuard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { LinhaContratacao, camposContratuais } from "@/components/contratos/LinhaContratacao";
 import { normalizeSearchText, type LinhaPdtRecord } from "./types";
+
+const PERCENT_FMT = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
 
 export interface UnitLinesSectionProps {
   linhas: LinhaPdtRecord[];
@@ -55,22 +61,40 @@ export function UnitLinesSection({
   onEditObservacao,
   onArchiveLinha,
 }: UnitLinesSectionProps) {
+  const isDesktop = useMediaQuery("(min-width: 1280px)", true);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [custeioFilter, setCusteioFilter] = useState<string>("TODOS");
   const [statusFilter, setStatusFilter] = useState<string>("TODOS");
   const [expandedObsIds, setExpandedObsIds] = useState<Record<string, boolean>>(
     {}
   );
 
+  useEffect(() => {
+    if (!search.trim()) {
+      setDebouncedSearch("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const canFullEdit = canCreateEditLinhaFull(user);
   const canEditObs = canEditLinhaContractFields(user);
   const canContractOnlyEdit = !canFullEdit && canEditObs;
   const directorMode = isDirector(user);
 
-  const filteredLinhas = useMemo(() => {
-    const query = normalizeSearchText(search);
+  const linhasComCampos = useMemo(
+    () => linhas.map((linha) => ({ linha, campos: camposContratuais(linha) })),
+    [linhas]
+  );
 
-    return linhas.map((linha) => ({ linha, campos: camposContratuais(linha) })).filter(({ linha, campos }) => {
+  const filteredLinhas = useMemo(() => {
+    const query = normalizeSearchText(debouncedSearch);
+
+    return linhasComCampos.filter(({ linha, campos }) => {
       if (custeioFilter !== "TODOS" && linha.custeio !== custeioFilter) {
         return false;
       }
@@ -95,7 +119,7 @@ export function UnitLinesSection({
 
       return true;
     });
-  }, [linhas, search, custeioFilter, statusFilter]);
+  }, [linhasComCampos, debouncedSearch, custeioFilter, statusFilter]);
 
   const filteredTotal = useMemo(() => {
     const sum = filteredLinhas.reduce(
@@ -112,6 +136,7 @@ export function UnitLinesSection({
 
   function clearFilters() {
     setSearch("");
+    setDebouncedSearch("");
     setCusteioFilter("TODOS");
     setStatusFilter("TODOS");
   }
@@ -268,9 +293,9 @@ export function UnitLinesSection({
           </button>
         </div>
       ) : (
-        <>
-          {/* Tabela Desktop */}
-          <div className="hidden xl:block overflow-x-auto">
+        isDesktop ? (
+          /* Tabela Desktop */
+          <div className="overflow-x-auto">
             <table className="w-full table-auto border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
@@ -381,7 +406,7 @@ export function UnitLinesSection({
                                 {metricas.diferenca > 0 ? "+" : ""}
                                 {formatCurrencyBRL(metricas.diferenca)}
                                 {metricas.percentualDiferenca !== null
-                                  ? ` (${metricas.percentualDiferenca > 0 ? "+" : ""}${metricas.percentualDiferenca.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%)`
+                                  ? ` (${metricas.percentualDiferenca > 0 ? "+" : ""}${PERCENT_FMT.format(metricas.percentualDiferenca)}%)`
                                   : ""}
                               </div>
                             )}
@@ -530,9 +555,9 @@ export function UnitLinesSection({
               </tbody>
             </table>
           </div>
-
-          {/* Cards Mobile / Tablet */}
-          <div className="divide-y divide-slate-200 xl:hidden">
+        ) : (
+          /* Cards Mobile / Tablet */
+          <div className="divide-y divide-slate-200">
             {filteredLinhas.map(({ linha, campos }) => {
               const metricas = derivarMetricasLinha(linha, linha.contratacao);
               return (
@@ -720,7 +745,7 @@ export function UnitLinesSection({
               );
             })}
           </div>
-        </>
+        )
       )}
     </section>
   );

@@ -14,7 +14,7 @@ import {
   STATUS_CONTRATO,
   TIPO_CONTRATO,
   type Custeio,
-} from "@/types/domain";
+} from "@/types/constants";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatDecimalInputBR, type LinhaPdtRecord } from "./types";
 

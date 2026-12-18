@@ -11,7 +11,7 @@ import {
   getEnumLabel,
   roundCurrency,
 } from "@/lib/format";
-import { formatAlteracoesSolicitadas, parseAlteracoesSolicitadas } from "@/types/domain";
+import { formatAlteracoesSolicitadas, parseAlteracoesSolicitadas } from "@/types/constants";
 
 export interface PdfRevisaoInput {
   id: string;
