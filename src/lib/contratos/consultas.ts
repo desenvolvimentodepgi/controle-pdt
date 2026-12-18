@@ -287,11 +287,14 @@ export async function listarProcessos(search: {
   escopo?: string;
 }): Promise<ListaProcessos> {
   const hoje = hojeSaoPaulo();
+  const qTrimmed = search.q.trim().slice(0, 150);
+  if (qTrimmed) {
+    return fetchProcessos(search, hoje);
+  }
   const key = [
     "listar-processos",
     hoje,
     search.escopo ?? "",
-    search.q.trim().slice(0, 150),
     search.modalidade,
     search.etapa,
     search.arquivados ? "1" : "0",
@@ -597,10 +600,13 @@ export async function listarContratos(search: {
   page: number;
 }): Promise<ListaContratos> {
   const hoje = hojeSaoPaulo();
+  const qTrimmed = search.q.trim().slice(0, 150);
+  if (qTrimmed) {
+    return fetchContratos(search, hoje);
+  }
   const key = [
     "listar-contratos",
     hoje,
-    search.q.trim().slice(0, 150),
     search.modalidade,
     search.etapa,
     search.origem,
@@ -1169,16 +1175,16 @@ async function fetchDetalheProcesso(id: string, hoje: string) {
     }));
 
   const contratos = processo.contratos.map((contrato) => {
-    const linhaIds = [
-      ...new Set(
-        contrato.coberturas
-          .map(({ linhaId }) => linhaId)
-          .filter((linhaId): linhaId is string => typeof linhaId === "string" && linhaId.length > 0),
-      ),
-    ];
-    const comparativos = linhaIds
-      .map((linhaId) => {
-        const itens = contrato.coberturas.filter((row) => row.linhaId === linhaId);
+    const coberturasByLinha = new Map<string, typeof contrato.coberturas>();
+    for (const row of contrato.coberturas) {
+      if (row.linhaId) {
+        const list = coberturasByLinha.get(row.linhaId);
+        if (list) list.push(row);
+        else coberturasByLinha.set(row.linhaId, [row]);
+      }
+    }
+    const comparativos = [...coberturasByLinha.entries()]
+      .map(([linhaId, itens]) => {
         const linhaRef = itens[0]?.linha;
         if (!linhaRef) return null;
         const comp = valoresLinha(linhaRef, itens);
@@ -1224,6 +1230,15 @@ async function fetchDetalheProcesso(id: string, hoje: string) {
         })),
       };
     });
+
+    const coberturasByLote = new Map<string, typeof coberturasEnriquecidas>();
+    for (const cob of coberturasEnriquecidas) {
+      if (cob.loteId) {
+        const list = coberturasByLote.get(cob.loteId);
+        if (list) list.push(cob);
+        else coberturasByLote.set(cob.loteId, [cob]);
+      }
+    }
 
     const ordensEnriquecidas = contrato.ordens.map((ordem) => {
       const lu = ordem.loteUnidade;
@@ -1281,7 +1296,7 @@ async function fetchDetalheProcesso(id: string, hoje: string) {
     const lotesEnriquecidos = [...contrato.lotes]
       .sort((a, b) => a.codigo.localeCompare(b.codigo, "pt-BR", { numeric: true }))
       .map((lote) => {
-        const coberturasDoLote = coberturasEnriquecidas.filter((c) => c.loteId === lote.id);
+        const coberturasDoLote = coberturasByLote.get(lote.id) ?? [];
         const unidadesDoLote = lote.unidades.map((lu) => {
           const unidadeNome = lu.sedeEmserh
             ? "Sede EMSERH"
@@ -1451,7 +1466,6 @@ export async function detalharProcesso(id: string) {
     ["detalhar-processo", id, hoje],
     {
       tags: [
-        CACHE_TAGS.CONTRATOS,
         processoTag(id),
         CACHE_TAGS.UNIDADES,
         CACHE_TAGS.LINHAS,
@@ -1524,18 +1538,25 @@ export type SituacaoContratualLinha = {
   historico: ReferenciaAtendimento[];
 };
 
-export async function situacaoContratualLinhas(
-  linhas: { id: string; valorAtual: number; custeio: string }[],
-  hoje = hojeSaoPaulo(),
-): Promise<Map<string, SituacaoContratualLinha>> {
-  if (linhas.length === 0) return new Map();
-  const linhaId = { in: linhas.map(({ id }) => id) };
-  const hojeDate = diaBanco(hoje);
+function groupByLinhaId<T extends { linhaId: string | null }>(rows: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    if (!row.linhaId) continue;
+    const list = map.get(row.linhaId);
+    if (list) list.push(row);
+    else map.set(row.linhaId, [row]);
+  }
+  return map;
+}
 
-  const [coberturas, indenizatorios, itens, lotesUnidades] = await Promise.all([
+async function fetchSituacaoRaw(
+  linhaFilter: { linhaId: { in: string[] } } | { linha: { unidadeId: string; archivedAt: null } },
+  hojeDate: Date,
+) {
+  return Promise.all([
     prisma.coberturaInstrumento.findMany({
       where: {
-        linhaId,
+        ...linhaFilter,
         OR: [
           { contrato: { archivedAt: null } },
           { ordem: { inicio: { lte: hojeDate } } },
@@ -1569,7 +1590,7 @@ export async function situacaoContratualLinhas(
       },
     }),
     prisma.atendimentoIndenizatorio.findMany({
-      where: { linhaId, archivedAt: null },
+      where: { ...linhaFilter, archivedAt: null },
       select: {
         id: true,
         processoId: true,
@@ -1583,7 +1604,7 @@ export async function situacaoContratualLinhas(
       },
     }),
     prisma.itemDisputa.findMany({
-      where: { linhaId, disputa: { processo: { archivedAt: null, legado: false } } },
+      where: { ...linhaFilter, disputa: { processo: { archivedAt: null, legado: false } } },
       select: {
         linhaId: true,
         quantidade: true,
@@ -1603,7 +1624,7 @@ export async function situacaoContratualLinhas(
     }),
     prisma.loteUnidadeInstrumento.findMany({
       where: {
-        linhaId,
+        ...linhaFilter,
         lote: { contrato: { archivedAt: null } },
       },
       select: {
@@ -1646,13 +1667,34 @@ export async function situacaoContratualLinhas(
       },
     }),
   ]);
+}
+
+export async function fetchSituacaoRawPorUnidade(unidadeId: string, hoje = hojeSaoPaulo()) {
+  return fetchSituacaoRaw({ linha: { unidadeId, archivedAt: null } }, diaBanco(hoje));
+}
+
+export function buildSituacoesMap(
+  linhas: { id: string; valorAtual: number; custeio: string }[],
+  raw: Awaited<ReturnType<typeof fetchSituacaoRaw>>,
+  hoje = hojeSaoPaulo(),
+): Map<string, SituacaoContratualLinha> {
+  const [coberturas, indenizatorios, itens, lotesUnidades] = raw;
+  const coberturasByLinha = groupByLinhaId(coberturas);
+  const indenizatoriosByLinha = groupByLinhaId(indenizatorios);
+  const itensByLinha = groupByLinhaId(itens);
+  const lotesUnidadesByLinha = groupByLinhaId(lotesUnidades);
 
   const situacoes = new Map<string, SituacaoContratualLinha>();
   for (const linha of linhas) {
-    const ligacoes = coberturas.filter((row) => row.linhaId === linha.id);
+    const ligacoes = coberturasByLinha.get(linha.id) ?? [];
     const timeline: ReferenciaAtendimento[] = [];
-    for (const id of new Set(ligacoes.map((row) => row.contratoId))) {
-      const rows = ligacoes.filter((row) => row.contratoId === id);
+    const ligacoesPorContrato = new Map<string, typeof ligacoes>();
+    for (const row of ligacoes) {
+      const list = ligacoesPorContrato.get(row.contratoId);
+      if (list) list.push(row);
+      else ligacoesPorContrato.set(row.contratoId, [row]);
+    }
+    for (const rows of ligacoesPorContrato.values()) {
       const [{ contrato }] = rows;
       const legado = contrato.processo.legado;
 
@@ -1707,7 +1749,7 @@ export async function situacaoContratualLinhas(
         comparativo: valoresLinha(linha, rows),
       });
     }
-    for (const lu of lotesUnidades.filter((row) => row.linhaId === linha.id)) {
+    for (const lu of lotesUnidadesByLinha.get(linha.id) ?? []) {
       const contrato = lu.lote.contrato;
       const fim = diaISO(contrato.fimVigencia);
       const ordensAtivas = lu.ordens
@@ -1765,7 +1807,7 @@ export async function situacaoContratualLinhas(
         });
       }
     }
-    for (const indenizatorio of indenizatorios.filter((row) => row.linhaId === linha.id)) {
+    for (const indenizatorio of indenizatoriosByLinha.get(linha.id) ?? []) {
       const qtdInd = indenizatorio.quantidade.toNumber();
       const vuInd = indenizatorio.valorUnitario.toNumber();
       timeline.push({
@@ -1805,9 +1847,8 @@ export async function situacaoContratualLinhas(
     const proximoContrato = timeline
       .filter(({ inicio }) => !inicio || inicio > hoje)
       .sort((a, b) => (a.inicio ?? "9999").localeCompare(b.inicio ?? "9999"))[0];
-    const item = itens.find(
+    const item = (itensByLinha.get(linha.id) ?? []).find(
       (row) =>
-        row.linhaId === linha.id &&
         row.coberturas.length === 0 &&
         row.disputa.tentativas[0]?.resultado !== "FRACASSADA",
     );
@@ -1846,4 +1887,16 @@ export async function situacaoContratualLinhas(
     }
   }
   return situacoes;
+}
+
+export async function situacaoContratualLinhas(
+  linhas: { id: string; valorAtual: number; custeio: string }[],
+  hoje = hojeSaoPaulo(),
+): Promise<Map<string, SituacaoContratualLinha>> {
+  if (linhas.length === 0) return new Map();
+  const raw = await fetchSituacaoRaw(
+    { linhaId: { in: linhas.map(({ id }) => id) } },
+    diaBanco(hoje),
+  );
+  return buildSituacoesMap(linhas, raw, hoje);
 }

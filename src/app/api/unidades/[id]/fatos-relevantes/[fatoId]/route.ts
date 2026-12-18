@@ -80,7 +80,7 @@ export async function PATCH(
     return fato;
   });
 
-  invalidateCacheTags(CACHE_TAGS.UNIDADES, unidadeTag(id), CACHE_TAGS.REVISOES);
+  invalidateCacheTags(unidadeTag(id), CACHE_TAGS.FATOS);
 
   return NextResponse.json({ fatoRelevante: updated });
 }
@@ -140,7 +140,7 @@ export async function DELETE(
     });
   });
 
-  invalidateCacheTags(CACHE_TAGS.UNIDADES, unidadeTag(id), CACHE_TAGS.REVISOES);
+  invalidateCacheTags(unidadeTag(id), CACHE_TAGS.FATOS);
 
   return NextResponse.json({ ok: true, id: fatoId });
 }

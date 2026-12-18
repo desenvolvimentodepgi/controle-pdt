@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { CACHE_TAGS, invalidateCacheTags, unidadeTag } from "@/lib/cache-tags";
-import { getUnidadesPlanoData } from "@/lib/data/unidades";
+import { getCadastroUnidadesData, getUnidadesPlanoData } from "@/lib/data/unidades";
 import { parseDateBR } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
@@ -14,6 +14,11 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const incluirInativas =
     searchParams.get("incluirInativas") === "true" && canManageUnit(auth.user);
+
+  if (incluirInativas && searchParams.get("resumo") === "1") {
+    const resumo = await getCadastroUnidadesData();
+    return NextResponse.json(resumo, { status: 200 });
+  }
 
   const data = await getUnidadesPlanoData({
     q: searchParams.get("q") ?? undefined,

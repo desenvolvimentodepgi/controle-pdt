@@ -1,13 +1,8 @@
 import { Suspense } from "react";
 import { getSessionUser } from "@/lib/auth";
-import { getUnidadesPlanoData } from "@/lib/data/unidades";
+import { getCadastroUnidadesData } from "@/lib/data/unidades";
 import { canManageUnit } from "@/lib/permissions";
-import type { StatusRevisao } from "@/types/domain";
 import { CadastroUnidadesClient } from "@/components/cadastro-unidades/CadastroUnidadesClient";
-import type {
-  CadastroUnidadeItem,
-  CadastroUnidadesResponse,
-} from "@/components/cadastro-unidades/types";
 
 function CadastroUnidadesSkeleton() {
   return (
@@ -50,36 +45,7 @@ async function CadastroUnidadesLoader() {
     return <CadastroUnidadesClient initialData={null} />;
   }
 
-  const raw = await getUnidadesPlanoData({ incluirInativas: true });
-  const unidades: CadastroUnidadeItem[] = raw.unidades.map((u) => ({
-    id: u.id,
-    nome: u.nome,
-    categoria: u.categoria,
-    contratoGestao: u.contratoGestao,
-    aditivoAtual: u.aditivoAtual,
-    vigenciaContratoGestao: u.vigenciaContratoGestao,
-    ativa: u.ativa,
-    archivedAt: u.archivedAt ?? null,
-    createdAt: u.createdAt ?? "",
-    updatedAt: u.updatedAt ?? "",
-    totalLinhas: u.totalLinhas,
-    valorTotalVigente: u.valorTotalVigente,
-    valorRegular: u.valorRegular,
-    valorRegularAnual: u.valorRegularAnual,
-    valorInvestimento: u.valorInvestimento,
-    valorTotalAnualizado: u.valorTotalAnualizado,
-    statusRevisaoMaisRecente:
-      (u.statusRevisaoMaisRecente as StatusRevisao | null) ?? null,
-    ultimaRevisaoId: u.ultimaRevisaoId ?? null,
-    ultimaRevisaoTitulo: u.ultimaRevisaoTitulo ?? null,
-  }));
-
-  const initialData: CadastroUnidadesResponse = {
-    unidades,
-    categoriasDisponiveis: raw.categoriasDisponiveis ?? [],
-    contratosGestaoDisponiveis: raw.contratosGestaoDisponiveis ?? [],
-  };
-
+  const initialData = await getCadastroUnidadesData();
   return <CadastroUnidadesClient initialData={initialData} />;
 }
 

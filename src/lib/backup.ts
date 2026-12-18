@@ -183,7 +183,7 @@ export async function createDatabaseBackup(
     },
   };
 
-  const payloadJson = JSON.stringify(payload, null, 2);
+  const payloadJson = JSON.stringify(payload);
   const sizeBytes = Buffer.byteLength(payloadJson, "utf8");
 
   const created = await prisma.backupSnapshot.create({

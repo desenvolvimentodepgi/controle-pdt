@@ -2,7 +2,7 @@ import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { CACHE_TAGS, userTag } from "@/lib/cache-tags";
+import { userTag } from "@/lib/cache-tags";
 import { prisma } from "@/lib/prisma";
 import { RoleSchema, type Role } from "@/types/domain";
 
@@ -49,7 +49,7 @@ export const getActiveDbUser = cache(
         }),
       ["active-db-user", userId],
       {
-        tags: [CACHE_TAGS.USERS, userTag(userId)],
+        tags: [userTag(userId)],
         revalidate: 60,
       }
     );

@@ -86,7 +86,7 @@ export function CadastroUnidadesClient({
       setError(null);
 
       try {
-        const response = await fetch("/api/unidades?incluirInativas=true", {
+        const response = await fetch("/api/unidades?incluirInativas=true&resumo=1", {
           cache: "no-store",
         });
 

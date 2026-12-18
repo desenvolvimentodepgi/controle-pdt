@@ -2,6 +2,8 @@ import { unstable_cache } from "next/cache";
 import { CACHE_TAGS, unidadeTag } from "@/lib/cache-tags";
 import { contratosHabilitados } from "@/lib/contratos/ambiente";
 import {
+  buildSituacoesMap,
+  fetchSituacaoRawPorUnidade,
   situacaoContratualLinhas,
   type SituacaoContratualLinha,
 } from "@/lib/contratos/consultas";
@@ -10,7 +12,12 @@ import { parseSinalizacoes, roundCurrency } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { computeRevisaoSla } from "@/lib/sla-revisao";
 import type { UnidadesApiResponse } from "@/components/plano-trabalho/types";
+import type {
+  CadastroUnidadeItem,
+  CadastroUnidadesResponse,
+} from "@/components/cadastro-unidades/types";
 import type { UnidadeDetailResponse } from "@/components/unidade/types";
+import type { StatusRevisao } from "@/types/domain";
 import { computeEffectiveApprovedValue } from "@/app/api/revisoes/_helpers";
 import {
   buildLatestRevisionByUnitMap,
@@ -400,6 +407,7 @@ async function fetchUnidadeDetalhe(
     revisoesRaw,
     fatosRelevantes,
     auditLogs,
+    situacaoRaw,
   ] = await Promise.all([
     prisma.unidade.findUnique({
       where: { id },
@@ -582,6 +590,7 @@ async function fetchUnidadeDetalhe(
         createdAt: true,
       },
     }),
+    contratosHabilitados ? fetchSituacaoRawPorUnidade(id) : Promise.resolve(null),
   ]);
 
   if (!unidade) return null;
@@ -589,9 +598,7 @@ async function fetchUnidadeDetalhe(
   const linhas = [...linhasRaw].sort(compareLinhas);
   const totals = computeLinhaTotals(linhas);
   const situacoes =
-    contratosHabilitados && linhas.length > 0
-      ? await situacaoContratualLinhas(linhas)
-      : null;
+    situacaoRaw && linhas.length > 0 ? buildSituacoesMap(linhas, situacaoRaw) : null;
 
   const revisoes = revisoesRaw.map((rev) => {
     const sortedItems = [...rev.itens].sort((a, b) => {
@@ -763,7 +770,6 @@ export async function getUnidadeDetalheData(
     ["unidade-detalhe", id],
     {
       tags: [
-        CACHE_TAGS.UNIDADES,
         unidadeTag(id),
         CACHE_TAGS.LINHAS,
         CACHE_TAGS.REVISOES,
@@ -773,4 +779,91 @@ export async function getUnidadeDetalheData(
     }
   );
   return cached(id);
+}
+
+const loadCadastroUnidadesCached = unstable_cache(
+  async (): Promise<CadastroUnidadesResponse> => {
+    const [unidadesDb, latestRevMap] = await Promise.all([
+      prisma.unidade.findMany({
+        select: {
+          id: true,
+          nome: true,
+          categoria: true,
+          contratoGestao: true,
+          aditivoAtual: true,
+          vigenciaContratoGestao: true,
+          ativa: true,
+          archivedAt: true,
+          createdAt: true,
+          updatedAt: true,
+          linhas: {
+            where: { ativa: true, archivedAt: null },
+            select: {
+              custeio: true,
+              valorAtual: true,
+              ativa: true,
+              archivedAt: true,
+            },
+          },
+        },
+      }),
+      buildLatestRevisionByUnitMap(),
+    ]);
+
+    const categoriasSet = new Set<string>();
+    const contratosSet = new Set<string>();
+
+    const unidades: CadastroUnidadeItem[] = unidadesDb
+      .map((u) => {
+        if (u.categoria) categoriasSet.add(u.categoria);
+        if (u.contratoGestao) contratosSet.add(u.contratoGestao);
+        const totals = computeLinhaTotals(u.linhas);
+        const valorRegularAnual = roundCurrency(totals.valorRegular * 12);
+        const valorTotalAnualizado = roundCurrency(
+          valorRegularAnual + totals.valorInvestimento
+        );
+        const latestRev = latestRevMap.get(u.id);
+        return {
+          id: u.id,
+          nome: u.nome,
+          categoria: u.categoria,
+          contratoGestao: u.contratoGestao,
+          aditivoAtual: u.aditivoAtual,
+          vigenciaContratoGestao: u.vigenciaContratoGestao.toISOString(),
+          ativa: u.ativa,
+          archivedAt: u.archivedAt ? u.archivedAt.toISOString() : null,
+          createdAt: u.createdAt.toISOString(),
+          updatedAt: u.updatedAt.toISOString(),
+          totalLinhas: totals.totalLinhas,
+          valorTotalVigente: totals.valorTotalVigente,
+          valorRegular: totals.valorRegular,
+          valorRegularAnual,
+          valorInvestimento: totals.valorInvestimento,
+          valorTotalAnualizado,
+          statusRevisaoMaisRecente: (latestRev?.statusRevisao ?? null) as StatusRevisao | null,
+          ultimaRevisaoId: latestRev?.id ?? null,
+          ultimaRevisaoTitulo: latestRev?.tituloReferencia ?? null,
+        };
+      })
+      .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+
+    return {
+      unidades,
+      categoriasDisponiveis: Array.from(categoriasSet).sort((a, b) =>
+        a.localeCompare(b, "pt-BR")
+      ),
+      contratosGestaoDisponiveis: Array.from(contratosSet).sort((a, b) =>
+        a.localeCompare(b, "pt-BR", { numeric: true })
+      ),
+    };
+  },
+  ["cadastro-unidades-resumo"],
+  {
+    tags: [CACHE_TAGS.UNIDADES, CACHE_TAGS.LINHAS, CACHE_TAGS.REVISOES],
+    revalidate: 60,
+  }
+);
+
+export async function getCadastroUnidadesData(): Promise<CadastroUnidadesResponse> {
+  return loadCadastroUnidadesCached();
 }

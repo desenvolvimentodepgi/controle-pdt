@@ -351,7 +351,7 @@ async function getUnidadesDoContratoCached(
     },
     ["unidades-do-contrato", contratoGestao],
     {
-      tags: [CACHE_TAGS.UNIDADES, CACHE_TAGS.LINHAS],
+      tags: [CACHE_TAGS.UNIDADES, CACHE_TAGS.LINHAS, CACHE_TAGS.FATOS],
       revalidate: 60,
     }
   );
@@ -533,7 +533,6 @@ async function getRevisaoDetalheBaseCached(
     ["revisao-detalhe", id],
     {
       tags: [
-        CACHE_TAGS.REVISOES,
         revisaoTag(id),
         CACHE_TAGS.UNIDADES,
         CACHE_TAGS.LINHAS,
@@ -599,13 +598,6 @@ const loadRevisoesContratosCached = unstable_cache(
         contratoGestao: true,
         aditivoAtual: true,
         vigenciaContratoGestao: true,
-        _count: {
-          select: {
-            linhas: {
-              where: { archivedAt: null, ativa: true },
-            },
-          },
-        },
         linhas: {
           where: { archivedAt: null, ativa: true },
           orderBy: [{ codigoLinha: "asc" }, { descricao: "asc" }],
@@ -686,7 +678,7 @@ const loadRevisoesContratosCached = unstable_cache(
         }
       }
 
-      const totalLinhas = unidade._count.linhas;
+      const totalLinhas = unidade.linhas.length;
       const valorUnidadeRounded = roundCurrency(valorUnidade);
 
       grupo.totalUnidades += 1;
@@ -742,7 +734,7 @@ const loadRevisoesContratosCached = unstable_cache(
   },
   ["revisoes-contratos-grupos"],
   {
-    tags: [CACHE_TAGS.UNIDADES, CACHE_TAGS.LINHAS],
+    tags: [CACHE_TAGS.UNIDADES, CACHE_TAGS.LINHAS, CACHE_TAGS.FATOS],
     revalidate: 60,
   }
 );

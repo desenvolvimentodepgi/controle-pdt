@@ -104,7 +104,7 @@ export async function POST(
     return fato;
   });
 
-  invalidateCacheTags(CACHE_TAGS.UNIDADES, unidadeTag(id), CACHE_TAGS.REVISOES);
+  invalidateCacheTags(unidadeTag(id), CACHE_TAGS.FATOS);
 
   return NextResponse.json({ fatoRelevante: created }, { status: 201 });
 }

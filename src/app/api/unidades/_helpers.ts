@@ -64,35 +64,36 @@ export function computeLinhaTotals(
 export async function buildLatestRevisionByUnitMap(): Promise<
   Map<string, LatestUnitRevisionInfo>
 > {
-  const revisoes = await prisma.revisaoPdt.findMany({
-    where: { archivedAt: null },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: {
-      id: true,
-      tituloReferencia: true,
-      statusRevisao: true,
-      itens: {
-        where: { archivedAt: null },
-        select: { unidadeId: true },
-      },
-    },
-  });
+  const rows = await prisma.$queryRaw<
+    Array<{
+      unidadeId: string;
+      id: string;
+      tituloReferencia: string;
+      statusRevisao: string;
+    }>
+  >`
+    SELECT DISTINCT ON (i."unidadeId")
+      i."unidadeId" AS "unidadeId",
+      r."id" AS "id",
+      r."tituloReferencia" AS "tituloReferencia",
+      r."statusRevisao" AS "statusRevisao"
+    FROM "ItemRevisaoPdt" i
+    INNER JOIN "RevisaoPdt" r ON r."id" = i."revisaoId"
+    WHERE i."archivedAt" IS NULL
+      AND r."archivedAt" IS NULL
+    ORDER BY i."unidadeId", r."createdAt" DESC, r."id" DESC
+  `;
 
   const validStatuses = new Set<string>(STATUS_REVISAO);
   const latestMap = new Map<string, LatestUnitRevisionInfo>();
 
-  for (const revisao of revisoes) {
-    if (!validStatuses.has(revisao.statusRevisao)) continue;
-    const info: LatestUnitRevisionInfo = {
-      id: revisao.id,
-      tituloReferencia: revisao.tituloReferencia,
-      statusRevisao: revisao.statusRevisao as StatusRevisao,
-    };
-    for (const item of revisao.itens) {
-      if (!latestMap.has(item.unidadeId)) {
-        latestMap.set(item.unidadeId, info);
-      }
-    }
+  for (const row of rows) {
+    if (!validStatuses.has(row.statusRevisao)) continue;
+    latestMap.set(row.unidadeId, {
+      id: row.id,
+      tituloReferencia: row.tituloReferencia,
+      statusRevisao: row.statusRevisao as StatusRevisao,
+    });
   }
 
   return latestMap;

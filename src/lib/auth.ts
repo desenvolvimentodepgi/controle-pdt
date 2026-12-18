@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import type { SessionUser } from "@/types/domain";
 import { RoleSchema } from "@/types/domain";
 
@@ -96,20 +97,21 @@ function extractCookieFromHeader(
   return null;
 }
 
+const getServerSessionCached = cache(async (): Promise<SessionUser | null> => {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(COOKIE_NAME)?.value;
+  return verifySessionToken(token);
+});
+
 /**
  * Reads and verifies the current session cookie from an incoming Request or Next.js cookies().
  */
 export async function getSessionUser(request?: Request): Promise<SessionUser | null> {
-  let token: string | null | undefined;
-
   if (request) {
-    token = extractCookieFromHeader(request.headers.get("cookie"), COOKIE_NAME);
-  } else {
-    const cookieStore = await cookies();
-    token = cookieStore.get(COOKIE_NAME)?.value;
+    const token = extractCookieFromHeader(request.headers.get("cookie"), COOKIE_NAME);
+    return verifySessionToken(token);
   }
-
-  return verifySessionToken(token);
+  return getServerSessionCached();
 }
 
 /** Standard cookie attributes for setting/clearing the pdt_session cookie. */

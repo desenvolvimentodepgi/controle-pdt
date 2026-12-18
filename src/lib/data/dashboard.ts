@@ -19,7 +19,6 @@ import {
 import { prisma } from "@/lib/prisma";
 import {
   buildRadarRevisoes,
-  buildRadarVigenciasFromContratos,
   buildRadarVigenciasFromUnidades,
   computeDaysRemaining,
   getTodayUtcMidnightMs,
@@ -1106,8 +1105,6 @@ export async function getDashboardGerencialData(
     })
     .sort((a, b) => b.valorTotalAnualizado - a.valorTotalAnualizado);
 
-  const radarVigencias = buildRadarVigenciasFromContratos(matrizContratos);
-
   // 8. Matriz Unidades
   const matrizUnidades: MatrizUnidadeRow[] = filteredUnits
     .map((unidade) => {
@@ -1168,7 +1165,12 @@ export async function getDashboardGerencialData(
       )
     : revisoesAtivas;
 
-  const radarRevisoes = buildRadarRevisoes(revisoesNoEscopo);
+  let revisoesEmAndamento = 0;
+  for (const rev of revisoesNoEscopo) {
+    if (rev.statusRevisao !== "CONCLUIDA") {
+      revisoesEmAndamento += 1;
+    }
+  }
   const monitoramentoSla = buildMonitoramentoSla(
     revisoesNoEscopo,
     todayUtcMidnightMs
@@ -1208,8 +1210,8 @@ export async function getDashboardGerencialData(
       valorAnualNaoContratado: roundCurrency(valorAnualNaoContratado),
       totalIndenizatorio,
       valorAnualIndenizatorio: roundCurrency(valorAnualIndenizatorio),
-      revisoesEmAndamento: radarRevisoes.emAndamento,
-      revisoesTotal: radarRevisoes.totalRevisoes,
+      revisoesEmAndamento,
+      revisoesTotal: revisoesNoEscopo.length,
     },
     porTipoUnidade,
     governancaContratual: {
@@ -1222,8 +1224,6 @@ export async function getDashboardGerencialData(
     paretoObjetos,
     paretoServicos,
     paretoLinhas,
-    radarVigencias,
-    radarRevisoes,
     monitoramentoSla,
     matrizContratos,
     matrizUnidades,

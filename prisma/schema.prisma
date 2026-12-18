@@ -46,6 +46,7 @@ model Unidade {
   @@index([categoria])
   @@index([contratoGestao])
   @@index([ativa, archivedAt])
+  @@index([contratoGestao, ativa, archivedAt])
 }
 
 model LinhaPdt {
@@ -78,6 +79,7 @@ model LinhaPdt {
   @@index([unidadeId])
   @@index([custeio])
   @@index([ativa, archivedAt])
+  @@index([unidadeId, ativa, archivedAt])
 }
 
 model HistoricoLinhaPdt {
@@ -97,6 +99,7 @@ model HistoricoLinhaPdt {
   @@index([linhaPdtId])
   @@index([unidadeId])
   @@index([revisaoId])
+  @@index([unidadeId, dataArquivamento])
 }
 
 model RevisaoPdt {
@@ -128,6 +131,7 @@ model RevisaoPdt {
   @@index([statusRevisao])
   @@index([contratoGestao])
   @@index([archivedAt])
+  @@index([archivedAt, createdAt])
 }
 
 model ItemRevisaoPdt {
@@ -165,6 +169,8 @@ model ItemRevisaoPdt {
   @@index([revisaoId])
   @@index([unidadeId])
   @@index([linhaPdtId])
+  @@index([revisaoId, archivedAt])
+  @@index([unidadeId, archivedAt])
 }
 
 model AuditLog {
@@ -185,8 +191,11 @@ model AuditLog {
   createdAt  DateTime    @default(now())
 
   @@index([entityType, entityId])
+  @@index([entityId])
   @@index([revisaoId])
+  @@index([revisaoId, createdAt])
   @@index([unidadeId])
+  @@index([unidadeId, createdAt])
   @@index([createdAt])
 }
 
@@ -203,6 +212,7 @@ model FatoRelevanteUnidade {
 
   @@index([unidadeId])
   @@index([createdAt])
+  @@index([unidadeId, createdAt])
 }
 
 model BackupSnapshot {
@@ -240,6 +250,7 @@ model ProcessoContratacao {
   @@index([sei])
   @@index([origemTentativaId])
   @@index([archivedAt])
+  @@index([archivedAt, legado, createdAt])
 }
 
 model DisputaContratacao {
@@ -319,6 +330,9 @@ model InstrumentoFornecedor {
 
   @@unique([numero, cnpj])
   @@index([processoId])
+  @@index([archivedAt, createdAt])
+  @@index([archivedAt, fimVigencia])
+  @@index([processoId, archivedAt])
 }
 
 model LoteInstrumento {
@@ -412,6 +426,7 @@ model OrdemInstrumento {
   @@unique([contratoId, tipo, numero])
   @@index([loteId])
   @@index([loteUnidadeId])
+  @@index([contratoId, inicio])
 }
 
 model ItemOrdemInstrumento {
@@ -483,6 +498,8 @@ model AtendimentoIndenizatorio {
 
   @@unique([linhaId, tipoOrdem, numeroOrdem])
   @@index([processoId])
+  @@index([linhaId, archivedAt, inicio])
+  @@index([processoId, archivedAt])
 }
 
 model Fiscal {

@@ -264,8 +264,8 @@ export interface DashboardGerencialResponse {
   paretoObjetos: ParetoObjetoItem[];
   paretoServicos: ParetoServicoItem[];
   paretoLinhas: ParetoLinhaDetalhe[];
-  radarVigencias: RadarVigenciasData;
-  radarRevisoes: RadarRevisoesData;
+  radarVigencias?: RadarVigenciasData;
+  radarRevisoes?: RadarRevisoesData;
   monitoramentoSla: MonitoramentoSlaData;
   matrizContratos: MatrizContratoRow[];
   matrizUnidades: MatrizUnidadeRow[];

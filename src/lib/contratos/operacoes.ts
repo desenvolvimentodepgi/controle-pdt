@@ -31,10 +31,14 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-export async function transacaoContratos<T>(run: (db: DbContrato) => Promise<T>, timeout = 30000) {
+export async function transacaoContratos<T>(
+  run: (db: DbContrato) => Promise<T>,
+  timeout = 30000,
+  isolationLevel: Prisma.TransactionIsolationLevel = "Serializable",
+) {
   for (let tentativa = 0; ; tentativa++) {
     try {
-      return await prisma.$transaction(run, { isolationLevel: "Serializable", timeout, maxWait: 10000 });
+      return await prisma.$transaction(run, { isolationLevel, timeout, maxWait: 10000 });
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError)) throw error;
       if (error.code === "P2034" && tentativa < 2) continue;
@@ -1033,6 +1037,7 @@ async function registrarAditivo(db: DbContrato, processoId: string, data: Aditiv
   }
 
   const itensAditivoCreate: Prisma.ItemAditivoInstrumentoCreateWithoutAditivoInput[] = [];
+  const coberturaUpdates: Array<Promise<unknown>> = [];
   for (const item of data.itens) {
     const alteraQtd = data.aditivoQuantidade && item.novaQuantidade !== undefined;
     const alteraVu = data.aditivoValor && item.novoValorUnitario !== undefined;
@@ -1053,14 +1058,16 @@ async function registrarAditivo(db: DbContrato, processoId: string, data: Aditiv
     const finalVu = alteraVu ? new Prisma.Decimal(item.novoValorUnitario!) : vuAnterior;
     const finalVc = finalVu !== null ? finalQtd.mul(finalVu).toDecimalPlaces(2) : vcAnterior;
 
-    await db.coberturaInstrumento.update({
-      where: { id: cob.id },
-      data: {
-        quantidade: finalQtd,
-        valorUnitario: finalVu,
-        valorContrato: finalVc,
-      },
-    });
+    coberturaUpdates.push(
+      db.coberturaInstrumento.update({
+        where: { id: cob.id },
+        data: {
+          quantidade: finalQtd,
+          valorUnitario: finalVu,
+          valorContrato: finalVc,
+        },
+      }),
+    );
 
     itensAditivoCreate.push({
       cobertura: { connect: { id: cob.id } },
@@ -1071,6 +1078,9 @@ async function registrarAditivo(db: DbContrato, processoId: string, data: Aditiv
       valorContratoAnterior: vcAnterior,
       novoValorContrato: finalVc,
     });
+  }
+  if (coberturaUpdates.length > 0) {
+    await Promise.all(coberturaUpdates);
   }
 
   const numero = data.numero?.trim() || `${contrato.aditivos.length + 1}º Aditivo`;
@@ -1392,6 +1402,7 @@ export async function executarAcao(
 
       // Garantir que nenhum item já julgado fique acima da nova quantidade de lotes
       const alocMap = new Map(action.alocacoes.map((a) => [a.disputaId, a.loteNumero]));
+      const clearLoteIds: string[] = [];
       for (const disputa of disputas) {
         const nextLote = alocMap.has(disputa.id) ? alocMap.get(disputa.id)! : disputa.loteNumero;
         if (nextLote !== null && nextLote > action.quantidadeLotes) {
@@ -1400,29 +1411,38 @@ export async function executarAcao(
             !ultima || ultima.resultado === "PENDENTE",
             `O Item ${disputa.codigo} está no Lote ${nextLote} com resultado registrado; aumente a quantidade de lotes.`,
           );
-          await db.disputaContratacao.update({
-            where: { id: disputa.id },
-            data: { loteNumero: null },
-          });
+          clearLoteIds.push(disputa.id);
           mudancasLotes.push({ codigo: disputa.codigo, antes: disputa.loteNumero, depois: null });
         }
       }
 
       auditBefore = { quantidadeLotes: processo.quantidadeLotes };
-      await db.processoContratacao.update({
-        where: { id },
-        data: { quantidadeLotes: action.quantidadeLotes },
-      });
-
+      const loteOps: Array<Promise<unknown>> = [
+        db.processoContratacao.update({
+          where: { id },
+          data: { quantidadeLotes: action.quantidadeLotes },
+        }),
+      ];
+      if (clearLoteIds.length > 0) {
+        loteOps.push(
+          db.disputaContratacao.updateMany({
+            where: { id: { in: clearLoteIds } },
+            data: { loteNumero: null },
+          }),
+        );
+      }
       for (const aloc of action.alocacoes) {
         const disputa = disputasMap.get(aloc.disputaId)!;
         if (disputa.loteNumero !== aloc.loteNumero) {
-          await db.disputaContratacao.update({
-            where: { id: disputa.id },
-            data: { loteNumero: aloc.loteNumero },
-          });
+          loteOps.push(
+            db.disputaContratacao.update({
+              where: { id: disputa.id },
+              data: { loteNumero: aloc.loteNumero },
+            }),
+          );
         }
       }
+      await Promise.all(loteOps);
 
       auditAfter = {
         quantidadeLotes: action.quantidadeLotes,
@@ -1652,6 +1672,7 @@ export async function executarAcao(
       });
 
       if (action.itensValores && action.itensValores.length > 0) {
+        const itemUpdates: Array<Promise<unknown>> = [];
         for (const iv of action.itensValores) {
           if (!itemIdsPermitidos.has(iv.itemId)) continue;
           const nextQtd = iv.quantidade ?? itemIdsPermitidos.get(iv.itemId)!;
@@ -1669,8 +1690,11 @@ export async function executarAcao(
             updateItem.valorLicitado = res.valorLicitado;
           }
           if (Object.keys(updateItem).length > 0) {
-            await db.itemDisputa.update({ where: { id: iv.itemId }, data: updateItem });
+            itemUpdates.push(db.itemDisputa.update({ where: { id: iv.itemId }, data: updateItem }));
           }
+        }
+        if (itemUpdates.length > 0) {
+          await Promise.all(itemUpdates);
         }
       }
 
@@ -1723,10 +1747,12 @@ export async function executarAcao(
       }
       await linhasAtivas(db, todosLinhaIds);
       await conferirSucessor(db, id, todosLinhaIds, hoje);
-      for (const disputa of disputas) {
-        const ultima = disputa.tentativas[0]!;
-        await db.tentativaDisputa.create({ data: { disputaId: disputa.id, rodada: ultima.rodada + 1 } });
-      }
+      await db.tentativaDisputa.createMany({
+        data: disputas.map((disputa) => ({
+          disputaId: disputa.id,
+          rodada: disputa.tentativas[0]!.rodada + 1,
+        })),
+      });
       break;
     }
     case "assinar": {

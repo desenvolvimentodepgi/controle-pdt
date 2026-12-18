@@ -156,6 +156,56 @@ export async function POST(
 
     const allRevisionUnitIds = Array.from(new Set(revisao.itens.map((i) => i.unidadeId)));
 
+    const linhasMap = new Map<
+      string,
+      {
+        id: string;
+        unidadeId: string;
+        descricao: string;
+        custeio: string;
+        valorAtual: number;
+        quantidade: number | null;
+        valorUnitario: number | null;
+        codigoLinha: string | null;
+        area: string | null;
+        unidade: { aditivoAtual: string };
+      }
+    >();
+
+    if (referencedLinhaIds.length > 0) {
+      const linhasDb = await tx.linhaPdt.findMany({
+        where: { id: { in: referencedLinhaIds } },
+        select: {
+          id: true,
+          unidadeId: true,
+          descricao: true,
+          custeio: true,
+          valorAtual: true,
+          quantidade: true,
+          valorUnitario: true,
+          codigoLinha: true,
+          area: true,
+          unidade: { select: { aditivoAtual: true } },
+        },
+      });
+      for (const l of linhasDb) {
+        linhasMap.set(l.id, l);
+      }
+    }
+
+    const historicosToCreate: Array<{
+      linhaPdtId: string;
+      unidadeId: string;
+      revisaoId: string;
+      aditivoReferencia: string;
+      descricaoAnterior: string;
+      custeioAnterior: string;
+      valorAnterior: number;
+    }> = [];
+    const exclusionIds: string[] = [];
+    const updateOps: Array<() => Promise<unknown>> = [];
+    const createOps: Array<() => Promise<unknown>> = [];
+
     for (const item of revisao.itens) {
       if (item.resultadoRetorno === "NEGADO") {
         negadas += 1;
@@ -177,10 +227,7 @@ export async function POST(
       );
 
       if (item.origemItem === "LINHA_ATUAL" && item.linhaPdtId) {
-        const linha = await tx.linhaPdt.findUnique({
-          where: { id: item.linhaPdtId },
-          include: { unidade: true },
-        });
+        const linha = linhasMap.get(item.linhaPdtId);
 
         if (!linha) {
           throw new Error(
@@ -188,90 +235,80 @@ export async function POST(
           );
         }
 
-        await tx.historicoLinhaPdt.create({
-          data: {
-            linhaPdtId: linha.id,
-            unidadeId: linha.unidadeId,
-            revisaoId: revisao.id,
-            aditivoReferencia: linha.unidade.aditivoAtual,
-            descricaoAnterior: linha.descricao,
-            custeioAnterior: linha.custeio,
-            valorAnterior: linha.valorAtual,
-          },
+        historicosToCreate.push({
+          linhaPdtId: linha.id,
+          unidadeId: linha.unidadeId,
+          revisaoId: revisao.id,
+          aditivoReferencia: linha.unidade.aditivoAtual,
+          descricaoAnterior: linha.descricao,
+          custeioAnterior: linha.custeio,
+          valorAnterior: linha.valorAtual,
         });
 
         if (isExclusao) {
-          await tx.linhaPdt.update({
-            where: { id: linha.id },
-            data: {
-              ativa: false,
-              archivedAt: now,
-            },
-          });
+          exclusionIds.push(linha.id);
           excluidas += 1;
         } else {
-          await tx.linhaPdt.update({
-            where: { id: linha.id },
-            data: {
-              valorAtual: novoValor,
-              quantidade: item.quantidade ?? linha.quantidade,
-              valorUnitario: item.valorUnitario ?? linha.valorUnitario,
-              descricao: item.novaNomenclatura?.trim() || item.descricao,
-              custeio: item.custeio,
-              codigoLinha: item.codigoItem ?? linha.codigoLinha,
-              area: item.area || linha.area,
-            },
-          });
+          updateOps.push(() =>
+            tx.linhaPdt.update({
+              where: { id: linha.id },
+              data: {
+                valorAtual: novoValor,
+                quantidade: item.quantidade ?? linha.quantidade,
+                valorUnitario: item.valorUnitario ?? linha.valorUnitario,
+                descricao: item.novaNomenclatura?.trim() || item.descricao,
+                custeio: item.custeio,
+                codigoLinha: item.codigoItem ?? linha.codigoLinha,
+                area: item.area || linha.area,
+              },
+            })
+          );
           atualizadas += 1;
         }
-      } else if (item.origemItem === "SUGESTAO_INCLUSAO" && !isExclusao) {
-        const novaLinha = await tx.linhaPdt.create({
-          data: {
-            unidadeId: item.unidadeId,
-            codigoLinha: item.codigoItem,
-            area: item.area,
-            descricao: item.descricao,
-            custeio: item.custeio,
-            quantidade: item.quantidade,
-            valorUnitario: item.valorUnitario,
-            valorAtual: novoValor,
-            ativa: true,
-          },
-        });
-
-        await tx.itemRevisaoPdt.update({
-          where: { id: item.id },
-          data: {
-            linhaPdtId: novaLinha.id,
-          },
-        });
-
-        incluidas += 1;
       } else if (!isExclusao) {
-        // Fallback if LINHA_ATUAL had no linhaPdtId linked
-        const novaLinha = await tx.linhaPdt.create({
-          data: {
-            unidadeId: item.unidadeId,
-            codigoLinha: item.codigoItem,
-            area: item.area,
-            descricao: item.descricao,
-            custeio: item.custeio,
-            quantidade: item.quantidade,
-            valorUnitario: item.valorUnitario,
-            valorAtual: novoValor,
-            ativa: true,
-          },
-        });
+        createOps.push(async () => {
+          const novaLinha = await tx.linhaPdt.create({
+            data: {
+              unidadeId: item.unidadeId,
+              codigoLinha: item.codigoItem,
+              area: item.area,
+              descricao: item.descricao,
+              custeio: item.custeio,
+              quantidade: item.quantidade,
+              valorUnitario: item.valorUnitario,
+              valorAtual: novoValor,
+              ativa: true,
+            },
+          });
 
-        await tx.itemRevisaoPdt.update({
-          where: { id: item.id },
-          data: {
-            linhaPdtId: novaLinha.id,
-          },
+          await tx.itemRevisaoPdt.update({
+            where: { id: item.id },
+            data: {
+              linhaPdtId: novaLinha.id,
+            },
+          });
         });
-
         incluidas += 1;
       }
+    }
+
+    if (historicosToCreate.length > 0) {
+      await tx.historicoLinhaPdt.createMany({ data: historicosToCreate });
+    }
+
+    if (exclusionIds.length > 0) {
+      await tx.linhaPdt.updateMany({
+        where: { id: { in: exclusionIds } },
+        data: { ativa: false, archivedAt: now },
+      });
+    }
+
+    const CHUNK_SIZE = 8;
+    for (let i = 0; i < updateOps.length; i += CHUNK_SIZE) {
+      await Promise.all(updateOps.slice(i, i + CHUNK_SIZE).map((op) => op()));
+    }
+    for (let i = 0; i < createOps.length; i += CHUNK_SIZE) {
+      await Promise.all(createOps.slice(i, i + CHUNK_SIZE).map((op) => op()));
     }
 
     if ((atualizarAditivoUnidades || novaVigenciaDate) && allRevisionUnitIds.length > 0) {
@@ -325,7 +362,7 @@ export async function POST(
     });
 
     return { revisao: concludedRevisao, resumo };
-  });
+  }, { timeout: 20000 });
 
   invalidateCacheTags(
     CACHE_TAGS.REVISOES,

@@ -148,14 +148,20 @@ export async function POST(
       },
     });
 
-    for (const [itemId, motivoItem] of devolucaoMap.entries()) {
-      await tx.itemRevisaoPdt.update({
-        where: { id: itemId },
-        data: {
-          precisaCorrecao: true,
-          motivoDevolucao: motivoItem,
-        },
-      });
+    const entries = Array.from(devolucaoMap.entries());
+    const CHUNK_SIZE = 10;
+    for (let i = 0; i < entries.length; i += CHUNK_SIZE) {
+      await Promise.all(
+        entries.slice(i, i + CHUNK_SIZE).map(([itemId, motivoItem]) =>
+          tx.itemRevisaoPdt.update({
+            where: { id: itemId },
+            data: {
+              precisaCorrecao: true,
+              motivoDevolucao: motivoItem,
+            },
+          })
+        )
+      );
     }
 
     await recordAuditLog(tx, {
@@ -183,7 +189,7 @@ export async function POST(
     });
 
     return revisao;
-  });
+  }, { timeout: 15000 });
 
   invalidateCacheTags(CACHE_TAGS.REVISOES, revisaoTag(id));
 

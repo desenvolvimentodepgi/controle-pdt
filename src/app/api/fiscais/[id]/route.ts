@@ -86,7 +86,7 @@ export async function PATCH(request: Request, { params }: Context) {
       },
     });
 
-    invalidateCacheTags(CACHE_TAGS.FISCAIS, CACHE_TAGS.CONTRATOS);
+    invalidateCacheTags(CACHE_TAGS.FISCAIS);
 
     return NextResponse.json({
       fiscal: {
