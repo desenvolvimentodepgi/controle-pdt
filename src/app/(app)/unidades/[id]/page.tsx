@@ -31,7 +31,7 @@ async function UnidadeDetalheLoader({
 }) {
   const { id } = await params;
   const data = await getUnidadeDetalheData(id);
-  return <UnidadeDetalheClient id={id} initialData={data} />;
+  return <UnidadeDetalheClient key={id} id={id} initialData={data} />;
 }
 
 export default function UnidadeDetailPage({

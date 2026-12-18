@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -30,7 +30,7 @@ import { useSessionUser } from "@/components/AppShell";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { StatusBadge } from "@/components/StatusBadge";
 
-interface UserRecord {
+export interface UserRecord {
   id: string;
   name: string;
   email: string;
@@ -58,7 +58,11 @@ function formatBytes(bytes: number): string {
   return `${mb.toFixed(2).replace(".", ",")} MB`;
 }
 
-export function UsuariosBackupClient() {
+export function UsuariosBackupClient({
+  initialUsers,
+}: {
+  initialUsers?: UserRecord[];
+} = {}) {
   const currentUser = useSessionUser();
   const isAllowed = canManageUsers(currentUser);
   const canBackup = canManageBackups(currentUser);
@@ -66,9 +70,11 @@ export function UsuariosBackupClient() {
   const [activeTab, setActiveTab] = useState<"usuarios" | "backup">("usuarios");
 
   // Estado Usuários
-  const [users, setUsers] = useState<UserRecord[]>([]);
-  const [usersLoading, setUsersLoading] = useState(true);
+  const [users, setUsers] = useState<UserRecord[]>(() => initialUsers ?? []);
+  const [usersLoading, setUsersLoading] = useState(initialUsers === undefined);
   const [usersError, setUsersError] = useState<string | null>(null);
+  const usersLoadedRef = useRef(initialUsers !== undefined);
+  const usersAbortRef = useRef<AbortController | null>(null);
 
   // Modal Criar/Editar Usuário
   const [userModalOpen, setUserModalOpen] = useState(false);
@@ -94,17 +100,26 @@ export function UsuariosBackupClient() {
 
   // Estado Backup
   const [backups, setBackups] = useState<BackupRecord[]>([]);
-  const [backupsLoading, setBackupsLoading] = useState(true);
+  const [backupsLoading, setBackupsLoading] = useState(false);
   const [backupsError, setBackupsError] = useState<string | null>(null);
   const [creatingBackup, setCreatingBackup] = useState(false);
   const [backupSuccess, setBackupSuccess] = useState<string | null>(null);
+  const backupsLoadedRef = useRef(false);
+  const backupsAbortRef = useRef<AbortController | null>(null);
 
   const loadUsers = useCallback(async () => {
     if (!isAllowed) return;
+    usersAbortRef.current?.abort();
+    const controller = new AbortController();
+    usersAbortRef.current = controller;
+
     setUsersLoading(true);
     setUsersError(null);
     try {
-      const response = await fetch("/api/users", { cache: "no-store" });
+      const response = await fetch("/api/users", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const payload = (await response.json().catch(() => ({}))) as
         | UserRecord[]
         | { users?: UserRecord[]; error?: string };
@@ -122,22 +137,35 @@ export function UsuariosBackupClient() {
         : Array.isArray(payload.users)
         ? payload.users
         : [];
+      usersLoadedRef.current = true;
       setUsers(list);
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
       setUsersError(
         err instanceof Error ? err.message : "Erro ao listar usuários."
       );
     } finally {
-      setUsersLoading(false);
+      if (usersAbortRef.current === controller) {
+        setUsersLoading(false);
+      }
     }
   }, [isAllowed]);
 
   const loadBackups = useCallback(async () => {
     if (!isAllowed) return;
+    backupsAbortRef.current?.abort();
+    const controller = new AbortController();
+    backupsAbortRef.current = controller;
+
     setBackupsLoading(true);
     setBackupsError(null);
     try {
-      const response = await fetch("/api/backup", { cache: "no-store" });
+      const response = await fetch("/api/backup", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       const payload = (await response.json().catch(() => ({}))) as
         | BackupRecord[]
         | { backups?: BackupRecord[]; error?: string };
@@ -155,22 +183,39 @@ export function UsuariosBackupClient() {
         : Array.isArray(payload.backups)
         ? payload.backups
         : [];
+      backupsLoadedRef.current = true;
       setBackups(list);
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
       setBackupsError(
         err instanceof Error ? err.message : "Erro ao carregar backups."
       );
     } finally {
-      setBackupsLoading(false);
+      if (backupsAbortRef.current === controller) {
+        setBackupsLoading(false);
+      }
     }
   }, [isAllowed]);
 
   useEffect(() => {
-    if (isAllowed) {
+    if (isAllowed && !usersLoadedRef.current) {
       void loadUsers();
-      if (canBackup) void loadBackups();
     }
-  }, [isAllowed, canBackup, loadUsers, loadBackups]);
+    return () => {
+      usersAbortRef.current?.abort();
+    };
+  }, [isAllowed, loadUsers]);
+
+  useEffect(() => {
+    if (isAllowed && canBackup && activeTab === "backup" && !backupsLoadedRef.current) {
+      void loadBackups();
+    }
+    return () => {
+      backupsAbortRef.current?.abort();
+    };
+  }, [isAllowed, canBackup, activeTab, loadBackups]);
 
   if (!isAllowed) {
     return (
@@ -448,7 +493,10 @@ export function UsuariosBackupClient() {
             }`}
           >
             <DatabaseBackup className="h-4 w-4" />
-            <span>Backup e Exportação ({backups.length})</span>
+            <span>
+              Backup e Exportação
+              {backupsLoadedRef.current ? ` (${backups.length})` : ""}
+            </span>
           </button>
         </nav>
       </div>

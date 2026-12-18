@@ -10,6 +10,7 @@ import { canManageUnit } from "@/lib/permissions";
 import { labels, modalidades } from "@/lib/contratos/domain";
 import type { ListaContratos } from "@/lib/contratos/consultas";
 import { ContratoExistente } from "./Cadastros";
+import { fetchCatalogoContratacao, getCachedCatalogoContratacao } from "./catalogoCache";
 import { Importacao } from "./Importacao";
 import {
   botao,
@@ -34,7 +35,9 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
   const router = useRouter();
   const gerente = canManageUnit(useSessionUser());
   const [data, setData] = useState<ListaContratos | undefined>(initialData);
-  const [catalogo, setCatalogo] = useState<CatalogoContratacao>();
+  const [catalogo, setCatalogo] = useState<CatalogoContratacao | undefined>(() =>
+    getCachedCatalogoContratacao(),
+  );
   const [q, setQ] = useState("");
   const [modalidade, setModalidade] = useState("");
   const [etapa, setEtapa] = useState("");
@@ -105,7 +108,7 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
     setPainel(painel === value ? null : value);
     if (value === "legado" && !catalogo) {
       setErroCatalogo("");
-      jsonApi<CatalogoContratacao>("/api/contratos/linhas")
+      fetchCatalogoContratacao()
         .then(setCatalogo)
         .catch((error) => setErroCatalogo(error.message));
     }
@@ -322,6 +325,7 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
                             <div className="flex flex-wrap items-center gap-1.5">
                               <Link
                                 href={hrefContrato}
+                                prefetch={false}
                                 className="text-sm font-semibold text-blue-800 hover:underline"
                               >
                                 Contrato {row.numero}
@@ -350,6 +354,7 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
                         ) : (
                           <Link
                             href={"/licitacoes/" + row.processoId}
+                            prefetch={false}
                             className="inline-flex rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 font-semibold text-indigo-800 hover:bg-indigo-100"
                           >
                             Licitação →
@@ -490,6 +495,7 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <Link
                                       href={hrefContrato}
+                                      prefetch={false}
                                       className="font-semibold text-blue-800 hover:underline"
                                     >
                                       Contrato {row.numero}
@@ -529,6 +535,7 @@ export function ContratosHome({ initialData }: { initialData?: ListaContratos } 
                                 ) : (
                                   <Link
                                     href={"/licitacoes/" + row.processoId}
+                                    prefetch={false}
                                     className="inline-flex rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
                                     title={row.objetoProcesso}
                                   >

@@ -180,6 +180,7 @@ export function LicitacoesHome({ initialData }: { initialData?: ListaProcessos }
                     <li key={item.id} className="space-y-2 py-3">
                       <Link
                         href={"/licitacoes/" + item.id}
+                        prefetch={false}
                         className="block break-words text-sm font-semibold text-blue-800 hover:underline"
                       >
                         {item.objeto}
@@ -222,6 +223,7 @@ export function LicitacoesHome({ initialData }: { initialData?: ListaProcessos }
                           <td className="p-3">
                             <Link
                               href={"/licitacoes/" + item.id}
+                              prefetch={false}
                               className="font-semibold text-blue-800 hover:underline"
                             >
                               {item.objeto}

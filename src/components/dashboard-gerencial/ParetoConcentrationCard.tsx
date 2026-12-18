@@ -497,6 +497,7 @@ export function ParetoConcentrationCard({
                       {row.drillDownHref ? (
                         <Link
                           href={row.drillDownHref}
+                          prefetch={false}
                           title="Abrir unidades com este serviço no Plano de Trabalho"
                           aria-label={`Abrir ${row.label} no Plano de Trabalho`}
                           className="mt-0.5 rounded-md p-1 transition-opacity hover:opacity-80"
@@ -747,6 +748,7 @@ export function ParetoConcentrationCard({
                                   <td className="px-3 py-2 whitespace-nowrap text-right">
                                     <Link
                                       href={`/unidades/${linha.unidadeId}`}
+                                      prefetch={false}
                                       className="inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85"
                                       style={{
                                         backgroundColor: "var(--brand-soft)",

@@ -593,6 +593,7 @@ export function ExecutiveFinancialTable({
                       <td className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">
                         <Link
                           href={`/unidades?contratoGestao=${encodeURIComponent(row.contratoGestao)}`}
+                          prefetch={false}
                           className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 transition-colors"
                           title={`Abrir unidades do contrato ${row.contratoGestao}`}
                         >
@@ -610,6 +611,7 @@ export function ExecutiveFinancialTable({
                       <td className="py-2.5 pl-4 pr-3 max-w-[300px]">
                         <Link
                           href={`/unidades/${row.id}`}
+                          prefetch={false}
                           className="font-semibold text-slate-900 hover:text-blue-700 hover:underline line-clamp-1"
                           title={row.nome}
                         >
@@ -658,6 +660,7 @@ export function ExecutiveFinancialTable({
                       <td className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">
                         <Link
                           href={`/unidades/${row.id}`}
+                          prefetch={false}
                           className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 transition-colors"
                           title={`Abrir detalhe de ${row.nome}`}
                         >

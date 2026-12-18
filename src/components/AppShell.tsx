@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ArrowUp,
@@ -17,6 +17,7 @@ import {
   FileText,
   Gavel,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   Moon,
@@ -155,6 +156,18 @@ function getUserInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function NavLinkIndicator() {
+  const { pending } = useLinkStatus();
+  if (!pending) return null;
+  return (
+    <Loader2
+      className="ml-auto h-3.5 w-3.5 shrink-0 animate-spin"
+      style={{ color: "var(--brand)" }}
+      aria-label="Navegando"
+    />
+  );
+}
+
 export interface AppShellProps {
   user: SessionUser;
   children: ReactNode;
@@ -201,11 +214,8 @@ export function AppShell({ user, children }: AppShellProps) {
       await fetch("/api/auth/logout", { method: "POST" });
     } catch {
       // Even if network fails, navigate to login
-    } finally {
-      router.push("/login");
-      router.refresh();
-      setLoggingOut(false);
     }
+    router.replace("/login");
   }
 
   function renderNavGroup(title: string, items: NavItem[]) {
@@ -225,6 +235,7 @@ export function AppShell({ user, children }: AppShellProps) {
             <Link
               key={item.href}
               href={item.href}
+              prefetch={false}
               className={`nav-item w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left ${
                 active ? "active" : ""
               }`}
@@ -236,6 +247,7 @@ export function AppShell({ user, children }: AppShellProps) {
                 }}
               />
               <span className="truncate">{item.label}</span>
+              <NavLinkIndicator />
             </Link>
           );
         })}
@@ -266,6 +278,7 @@ export function AppShell({ user, children }: AppShellProps) {
               {/* Brand Mark */}
               <Link
                 href="/"
+                prefetch={false}
                 className="flex items-center gap-2.5 px-2 pt-0.5 focus:outline-none"
               >
                 <div
@@ -507,6 +520,7 @@ export function AppShell({ user, children }: AppShellProps) {
                         <Link
                           key={item.href}
                           href={item.href}
+                          prefetch={false}
                           onClick={() => setMobileMenuOpen(false)}
                           className={`nav-item flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${
                             active ? "active" : ""
@@ -611,6 +625,7 @@ export function AppShell({ user, children }: AppShellProps) {
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={false}
                 className="flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 py-2 px-0.5 text-[10px] sm:text-[11px] font-medium transition-colors"
                 style={{
                   color: active ? "var(--brand-text)" : "var(--text-muted)",

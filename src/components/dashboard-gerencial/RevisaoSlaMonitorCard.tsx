@@ -518,6 +518,7 @@ export function RevisaoSlaMonitorCard({
                       <td className="py-2.5 px-3 align-top">
                         <Link
                           href={`/revisoes/${item.id}`}
+                          prefetch={false}
                           className="group block min-w-[200px]"
                         >
                           <div className="font-semibold group-hover:underline">
@@ -587,6 +588,7 @@ export function RevisaoSlaMonitorCard({
                       <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
                         <Link
                           href={`/revisoes/${item.id}`}
+                          prefetch={false}
                           className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition-opacity hover:opacity-85"
                           style={{
                             backgroundColor: "var(--bg-inset)",
@@ -613,6 +615,7 @@ export function RevisaoSlaMonitorCard({
                 <Link
                   key={item.id}
                   href={`/revisoes/${item.id}`}
+                  prefetch={false}
                   className="surface-inset block rounded-lg p-3 space-y-2.5 transition-opacity hover:opacity-90"
                 >
                   <div className="flex items-start justify-between gap-2">

@@ -712,6 +712,24 @@ export async function listarCatalogoContratacao(): Promise<CatalogoContratacao> 
   return loadCatalogoContratacaoCached();
 }
 
+const loadUnidadesCatalogoCached = unstable_cache(
+  async (): Promise<UnidadeCatalogo[]> =>
+    prisma.unidade.findMany({
+      where: { ativa: true, archivedAt: null },
+      select: referenciaUnidade,
+      orderBy: { nome: "asc" },
+    }),
+  ["unidades-catalogo"],
+  {
+    tags: [CACHE_TAGS.UNIDADES],
+    revalidate: 60,
+  },
+);
+
+export async function listarUnidadesCatalogo(): Promise<UnidadeCatalogo[]> {
+  return loadUnidadesCatalogoCached();
+}
+
 const loadFiscaisCached = unstable_cache(
   async (includeInactive: boolean): Promise<FiscalRecord[]> => {
     const rows = await prisma.fiscal.findMany({

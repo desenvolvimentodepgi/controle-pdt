@@ -16,6 +16,7 @@ import {
 import { TIPO_FISCAL_LABELS } from "@/lib/contratos/fiscais";
 import type { DetalheProcesso } from "@/lib/contratos/consultas";
 import { ContratoExistente, NovoProcesso } from "./Cadastros";
+import { fetchCatalogoContratacao, getCachedCatalogoContratacao } from "./catalogoCache";
 import {
   FormAditivo,
   FormAssinatura,
@@ -154,7 +155,9 @@ export function ContratosDetalhe({
   const router = useRouter();
   const gerente = canManageUnit(useSessionUser());
   const [dados, setDados] = useState<DetalheProcesso | undefined>(initialData);
-  const [catalogo, setCatalogo] = useState<CatalogoContratacao>();
+  const [catalogo, setCatalogo] = useState<CatalogoContratacao | undefined>(() =>
+    getCachedCatalogoContratacao(),
+  );
   const [erro, setErro] = useState("");
   const [erroCatalogo, setErroCatalogo] = useState("");
   const [ciclo, setCiclo] = useState(0);
@@ -188,7 +191,7 @@ export function ContratosDetalhe({
     setOrdemModalContratoId(contratoId);
     if (!catalogo) {
       setErroCatalogo("");
-      jsonApi<CatalogoContratacao>("/api/contratos/linhas")
+      fetchCatalogoContratacao()
         .then(setCatalogo)
         .catch((error) => setErroCatalogo(error.message));
     }
@@ -198,7 +201,7 @@ export function ContratosDetalhe({
     setForm(form === formulario ? null : formulario);
     if (usaCatalogo && !catalogo) {
       setErroCatalogo("");
-      jsonApi<CatalogoContratacao>("/api/contratos/linhas")
+      fetchCatalogoContratacao()
         .then(setCatalogo)
         .catch((error) => setErroCatalogo(error.message));
     }

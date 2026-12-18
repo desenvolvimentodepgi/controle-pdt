@@ -44,14 +44,13 @@ export function LoginForm({ initialNotice }: { initialNotice?: string | null }) 
           payload.error ||
             "Não foi possível autenticar. Verifique seu e-mail e senha."
         );
+        setLoading(false);
         return;
       }
 
-      router.push(payload.mustChangePassword ? "/trocar-senha" : "/");
-      router.refresh();
+      router.replace(payload.mustChangePassword ? "/trocar-senha" : "/");
     } catch {
       setError("Falha de conexão com o servidor. Tente novamente em instantes.");
-    } finally {
       setLoading(false);
     }
   }

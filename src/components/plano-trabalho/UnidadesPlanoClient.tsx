@@ -240,6 +240,7 @@ export function UnidadesPlanoClient({
       if (err instanceof Error && err.name === "AbortError") {
         return;
       }
+      lastSyncedKeyRef.current = "";
       setError(
         err instanceof Error ? err.message : "Erro ao consultar unidades."
       );
@@ -941,6 +942,7 @@ export function UnidadesPlanoClient({
                                 <div className="font-semibold text-slate-900">
                                   <Link
                                     href={`/unidades/${u.id}`}
+                                    prefetch={false}
                                     className="hover:text-blue-700 hover:underline"
                                   >
                                     {u.nome}
@@ -1024,6 +1026,7 @@ export function UnidadesPlanoClient({
                           <td className="px-4 py-3.5 align-top text-right">
                             <Link
                               href={`/unidades/${u.id}`}
+                              prefetch={false}
                               className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 transition-colors whitespace-nowrap"
                             >
                               <span>Ver Detalhes</span>
@@ -1067,6 +1070,7 @@ export function UnidadesPlanoClient({
                       <h2 className="text-sm font-bold text-slate-900 leading-snug">
                         <Link
                           href={`/unidades/${u.id}`}
+                          prefetch={false}
                           className="hover:text-blue-700 hover:underline"
                         >
                           {u.nome}
@@ -1145,6 +1149,7 @@ export function UnidadesPlanoClient({
 
                     <Link
                       href={`/unidades/${u.id}`}
+                      prefetch={false}
                       className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
                     >
                       <span>Ver Detalhes</span>

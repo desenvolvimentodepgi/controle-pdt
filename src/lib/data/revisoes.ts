@@ -36,6 +36,7 @@ export interface RevisoesListData {
   revisoes: RevisaoListaItem[];
   total: number;
   contratosDisponiveis: string[];
+  kpiCounts: Record<StatusRevisao, number>;
 }
 
 const loadRevisoesListBase = unstable_cache(
@@ -215,45 +216,64 @@ export async function getRevisoesListData(
 
   const normalizedQuery = normalizeSearchText(qParam);
 
+  const kpiCounts: Record<StatusRevisao, number> = {
+    EM_ELABORACAO: 0,
+    DEVOLVIDA_SETOR: 0,
+    AGUARDANDO_RESPOSTA: 0,
+    EM_COMPARACAO: 0,
+    CONCLUIDA: 0,
+  };
+  const setorRole = isRevisaoSetor(user);
+  const baseMatched = allRevisoes.filter((revisao) => {
+    if (setorRole && !SETOR_ALLOWED_STATUSES.includes(revisao.statusRevisao as (typeof SETOR_ALLOWED_STATUSES)[number])) {
+      return false;
+    }
+    if (
+      contratoParam &&
+      contratoParam !== "TODOS" &&
+      revisao.contratoGestao !== contratoParam
+    ) {
+      return false;
+    }
+    if (
+      tipoCusteioParam &&
+      tipoCusteioParam !== "TODOS" &&
+      revisao.tipoCusteio !== tipoCusteioParam
+    ) {
+      return false;
+    }
+    if (normalizedQuery) {
+      const fieldsToSearch = [
+        revisao.tituloReferencia,
+        revisao.processoSei,
+        revisao.contratoGestao,
+        revisao.aditivoAlvo,
+        ...revisao.unidades.map((u) => u.nome),
+      ];
+      return fieldsToSearch.some((field) =>
+        normalizeSearchText(field).includes(normalizedQuery)
+      );
+    }
+    return true;
+  });
+
+  for (const rev of baseMatched) {
+    if (rev.statusRevisao in kpiCounts) {
+      kpiCounts[rev.statusRevisao] += 1;
+    }
+  }
+
   const revisoes = setorForceEmpty
     ? []
-    : allRevisoes.filter((revisao) => {
-        if (allowedStatuses && !allowedStatuses.has(revisao.statusRevisao)) {
-          return false;
-        }
-        if (
-          contratoParam &&
-          contratoParam !== "TODOS" &&
-          revisao.contratoGestao !== contratoParam
-        ) {
-          return false;
-        }
-        if (
-          tipoCusteioParam &&
-          tipoCusteioParam !== "TODOS" &&
-          revisao.tipoCusteio !== tipoCusteioParam
-        ) {
-          return false;
-        }
-        if (normalizedQuery) {
-          const fieldsToSearch = [
-            revisao.tituloReferencia,
-            revisao.processoSei,
-            revisao.contratoGestao,
-            revisao.aditivoAlvo,
-            ...revisao.unidades.map((u) => u.nome),
-          ];
-          return fieldsToSearch.some((field) =>
-            normalizeSearchText(field).includes(normalizedQuery)
-          );
-        }
-        return true;
-      });
+    : allowedStatuses
+      ? baseMatched.filter((revisao) => allowedStatuses.has(revisao.statusRevisao))
+      : baseMatched;
 
   return {
     revisoes,
     total: revisoes.length,
     contratosDisponiveis,
+    kpiCounts,
   };
 }
 

@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -136,15 +136,23 @@ export function RevisaoDetalheClient({
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archiveLoading, setArchiveLoading] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
+  const fetchAbortRef = useRef<AbortController | null>(null);
 
   const fetchRevisao = useCallback(
     async (silent = false) => {
+      fetchAbortRef.current?.abort();
+      const controller = new AbortController();
+      fetchAbortRef.current = controller;
+
       if (!silent) {
         setLoading(true);
         setError(null);
       }
       try {
-        const response = await fetch(`/api/revisoes/${id}`, { cache: "no-store" });
+        const response = await fetch(`/api/revisoes/${id}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         const payload = (await response.json().catch(() => ({}))) as Partial<RevisaoDetalheResponse> & {
           error?: string;
         };
@@ -164,11 +172,14 @@ export function RevisaoDetalheClient({
           itensParaCorrecaoCount: payload.itensParaCorrecaoCount,
         });
       } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
         if (!silent) {
           setError(err instanceof Error ? err.message : "Erro ao carregar revisão.");
         }
       } finally {
-        if (!silent) {
+        if (!silent && fetchAbortRef.current === controller) {
           setLoading(false);
         }
       }
@@ -438,7 +449,6 @@ export function RevisaoDetalheClient({
         totais: computeTotalsForItems(nextItens),
       };
     });
-    void fetchRevisao(true);
   }
 
   if (loading) {
@@ -1027,6 +1037,7 @@ export function RevisaoDetalheClient({
                 <Link
                   key={u.id}
                   href={`/unidades/${u.id}`}
+                  prefetch={false}
                   className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100/70 transition-colors"
                 >
                   <Building2 className="h-3.5 w-3.5" />

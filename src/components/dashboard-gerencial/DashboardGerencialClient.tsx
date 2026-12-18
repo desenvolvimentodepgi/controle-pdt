@@ -117,6 +117,7 @@ export function DashboardGerencialClient({
       if (err instanceof Error && err.name === "AbortError") {
         return;
       }
+      lastSyncedKeyRef.current = "";
       setError(
         err instanceof Error
           ? err.message

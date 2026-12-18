@@ -41,17 +41,15 @@ async function RevisoesLoader({
   const session = await getSessionUser();
   const user = { role: session?.role ?? ("REVISOR" as const) };
 
-  const [initialData, kpiData] = status
-    ? await Promise.all([
-        getRevisoesListData(user, { status, contratoGestao, q }),
-        getRevisoesListData(user, { contratoGestao, q }),
-      ])
-    : [await getRevisoesListData(user, { contratoGestao, q }), null];
+  const initialData = await getRevisoesListData(user, {
+    status,
+    contratoGestao,
+    q,
+  });
 
   return (
     <RevisoesListClient
       initialData={initialData}
-      initialKpiSource={kpiData?.revisoes}
       initialFilters={{ status, contratoGestao, q }}
     />
   );

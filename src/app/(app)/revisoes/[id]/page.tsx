@@ -23,7 +23,7 @@ async function RevisaoDetalheLoader({ id }: { id: string }) {
   const session = await getSessionUser();
   const user = { role: session?.role ?? ("REVISOR" as const) };
   const initialData = await getRevisaoDetalheData(user, id);
-  return <RevisaoDetalheClient id={id} initialData={initialData} />;
+  return <RevisaoDetalheClient key={id} id={id} initialData={initialData} />;
 }
 
 export default async function RevisaoDetalhePage({

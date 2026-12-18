@@ -97,7 +97,6 @@ function formatUnidadesPreview(unidades: Array<{ id: string; nome: string }>): s
 
 export interface RevisoesListClientProps {
   initialData: RevisoesListData;
-  initialKpiSource?: RevisaoListaItem[];
   initialFilters?: {
     status?: string;
     contratoGestao?: string;
@@ -107,7 +106,6 @@ export interface RevisoesListClientProps {
 
 export function RevisoesListClient({
   initialData,
-  initialKpiSource,
   initialFilters,
 }: RevisoesListClientProps) {
   const user = useSessionUser();
@@ -129,8 +127,8 @@ export function RevisoesListClient({
   const initialQuery = initialFilters?.q ?? "";
 
   const [revisoes, setRevisoes] = useState<RevisaoListaItem[]>(initialData.revisoes);
-  const [kpiCounts, setKpiCounts] = useState<Record<StatusRevisao, number>>(() =>
-    countByStatus(initialKpiSource ?? initialData.revisoes)
+  const [kpiCounts, setKpiCounts] = useState<Record<StatusRevisao, number>>(
+    () => initialData.kpiCounts ?? countByStatus(initialData.revisoes)
   );
   const [contratosDisponiveis, setContratosDisponiveis] = useState<string[]>(
     initialData.contratosDisponiveis
@@ -144,6 +142,7 @@ export function RevisoesListClient({
   const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [contratoFilter, setContratoFilter] = useState(initialContrato);
 
+  const abortRef = useRef<AbortController | null>(null);
   const lastLoadedKeyRef = useRef(
     JSON.stringify({
       q: initialQuery.trim(),
@@ -162,65 +161,48 @@ export function RevisoesListClient({
   }, [searchInput, debouncedQuery]);
 
   const loadRevisoes = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setLoading(true);
     setError(null);
     try {
-      const baseParams = new URLSearchParams();
-      if (debouncedQuery) baseParams.set("q", debouncedQuery);
-      if (contratoFilter) baseParams.set("contratoGestao", contratoFilter);
-
-      const listParams = new URLSearchParams(baseParams);
+      const listParams = new URLSearchParams();
+      if (debouncedQuery) listParams.set("q", debouncedQuery);
+      if (contratoFilter) listParams.set("contratoGestao", contratoFilter);
       if (statusFilter) listParams.set("status", statusFilter);
 
       const listUrl = `/api/revisoes${
         listParams.toString() ? `?${listParams.toString()}` : ""
       }`;
 
-      if (!statusFilter) {
-        const res = await fetch(listUrl, { cache: "no-store" });
-        const payload = (await res.json().catch(() => ({}))) as Partial<RevisoesListData> & {
-          error?: string;
-        };
-        if (!res.ok) {
-          throw new Error(payload.error || "Não foi possível carregar as revisões.");
-        }
-        const rows = Array.isArray(payload.revisoes) ? payload.revisoes : [];
-        setRevisoes(rows);
-        setKpiCounts(countByStatus(rows));
-        if (Array.isArray(payload.contratosDisponiveis)) {
-          setContratosDisponiveis(payload.contratosDisponiveis);
-        }
-      } else {
-        const kpiUrl = `/api/revisoes${
-          baseParams.toString() ? `?${baseParams.toString()}` : ""
-        }`;
-        const [listRes, kpiRes] = await Promise.all([
-          fetch(listUrl, { cache: "no-store" }),
-          fetch(kpiUrl, { cache: "no-store" }),
-        ]);
-
-        const listPayload = (await listRes.json().catch(() => ({}))) as Partial<RevisoesListData> & {
-          error?: string;
-        };
-        if (!listRes.ok) {
-          throw new Error(listPayload.error || "Não foi possível carregar as revisões.");
-        }
-        const rows = Array.isArray(listPayload.revisoes) ? listPayload.revisoes : [];
-        setRevisoes(rows);
-        if (Array.isArray(listPayload.contratosDisponiveis)) {
-          setContratosDisponiveis(listPayload.contratosDisponiveis);
-        }
-
-        if (kpiRes.ok) {
-          const kpiPayload = (await kpiRes.json().catch(() => ({}))) as Partial<RevisoesListData>;
-          const allRows = Array.isArray(kpiPayload.revisoes) ? kpiPayload.revisoes : [];
-          setKpiCounts(countByStatus(allRows));
-        }
+      const res = await fetch(listUrl, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const payload = (await res.json().catch(() => ({}))) as Partial<RevisoesListData> & {
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(payload.error || "Não foi possível carregar as revisões.");
+      }
+      const rows = Array.isArray(payload.revisoes) ? payload.revisoes : [];
+      setRevisoes(rows);
+      setKpiCounts(payload.kpiCounts ?? countByStatus(rows));
+      if (Array.isArray(payload.contratosDisponiveis)) {
+        setContratosDisponiveis(payload.contratosDisponiveis);
       }
     } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      lastLoadedKeyRef.current = "";
       setError(err instanceof Error ? err.message : "Erro ao carregar revisões.");
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }, [debouncedQuery, statusFilter, contratoFilter]);
 
@@ -235,6 +217,9 @@ export function RevisoesListClient({
     }
     lastLoadedKeyRef.current = currentKey;
     void loadRevisoes();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [debouncedQuery, statusFilter, contratoFilter, loadRevisoes]);
 
   const hasActiveFilters =
@@ -511,6 +496,7 @@ export function RevisoesListClient({
                         <td className="px-4 py-3.5">
                           <Link
                             href={`/revisoes/${rev.id}`}
+                            prefetch={false}
                             className="font-bold text-slate-900 hover:text-blue-700 hover:underline"
                           >
                             {rev.tituloReferencia}
@@ -643,6 +629,7 @@ export function RevisoesListClient({
                         <td className="px-4 py-3.5 text-right">
                           <Link
                             href={`/revisoes/${rev.id}`}
+                            prefetch={false}
                             className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 transition-colors"
                           >
                             <span>Abrir</span>
@@ -674,6 +661,7 @@ export function RevisoesListClient({
                     <div className="min-w-0">
                       <Link
                         href={`/revisoes/${rev.id}`}
+                        prefetch={false}
                         className="text-sm font-bold text-slate-900 hover:text-blue-700"
                       >
                         {rev.tituloReferencia}
@@ -738,6 +726,7 @@ export function RevisoesListClient({
                     </div>
                     <Link
                       href={`/revisoes/${rev.id}`}
+                      prefetch={false}
                       className="inline-flex items-center gap-1 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
                     >
                       <span>Abrir</span>

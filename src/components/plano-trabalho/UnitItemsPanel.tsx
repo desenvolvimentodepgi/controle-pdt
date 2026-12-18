@@ -222,6 +222,7 @@ export function UnitItemsPanel({
                       <div className="text-[10px] text-slate-600">
                         <Link
                           href={hrefAtendimento(linha.contratacao.vigente)}
+                          prefetch={false}
                           className="font-semibold text-blue-700 hover:underline"
                         >
                           {labelAtendimento(linha.contratacao.vigente)}
@@ -235,6 +236,7 @@ export function UnitItemsPanel({
                       <div className="text-[10px] text-slate-600">
                         <Link
                           href={hrefAtendimento(linha.contratacao.sucessor)}
+                          prefetch={false}
                           className="font-semibold text-blue-700 hover:underline"
                         >
                           {labelAtendimento(linha.contratacao.sucessor)}
@@ -357,6 +359,7 @@ export function UnitItemsPanel({
                         <div className="mt-0.5 text-[11px] text-slate-600">
                           <Link
                             href={hrefAtendimento(linha.contratacao.vigente)}
+                            prefetch={false}
                             className="font-semibold text-blue-700 hover:underline"
                           >
                             {labelAtendimento(linha.contratacao.vigente)}
@@ -370,6 +373,7 @@ export function UnitItemsPanel({
                         <div className="mt-0.5 text-[11px] text-slate-600">
                           <Link
                             href={hrefAtendimento(linha.contratacao.sucessor)}
+                            prefetch={false}
                             className="font-semibold text-blue-700 hover:underline"
                           >
                             {labelAtendimento(linha.contratacao.sucessor)}

@@ -461,6 +461,7 @@ export function ActionRadarCard({
                         ) : (
                           <Link
                             href={contratoHref}
+                            prefetch={false}
                             className="min-w-0 flex-1 text-left focus:outline-none"
                             title={`Ver unidades do contrato ${item.contratoGestao}`}
                           >
@@ -477,6 +478,7 @@ export function ActionRadarCard({
                           </span>
                           <Link
                             href={contratoHref}
+                            prefetch={false}
                             title={`Ver unidades do contrato ${item.contratoGestao}`}
                             className="rounded-md p-1 transition-opacity hover:opacity-80"
                             style={{ color: "var(--text-muted)" }}
@@ -667,6 +669,7 @@ export function ActionRadarCard({
                 <Link
                   key={rev.id}
                   href={`/revisoes/${rev.id}`}
+                  prefetch={false}
                   className="surface-inset flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs transition-opacity hover:opacity-90"
                 >
                   <div className="min-w-0">

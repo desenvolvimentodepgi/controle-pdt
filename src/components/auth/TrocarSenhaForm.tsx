@@ -52,23 +52,21 @@ export function TrocarSenhaForm() {
 
       if (!response.ok) {
         setError(payload.error || "Não foi possível alterar a senha.");
+        setLoading(false);
         return;
       }
 
       await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
-      router.push("/login?senha=alterada");
-      router.refresh();
+      router.replace("/login?senha=alterada");
     } catch {
       setError("Falha de conexão com o servidor. Tente novamente em instantes.");
-    } finally {
       setLoading(false);
     }
   }
 
   async function handleCancel() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
-    router.push("/login");
-    router.refresh();
+    router.replace("/login");
   }
 
   return (

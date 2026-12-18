@@ -1,25 +1,54 @@
 import { Suspense } from "react";
-import { UsuariosBackupClient } from "@/components/usuarios/UsuariosBackupClient";
+import { getSessionUser } from "@/lib/auth";
+import { canManageUsers } from "@/lib/permissions";
+import { prisma } from "@/lib/prisma";
+import type { Role } from "@/types/domain";
+import {
+  UsuariosBackupClient,
+  type UserRecord,
+} from "@/components/usuarios/UsuariosBackupClient";
+import UsuariosLoading from "./loading";
 
-function UsuariosSkeleton() {
-  return (
-    <div className="space-y-6 animate-pulse">
-      <div className="flex items-center justify-between">
-        <div className="space-y-2">
-          <div className="h-7 w-48 rounded-lg bg-slate-200" />
-          <div className="h-4 w-80 rounded bg-slate-100" />
-        </div>
-        <div className="h-10 w-36 rounded-lg bg-slate-200" />
-      </div>
-      <div className="h-64 rounded-xl border border-slate-200 bg-white" />
-    </div>
-  );
+async function UsuariosLoader() {
+  const session = await getSessionUser();
+  if (!canManageUsers(session)) {
+    return <UsuariosBackupClient />;
+  }
+
+  const rows = await prisma.user.findMany({
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      cargo: true,
+      active: true,
+      mustChangePassword: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+    orderBy: { name: "asc" },
+  });
+
+  const initialUsers: UserRecord[] = rows.map((u) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: u.role as Role,
+    cargo: u.cargo,
+    active: u.active,
+    mustChangePassword: u.mustChangePassword,
+    createdAt: u.createdAt.toISOString(),
+    updatedAt: u.updatedAt.toISOString(),
+  }));
+
+  return <UsuariosBackupClient initialUsers={initialUsers} />;
 }
 
 export default function UsuariosBackupPage() {
   return (
-    <Suspense fallback={<UsuariosSkeleton />}>
-      <UsuariosBackupClient />
+    <Suspense fallback={<UsuariosLoading />}>
+      <UsuariosLoader />
     </Suspense>
   );
 }
