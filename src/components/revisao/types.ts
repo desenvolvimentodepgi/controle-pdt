@@ -68,8 +68,6 @@ export interface RevisaoListaItem {
   sla: RevisaoSlaInfo;
 }
 
-export type RevisaoResumo = RevisaoListaItem;
-
 export interface FatoRelevanteResumo {
   id: string;
   unidadeId: string;
@@ -221,8 +219,6 @@ export interface RevisaoCabecalho {
   updatedAt: string;
   criadoPor: RevisaoCriadorResumo | null;
 }
-
-export type RevisaoDetalhe = RevisaoCabecalho;
 
 export interface AuditLogEntry {
   id: string;

@@ -7,6 +7,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { normalizeSearchText } from "@/lib/format";
 import {
   formatUnitCategoryLabel,
   type DashboardFilterOptions,
@@ -25,14 +26,6 @@ const CUSTEIO_OPTIONS = [
   { value: "REGULAR", label: "Regular (Mensal)" },
   { value: "INVESTIMENTO", label: "Investimento (Único)" },
 ];
-
-function normalizeFilterText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
 
 export function DashboardFilterBar({
   filters,
@@ -105,25 +98,25 @@ export function DashboardFilterBar({
 
   const filteredUnidades = useMemo(() => {
     const list = options?.unidades ?? [];
-    const q = normalizeFilterText(unidadeQuery);
+    const q = normalizeSearchText(unidadeQuery);
     if (!q) return list;
     return list.filter(
       (item) =>
-        normalizeFilterText(item.nome).includes(q) ||
-        normalizeFilterText(item.categoria).includes(q) ||
-        normalizeFilterText(formatUnitCategoryLabel(item.categoria)).includes(q)
+        normalizeSearchText(item.nome).includes(q) ||
+        normalizeSearchText(item.categoria).includes(q) ||
+        normalizeSearchText(formatUnitCategoryLabel(item.categoria)).includes(q)
     );
   }, [options?.unidades, unidadeQuery]);
 
   const filteredServices = useMemo(() => {
     const list = options?.servicos ?? [];
-    const q = normalizeFilterText(serviceQuery);
+    const q = normalizeSearchText(serviceQuery);
     if (!q) return list;
     return list.filter(
       (item) =>
-        normalizeFilterText(item.label).includes(q) ||
-        normalizeFilterText(item.subcategoria).includes(q) ||
-        normalizeFilterText(item.categoriaObjeto).includes(q)
+        normalizeSearchText(item.label).includes(q) ||
+        normalizeSearchText(item.subcategoria).includes(q) ||
+        normalizeSearchText(item.categoriaObjeto).includes(q)
     );
   }, [options?.servicos, serviceQuery]);
 

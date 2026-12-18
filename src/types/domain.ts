@@ -14,7 +14,6 @@ import {
   STATUS_ENVIO_SEI,
   UNIDADE_CATEGORIAS,
   ALTERACAO_SOLICITADA_OPCOES,
-  ALTERACAO_SOLICITADA_SUGESTOES,
   ALTERACOES_EXIGEM_JUSTIFICATIVA,
   ALTERACOES_EXIGEM_MEMORIA,
   LINHA_CONTRACT_FIELDS,
@@ -38,8 +37,6 @@ import {
   type AuditAction,
   type StatusEnvioSei,
   type UnidadeCategoria,
-  type AlteracaoSolicitadaOpcao,
-  type LinhaContractField,
   type SessionUser,
 } from "./constants";
 
@@ -58,7 +55,6 @@ export {
   STATUS_ENVIO_SEI,
   UNIDADE_CATEGORIAS,
   ALTERACAO_SOLICITADA_OPCOES,
-  ALTERACAO_SOLICITADA_SUGESTOES,
   ALTERACOES_EXIGEM_JUSTIFICATIVA,
   ALTERACOES_EXIGEM_MEMORIA,
   LINHA_CONTRACT_FIELDS,
@@ -84,8 +80,6 @@ export type {
   AuditAction,
   StatusEnvioSei,
   UnidadeCategoria,
-  AlteracaoSolicitadaOpcao,
-  LinhaContractField,
   SessionUser,
 };
 
@@ -105,13 +99,9 @@ const TipoContratoInputSchema = z.preprocess(
 );
 
 export const TipoCusteioRevisaoSchema = z.enum(TIPO_CUSTEIO_REVISAO);
-export const StatusRevisaoSchema = z.enum(STATUS_REVISAO);
 export const OrigemItemRevisaoSchema = z.enum(ORIGEM_ITEM_REVISAO);
 export const ResultadoRetornoSchema = z.enum(RESULTADO_RETORNO);
 export const SinalizacaoItemSchema = z.enum(SINALIZACOES_ITEM);
-export const EntityTypeSchema = z.enum(ENTITY_TYPES);
-export const AuditActionSchema = z.enum(AUDIT_ACTIONS);
-export const StatusEnvioSeiSchema = z.enum(STATUS_ENVIO_SEI);
 export const UnidadeCategoriaSchema = z.enum(UNIDADE_CATEGORIAS, {
   errorMap: () => ({
     message:

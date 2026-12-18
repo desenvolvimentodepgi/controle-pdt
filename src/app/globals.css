@@ -241,10 +241,7 @@
 }
 
 /* Dark mode semantic overrides for existing modules (unidades, licitacoes, contratos, revisoes, usuarios, modals, tables) */
-[data-theme="dark"] .bg-white,
-[data-theme="dark"] .bg-white\/95,
-[data-theme="dark"] .bg-white\/90,
-[data-theme="dark"] .bg-white\/80 {
+[data-theme="dark"] .bg-white {
   background-color: var(--bg-card);
 }
 
@@ -273,7 +270,6 @@
 
 [data-theme="dark"] .border-slate-200,
 [data-theme="dark"] .border-slate-200\/80,
-[data-theme="dark"] .border-slate-200\/70,
 [data-theme="dark"] .border-slate-100 {
   border-color: var(--border-hairline);
 }
@@ -338,7 +334,6 @@
 }
 [data-theme="dark"] .border-blue-100,
 [data-theme="dark"] .border-blue-200,
-[data-theme="dark"] .border-blue-200\/70,
 [data-theme="dark"] .border-blue-300 {
   border-color: var(--brand-border);
 }
@@ -355,7 +350,6 @@
   color: var(--emerald);
 }
 [data-theme="dark"] .border-emerald-200,
-[data-theme="dark"] .border-emerald-200\/70,
 [data-theme="dark"] .border-teal-200 {
   border-color: var(--emerald-border);
 }
@@ -378,7 +372,6 @@
 }
 
 [data-theme="dark"] .bg-rose-50,
-[data-theme="dark"] .bg-rose-50\/70,
 [data-theme="dark"] .bg-rose-100 {
   background-color: var(--rose-soft);
 }
@@ -393,7 +386,6 @@
 }
 
 [data-theme="dark"] .bg-sky-50,
-[data-theme="dark"] .bg-sky-50\/70,
 [data-theme="dark"] .bg-cyan-50,
 [data-theme="dark"] .bg-indigo-50,
 [data-theme="dark"] .bg-violet-50 {
@@ -401,8 +393,7 @@
 }
 [data-theme="dark"] .text-sky-700,
 [data-theme="dark"] .text-cyan-700,
-[data-theme="dark"] .text-indigo-700,
-[data-theme="dark"] .text-violet-700 {
+[data-theme="dark"] .text-indigo-700 {
   color: var(--sky);
 }
 [data-theme="dark"] .border-sky-200,

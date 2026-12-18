@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
-import { getSessionUser } from "@/lib/auth";
-import { getActiveDbUser } from "@/app/api/auth/_session";
+import { parseJsonBody, requireActiveUser } from "@/app/api/auth/_session";
 import { parseDateBR, parseSinalizacoes, roundCurrency } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import type {
@@ -18,52 +17,27 @@ import {
   parseAlteracoesSolicitadas,
   requiresJustificativaTecnica,
   requiresMemoriaCalculo,
-  RoleSchema,
 } from "@/types/domain";
 
 export type DbClient = Prisma.TransactionClient | typeof prisma;
 
-export interface AuthenticatedContext {
-  user: SessionUser;
-}
-
 /**
- * Validates the current JWT session and verifies the user still exists and is active in SQLite.
+ * Validates the current JWT session and verifies the user still exists and is active in PostgreSQL.
  */
 export async function requireAuthenticatedUser(
   request: Request
 ): Promise<{ user: SessionUser; errorResponse?: never } | { user?: never; errorResponse: NextResponse }> {
-  const session = await getSessionUser(request);
-  if (!session) {
-    return {
-      errorResponse: NextResponse.json({ error: "Não autenticado." }, { status: 401 }),
-    };
-  }
-
-  const dbUser = await getActiveDbUser(session.id);
-
-  if (!dbUser || !dbUser.active) {
-    return {
-      errorResponse: NextResponse.json(
-        { error: "Sessão inválida ou usuário desativado." },
-        { status: 401 }
-      ),
-    };
-  }
-
-  const roleParsed = RoleSchema.safeParse(dbUser.role);
-  if (!roleParsed.success) {
-    return {
-      errorResponse: NextResponse.json({ error: "Perfil de usuário inválido." }, { status: 403 }),
-    };
+  const auth = await requireActiveUser(request);
+  if (auth.errorResponse) {
+    return { errorResponse: auth.errorResponse };
   }
 
   return {
     user: {
-      id: dbUser.id,
-      name: dbUser.name,
-      email: dbUser.email,
-      role: roleParsed.data,
+      id: auth.user.id,
+      name: auth.user.name,
+      email: auth.user.email,
+      role: auth.user.role,
     },
   };
 }
@@ -74,18 +48,8 @@ export async function requireAuthenticatedUser(
 export async function readJsonBody(
   request: Request
 ): Promise<{ data: Record<string, unknown>; errorResponse?: never } | { data?: never; errorResponse: NextResponse }> {
-  try {
-    const body = await request.json();
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return {
-        errorResponse: NextResponse.json(
-          { error: "O corpo da requisição deve ser um objeto JSON." },
-          { status: 400 }
-        ),
-      };
-    }
-    return { data: body as Record<string, unknown> };
-  } catch {
+  const body = await parseJsonBody(request);
+  if (body === null) {
     return {
       errorResponse: NextResponse.json(
         { error: "Corpo da requisição JSON inválido." },
@@ -93,6 +57,15 @@ export async function readJsonBody(
       ),
     };
   }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return {
+      errorResponse: NextResponse.json(
+        { error: "O corpo da requisição deve ser um objeto JSON." },
+        { status: 400 }
+      ),
+    };
+  }
+  return { data: body as Record<string, unknown> };
 }
 
 /**
@@ -211,18 +184,6 @@ export function computeDiferencaSolicitada(
     return null;
   }
   return roundCurrency(valorProposto - (valorVigente ?? 0));
-}
-
-/**
- * Normalizes text for accent- and case-insensitive search in Portuguese (SQLite LIKE lacks UTF-8 folding).
- */
-export function normalizeSearchText(value: string | null | undefined): string {
-  if (!value) return "";
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
 }
 
 export interface RevisaoTotais {

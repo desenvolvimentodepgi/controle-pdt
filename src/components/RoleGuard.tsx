@@ -33,5 +33,3 @@ export function RoleGuard({
 
   return <>{allowed ? children : fallback}</>;
 }
-
-export default RoleGuard;

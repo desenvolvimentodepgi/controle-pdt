@@ -18,10 +18,7 @@ import {
   estadoProcesso,
   rotuloEtapaProcesso,
   statusInstrumento,
-  type ModalidadeContratacao,
-  type AgrupamentoContratacao,
   type ModoAlocacao,
-  type TipoFiscalContrato,
   type StatusInstrumento,
 } from "./constants";
 
@@ -46,10 +43,7 @@ export {
   statusInstrumento,
 };
 export type {
-  ModalidadeContratacao,
-  AgrupamentoContratacao,
   ModoAlocacao,
-  TipoFiscalContrato,
   StatusInstrumento,
 };
 
@@ -305,13 +299,6 @@ export const actionSchema = z.discriminatedUnion("acao", [
     valorMapaApuracao: money.nullable().optional(),
     valorUnitarioLicitado: money.nullable().optional(),
     valorLicitado: money.nullable().optional(),
-  }),
-  z.object({
-    acao: z.literal("atualizarValorCobertura"),
-    contratoId: id,
-    coberturaId: id,
-    valorUnitario: money.nullable().optional(),
-    valorContrato: money.nullable().optional(),
   }),
   z.object({
     acao: z.literal("registrarResultado"),

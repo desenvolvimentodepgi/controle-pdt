@@ -7,39 +7,14 @@ import {
   formatQuantityBR,
   roundCurrency,
 } from "@/lib/format";
-import { labels } from "@/lib/contratos/constants";
 import { derivarMetricasLinha } from "@/lib/contratos/situacao";
-import type { ReferenciaAtendimento } from "@/lib/contratos/consultas";
+import {
+  hrefAtendimento,
+  isContratoAtendimento,
+  labelAtendimento,
+} from "@/components/contratos/atendimento";
 import { StatusBadge } from "@/components/StatusBadge";
 import type { PlanoUnidadeItem } from "./types";
-
-function isContratoAtendimento(atendimento: ReferenciaAtendimento): boolean {
-  return Boolean(
-    atendimento.contratoNumero ||
-      atendimento.estagio === "ASSINADO" ||
-      atendimento.estagio === "EM_EXECUCAO" ||
-      atendimento.rota === "/contratos"
-  );
-}
-
-function hrefAtendimento(atendimento: ReferenciaAtendimento): string {
-  if (isContratoAtendimento(atendimento)) {
-    return `/contratos/${atendimento.processoId}${atendimento.ancora ? `#${atendimento.ancora}` : ""}`;
-  }
-  return `/licitacoes/${atendimento.processoId}`;
-}
-
-function labelAtendimento(atendimento: ReferenciaAtendimento): string {
-  if (isContratoAtendimento(atendimento)) {
-    const numero =
-      atendimento.contratoNumero?.trim() ||
-      atendimento.nome.replace(/^Contrato\s+/i, "").trim();
-    return `Contrato: ${numero}`;
-  }
-  const modalidadeLabel = labels[atendimento.tipo] ?? "Licitação";
-  const textoProcesso = atendimento.sei?.trim() || atendimento.nome;
-  return `${modalidadeLabel}: ${textoProcesso}`;
-}
 
 interface UnitItemsPanelProps {
   unidade: PlanoUnidadeItem;

@@ -105,8 +105,6 @@ export const ALTERACAO_SOLICITADA_OPCOES = [
   "Reajustar valor",
   "Reduzir escopo",
 ] as const;
-export type AlteracaoSolicitadaOpcao = (typeof ALTERACAO_SOLICITADA_OPCOES)[number];
-export const ALTERACAO_SOLICITADA_SUGESTOES = ALTERACAO_SOLICITADA_OPCOES;
 
 export const ALTERACOES_EXIGEM_JUSTIFICATIVA = [
   "Reajustar valor",
@@ -188,7 +186,6 @@ export const LINHA_CONTRACT_FIELDS = [
   "fornecedorNome",
   "observacao",
 ] as const;
-export type LinhaContractField = (typeof LINHA_CONTRACT_FIELDS)[number];
 
 export interface SessionUser {
   id: string;

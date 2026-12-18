@@ -2,8 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ChevronDown, Search, Trash2, UserCheck, X } from "lucide-react";
-import { normalizeSearchPT } from "@/components/cadastro-unidades/types";
-import { formatCurrencyBRL } from "@/lib/format";
+import { formatCurrencyBRL, normalizeSearchText } from "@/lib/format";
 import {
   tiposOrdem,
   TIPO_FISCAL_LABELS,
@@ -61,7 +60,6 @@ type CommonProps = { endpoint: string; salvar: () => void; cancelar: () => void 
 type Disputa = DetalheProcesso["disputas"][number];
 type DisputaItem = Disputa["itens"][number];
 type Contrato = DetalheProcesso["contratos"][number];
-type Cobertura = Contrato["coberturas"][number];
 
 function round4(value: number): number {
   return Math.round(value * 10000) / 10000;
@@ -812,133 +810,6 @@ export function FormEditarContrato({
   );
 }
 
-export function FormValorCobertura({
-  endpoint,
-  salvar,
-  cancelar,
-  contratoId,
-  cobertura,
-}: CommonProps & { contratoId: string; cobertura: Cobertura }) {
-  const qtd = toNumberOrNull(cobertura.quantidade) ?? 1;
-  const totalInicial =
-    toNumberOrNull(cobertura.valorContrato) ??
-    (toNumberOrNull(cobertura.valorUnitario) !== null ? round2(qtd * Number(cobertura.valorUnitario)) : null);
-  const unitInicial =
-    toNumberOrNull(cobertura.valorUnitario) ??
-    (totalInicial !== null && qtd > 0 ? round2(totalInicial / qtd) : null);
-
-  const [unitRaw, setUnitRaw] = useState(unitInicial !== null ? String(unitInicial) : "");
-  const [totalRaw, setTotalRaw] = useState(totalInicial !== null ? String(totalInicial) : "");
-  const [busy, setBusy] = useState(false);
-  const [erro, setErro] = useState("");
-
-  const isInvest = cobertura.custeio === "INVESTIMENTO";
-
-  function handleUnitChange(val: string) {
-    setUnitRaw(val);
-    if (!val.trim()) {
-      setTotalRaw("");
-      return;
-    }
-    const u = Number(val.trim().replace(",", "."));
-    if (Number.isFinite(u) && u >= 0 && qtd > 0) {
-      setTotalRaw(String(round2(u * qtd)));
-    }
-  }
-
-  function handleTotalChange(val: string) {
-    setTotalRaw(val);
-    if (!val.trim()) {
-      setUnitRaw("");
-      return;
-    }
-    const t = Number(val.trim().replace(",", "."));
-    if (Number.isFinite(t) && t >= 0 && qtd > 0) {
-      setUnitRaw(String(round2(t / qtd)));
-    }
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setErro("");
-    let valorUnitario: number | null;
-    let valorContrato: number | null;
-    try {
-      valorUnitario = parseOptionalMoney(unitRaw);
-      valorContrato = parseOptionalMoney(totalRaw);
-    } catch (error) {
-      setErro((error as Error).message);
-      return;
-    }
-
-    setBusy(true);
-    try {
-      await salvarAcao(endpoint, {
-        acao: "atualizarValorCobertura",
-        contratoId,
-        coberturaId: cobertura.id,
-        valorUnitario,
-        valorContrato,
-      });
-      salvar();
-    } catch (error) {
-      setErro((error as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <form
-      onSubmit={handleSubmit}
-      className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:p-4"
-    >
-      <fieldset disabled={busy} className="space-y-3">
-        <p className="text-xs font-medium text-slate-700">
-          Valores contratuais para:{" "}
-          <strong>{cobertura.descricaoObjeto || cobertura.linha?.descricao || cobertura.item?.objeto}</strong>{" "}
-          (Qtd contratada: <strong>{formatQuantityBR(qtd)}</strong>)
-        </p>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
-            Valor unitário (R$)
-            <input
-              type="number"
-              className={inputClass}
-              min={0}
-              step={0.01}
-              value={unitRaw}
-              onChange={(e) => handleUnitChange(e.target.value)}
-              placeholder="Deixe vazio para limpar"
-            />
-          </label>
-          <label className="grid content-start gap-1.5 text-sm font-medium text-slate-800">
-            {isInvest ? "Valor Total do item (R$)" : "Valor Mensal do item (R$)"}
-            <input
-              type="number"
-              className={inputClass}
-              min={0}
-              step={0.01}
-              value={totalRaw}
-              onChange={(e) => handleTotalChange(e.target.value)}
-              placeholder="Deixe vazio para limpar"
-            />
-          </label>
-        </div>
-      </fieldset>
-      <CaixaErro erro={erro} />
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" className={botao} disabled={busy}>
-          {busy ? "Salvando…" : "Salvar valores"}
-        </button>
-        <button type="button" className={botaoSecundario} onClick={cancelar} disabled={busy}>
-          Cancelar
-        </button>
-      </div>
-    </form>
-  );
-}
-
 type ItemAssinavel = DisputaItem & {
   tentativaId: string;
   codigo: string;
@@ -1337,17 +1208,17 @@ export function FormOrdem({
   }, [catalogo?.fiscais, contrato.fiscais]);
 
   const fiscaisDisponiveisBusca = useMemo(() => {
-    const q = normalizeSearchPT(buscaFiscal);
+    const q = normalizeSearchText(buscaFiscal);
     const selecionadosSet = new Set(fiscalIdsSelecionados);
     return [...todosFiscaisMap.values()]
       .filter((f) => !selecionadosSet.has(f.id))
       .filter((f) => {
         if (!q) return true;
         return (
-          normalizeSearchPT(f.nomeCompleto).includes(q) ||
-          normalizeSearchPT(f.matricula).includes(q) ||
-          normalizeSearchPT(f.cargo).includes(q) ||
-          normalizeSearchPT(f.unidadeNome).includes(q)
+          normalizeSearchText(f.nomeCompleto).includes(q) ||
+          normalizeSearchText(f.matricula).includes(q) ||
+          normalizeSearchText(f.cargo).includes(q) ||
+          normalizeSearchText(f.unidadeNome).includes(q)
         );
       })
       .sort((a, b) => a.nomeCompleto.localeCompare(b.nomeCompleto, "pt-BR"));
@@ -1419,10 +1290,10 @@ export function FormOrdem({
 
   const unidadesFiltradasLote = useMemo(() => {
     if (!loteAtual) return [];
-    const q = normalizeSearchPT(buscaUnidadeDestino);
+    const q = normalizeSearchText(buscaUnidadeDestino);
     if (!q) return loteAtual.unidades;
     return loteAtual.unidades.filter((u) =>
-      normalizeSearchPT([u.unidadeNome, u.descricaoObjeto].filter(Boolean).join(" ")).includes(q),
+      normalizeSearchText([u.unidadeNome, u.descricaoObjeto].filter(Boolean).join(" ")).includes(q),
     );
   }, [loteAtual, buscaUnidadeDestino]);
 

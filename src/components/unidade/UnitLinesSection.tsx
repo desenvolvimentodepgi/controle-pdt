@@ -17,6 +17,7 @@ import {
   STATUS_CONTRATO_LABELS,
   formatCurrencyBRL,
   formatQuantityBR,
+  normalizeSearchText,
   roundCurrency,
 } from "@/lib/format";
 import { derivarMetricasLinha } from "@/lib/contratos/situacao";
@@ -33,7 +34,7 @@ import {
 import { RoleGuard } from "@/components/RoleGuard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { LinhaContratacao, camposContratuais } from "@/components/contratos/LinhaContratacao";
-import { normalizeSearchText, type LinhaPdtRecord } from "./types";
+import type { LinhaPdtRecord } from "./types";
 
 const PERCENT_FMT = new Intl.NumberFormat("pt-BR", {
   minimumFractionDigits: 1,

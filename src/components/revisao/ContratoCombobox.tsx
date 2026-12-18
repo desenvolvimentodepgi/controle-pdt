@@ -9,7 +9,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Check, ChevronDown, Search, X } from "lucide-react";
-import { formatCurrencyBRL } from "@/lib/format";
+import { formatCurrencyBRL, normalizeSearchText } from "@/lib/format";
 import type { ContratoGrupo } from "./types";
 
 interface ContratoComboboxProps {
@@ -18,14 +18,6 @@ interface ContratoComboboxProps {
   value: string;
   onChange: (nextContrato: string) => void;
   disabled?: boolean;
-}
-
-function normalizeText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
 }
 
 function formatContratoLabel(c: ContratoGrupo): string {
@@ -76,7 +68,7 @@ export function ContratoCombobox({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const normalizedQuery = isTyping ? normalizeText(searchTerm) : "";
+  const normalizedQuery = isTyping ? normalizeSearchText(searchTerm) : "";
 
   const filteredContratos = useMemo(() => {
     if (!normalizedQuery) return contratos;
@@ -85,7 +77,7 @@ export function ContratoCombobox({
     const unitMatches: ContratoGrupo[] = [];
 
     for (const c of contratos) {
-      const matchesContrato = normalizeText(c.contratoGestao).includes(
+      const matchesContrato = normalizeSearchText(c.contratoGestao).includes(
         normalizedQuery
       );
       if (matchesContrato) {
@@ -93,7 +85,7 @@ export function ContratoCombobox({
         continue;
       }
       const matchesUnit = c.unidades.some((u) =>
-        normalizeText(u.nome).includes(normalizedQuery)
+        normalizeSearchText(u.nome).includes(normalizedQuery)
       );
       if (matchesUnit) {
         unitMatches.push(c);
@@ -272,7 +264,7 @@ export function ContratoCombobox({
               const remainingUnits = c.unidades.length - 2;
               const matchingUnits = normalizedQuery
                 ? c.unidades.filter((u) =>
-                    normalizeText(u.nome).includes(normalizedQuery)
+                    normalizeSearchText(u.nome).includes(normalizedQuery)
                   )
                 : [];
 

@@ -1,8 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { formatCurrencyBRL, formatDateBR } from "@/lib/format";
-import { normalizeSearchPT } from "@/components/cadastro-unidades/types";
+import { formatCurrencyBRL, formatDateBR, normalizeSearchText } from "@/lib/format";
 import { custeiosItem, hojeSaoPaulo, labels, type ModoAlocacao } from "@/lib/contratos/constants";
 import type {
   CatalogoContratacao,
@@ -239,8 +238,6 @@ export function parseQuantity(raw: string): number {
 }
 
 export const dataLocal = (value: string | Date | null | undefined) => (value ? formatDateBR(value) : "—");
-export const textoLinha = (linha: Pick<LinhaCatalogo, "codigoLinha" | "descricao" | "unidade">) =>
-  [linha.unidade.nome, linha.codigoLinha, linha.descricao].filter(Boolean).join(" · ");
 
 export function FormAcao({
   endpoint,
@@ -611,7 +608,7 @@ export function SeletorItemUnidade({
     >();
 
     for (const linha of linhasCatalogo) {
-      const key = normalizeSearchPT(linha.descricao);
+      const key = normalizeSearchText(linha.descricao);
       if (!key) continue;
       let grupo = map.get(key);
       if (!grupo) {
@@ -635,12 +632,12 @@ export function SeletorItemUnidade({
   }, [linhasCatalogo]);
 
   const gruposFiltrados = useMemo(() => {
-    const q = normalizeSearchPT(buscaItemGlobal);
+    const q = normalizeSearchText(buscaItemGlobal);
     if (!q) return gruposDeItens;
     return gruposDeItens.filter(
       (g) =>
         g.key.includes(q) ||
-        g.codigos.some((c) => normalizeSearchPT(c).includes(q)),
+        g.codigos.some((c) => normalizeSearchText(c).includes(q)),
     );
   }, [gruposDeItens, buscaItemGlobal]);
 
@@ -651,7 +648,7 @@ export function SeletorItemUnidade({
 
   const linhasDoGrupoFiltradas = useMemo(() => {
     if (!grupoSelecionado) return [];
-    const q = normalizeSearchPT(buscaUnidadeDoItem);
+    const q = normalizeSearchText(buscaUnidadeDoItem);
     const items = grupoSelecionado.linhas
       .map((linha) => ({
         linha,
@@ -663,21 +660,21 @@ export function SeletorItemUnidade({
     if (!q) return items;
     return items.filter(
       (entry) =>
-        normalizeSearchPT(entry.unidade.nome).includes(q) ||
-        (entry.linha.codigoLinha ? normalizeSearchPT(entry.linha.codigoLinha).includes(q) : false),
+        normalizeSearchText(entry.unidade.nome).includes(q) ||
+        (entry.linha.codigoLinha ? normalizeSearchText(entry.linha.codigoLinha).includes(q) : false),
     );
   }, [grupoSelecionado, buscaUnidadeDoItem, unidadesById]);
 
   const unidadesFiltradas = useMemo(() => {
-    const q = normalizeSearchPT(buscaUnidade);
+    const q = normalizeSearchText(buscaUnidade);
     if (!q) return unidadesCatalogo;
-    return unidadesCatalogo.filter((u) => normalizeSearchPT(u.nome).includes(q));
+    return unidadesCatalogo.filter((u) => normalizeSearchText(u.nome).includes(q));
   }, [unidadesCatalogo, buscaUnidade]);
 
   const mostrarSedeNaLista = useMemo(() => {
-    const q = normalizeSearchPT(buscaUnidade);
+    const q = normalizeSearchText(buscaUnidade);
     if (!q) return true;
-    return normalizeSearchPT("Sede EMSERH").includes(q);
+    return normalizeSearchText("Sede EMSERH").includes(q);
   }, [buscaUnidade]);
 
   const linhasDaUnidade = useMemo(
@@ -686,10 +683,10 @@ export function SeletorItemUnidade({
   );
 
   const linhasFiltradas = useMemo(() => {
-    const q = normalizeSearchPT(buscaLinha);
+    const q = normalizeSearchText(buscaLinha);
     if (!q) return linhasDaUnidade;
     return linhasDaUnidade.filter((l) =>
-      normalizeSearchPT([l.codigoLinha, l.descricao].filter(Boolean).join(" ")).includes(q),
+      normalizeSearchText([l.codigoLinha, l.descricao].filter(Boolean).join(" ")).includes(q),
     );
   }, [linhasDaUnidade, buscaLinha]);
 
@@ -1459,7 +1456,7 @@ export function SeletorUnidadesLote({
   const servicosAgrupados = useMemo(() => {
     const map = new Map<string, { label: string; linhas: LinhaCatalogo[] }>();
     for (const linha of catalogo.linhas) {
-      const norm = normalizeSearchPT(linha.descricao);
+      const norm = normalizeSearchText(linha.descricao);
       if (!norm) continue;
       const existing = map.get(norm);
       if (existing) {
@@ -1478,9 +1475,9 @@ export function SeletorUnidadesLote({
   }, [catalogo.linhas]);
 
   const servicosFiltrados = useMemo(() => {
-    const q = normalizeSearchPT(servicoBusca);
+    const q = normalizeSearchText(servicoBusca);
     if (!q) return servicosAgrupados;
-    return servicosAgrupados.filter((s) => normalizeSearchPT(s.label).includes(q));
+    return servicosAgrupados.filter((s) => normalizeSearchText(s.label).includes(q));
   }, [servicosAgrupados, servicoBusca]);
 
   const grupoAtual = useMemo(

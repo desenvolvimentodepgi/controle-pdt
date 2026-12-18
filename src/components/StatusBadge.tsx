@@ -194,5 +194,3 @@ export function StatusBadge({
     </span>
   );
 }
-
-export default StatusBadge;

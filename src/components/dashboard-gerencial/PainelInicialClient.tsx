@@ -1,14 +1,11 @@
 "use client";
 
-import { useCallback, useState } from "react";
 import Link from "next/link";
 import {
-  AlertCircle,
   ArrowRight,
   FilePlus2,
   FileSpreadsheet,
   FolderOpen,
-  RefreshCw,
 } from "lucide-react";
 import type { PainelInicialData } from "@/lib/data/dashboard";
 import { formatCurrencyBRL, formatDateBR } from "@/lib/format";
@@ -26,44 +23,7 @@ interface PainelInicialClientProps {
 export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
   const user = useSessionUser();
   const canCreateRevision = canStartRevision(user);
-  const [data, setData] = useState<PainelInicialData>(initialData);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/dashboard", { cache: "no-store" });
-      const payload = (await response
-        .json()
-        .catch(() => ({}))) as Partial<PainelInicialData> & {
-        error?: string;
-      };
-      if (!response.ok) {
-        throw new Error(
-          payload.error || "Não foi possível carregar os indicadores do painel."
-        );
-      }
-      setData((prev) => ({
-        kpis: payload.kpis ?? prev.kpis,
-        revisoesRecentes: Array.isArray(payload.revisoesRecentes)
-          ? payload.revisoesRecentes
-          : prev.revisoesRecentes,
-        radarVigencias: payload.radarVigencias ?? prev.radarVigencias,
-        radarRevisoes: payload.radarRevisoes ?? prev.radarRevisoes,
-        monitoramentoSla: payload.monitoramentoSla ?? prev.monitoramentoSla,
-      }));
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Erro inesperado ao carregar o painel."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const data = initialData;
 
   const kpis = data.kpis;
   const revisoesAbertas =
@@ -130,36 +90,6 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
         </div>
       </div>
 
-      {/* Estado de erro */}
-      {error ? (
-        <div
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl px-4 py-3 text-xs"
-          style={{
-            backgroundColor: "var(--rose-soft)",
-            border: "1px solid var(--rose-border)",
-            color: "var(--rose)",
-          }}
-        >
-          <div className="flex items-center gap-2.5">
-            <AlertCircle className="h-4.5 w-4.5 shrink-0" />
-            <span>{error}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => void loadDashboard()}
-            className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-lg px-3 py-1.5 text-xs font-semibold"
-            style={{
-              backgroundColor: "var(--bg-card)",
-              border: "1px solid var(--rose-border)",
-              color: "var(--rose)",
-            }}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Tentar novamente
-          </button>
-        </div>
-      ) : null}
-
       {/* Cards KPI principais (1 Hero + 3 Tick-Gauge Cards) */}
       <section
         aria-label="Indicadores principais"
@@ -186,7 +116,7 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
           </div>
 
           <div className="text-2xl font-bold tracking-tight tabular-nums break-words">
-            {loading ? "—" : formatCurrencyBRL(kpis.valorTotalVigente)}
+            {formatCurrencyBRL(kpis.valorTotalVigente)}
           </div>
 
           <div
@@ -199,19 +129,19 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
             <div className="truncate">
               Regular/mês:{" "}
               <strong style={{ color: "var(--text-hero)" }}>
-                {loading ? "—" : formatCurrencyBRL(regularMensal)}
+                {formatCurrencyBRL(regularMensal)}
               </strong>
             </div>
             <div className="text-right truncate">
               Invest.:{" "}
               <strong style={{ color: "var(--text-hero)" }}>
-                {loading ? "—" : formatCurrencyBRL(investimento)}
+                {formatCurrencyBRL(investimento)}
               </strong>
             </div>
             <div className="col-span-2 truncate">
               Regular anual (×12):{" "}
               <strong style={{ color: "var(--text-hero)" }}>
-                {loading ? "—" : formatCurrencyBRL(regularAnual)}
+                {formatCurrencyBRL(regularAnual)}
               </strong>
             </div>
           </div>
@@ -241,7 +171,7 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
           <div>
             <div className="flex items-baseline gap-2">
               <span className="text-2xl font-bold tracking-tight tabular-nums">
-                {loading ? "—" : kpis.totalUnidadesAtivas}
+                {kpis.totalUnidadesAtivas}
               </span>
               <span className="text-xs" style={{ color: "var(--text-muted)" }}>
                 unidades
@@ -252,14 +182,14 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
               style={{ color: "var(--text-muted)" }}
             >
               <strong style={{ color: "var(--text-primary)" }}>
-                {loading ? "—" : kpis.totalLinhasAtivas}
+                {kpis.totalLinhasAtivas}
               </strong>{" "}
               linhas vigentes no PDT
             </div>
           </div>
 
           <TickGauge
-            filled={loading ? 0 : kpis.totalUnidadesAtivas > 0 ? 36 : 0}
+            filled={kpis.totalUnidadesAtivas > 0 ? 36 : 0}
             color="var(--brand)"
           />
         </div>
@@ -287,18 +217,18 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
 
           <div>
             <div className="text-2xl font-bold tracking-tight tabular-nums">
-              {loading ? "—" : revisoesAbertas}
+              {revisoesAbertas}
             </div>
             <div
               className="text-xs mt-1 tabular-nums"
               style={{ color: "var(--text-muted)" }}
             >
               <strong style={{ color: "var(--text-primary)" }}>
-                {loading ? "—" : kpis.revisoesPorStatus.EM_ELABORACAO ?? 0}
+                {kpis.revisoesPorStatus.EM_ELABORACAO ?? 0}
               </strong>{" "}
               em elaboração ·{" "}
               <strong style={{ color: "var(--text-primary)" }}>
-                {loading ? "—" : kpis.revisoesPorStatus.DEVOLVIDA_SETOR ?? 0}
+                {kpis.revisoesPorStatus.DEVOLVIDA_SETOR ?? 0}
               </strong>{" "}
               {kpis.revisoesPorStatus.DEVOLVIDA_SETOR === 1
                 ? "devolvida"
@@ -307,7 +237,7 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
           </div>
 
           <TickGauge
-            percent={loading ? 0 : abertasPct}
+            percent={abertasPct}
             color="var(--amber)"
           />
         </div>
@@ -335,25 +265,25 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
 
           <div>
             <div className="text-2xl font-bold tracking-tight tabular-nums">
-              {loading ? "—" : retornosTotal}
+              {retornosTotal}
             </div>
             <div
               className="text-xs mt-1 tabular-nums"
               style={{ color: "var(--text-muted)" }}
             >
-              {loading ? "—" : kpis.revisoesPorStatus.AGUARDANDO_RESPOSTA ?? 0}{" "}
+              {kpis.revisoesPorStatus.AGUARDANDO_RESPOSTA ?? 0}{" "}
               aguardando ·{" "}
-              {loading ? "—" : kpis.revisoesPorStatus.EM_COMPARACAO ?? 0} comp.
+              {kpis.revisoesPorStatus.EM_COMPARACAO ?? 0} comp.
               ·{" "}
               <strong style={{ color: "var(--emerald)" }}>
-                {loading ? "—" : kpis.revisoesPorStatus.CONCLUIDA ?? 0}{" "}
+                {kpis.revisoesPorStatus.CONCLUIDA ?? 0}{" "}
                 concluídas
               </strong>
             </div>
           </div>
 
           <TickGauge
-            percent={loading ? 0 : retornosPct}
+            percent={retornosPct}
             color="var(--emerald)"
           />
         </div>
@@ -386,14 +316,7 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
           </div>
 
           <div className="flex-1">
-            {loading ? (
-              <div
-                className="p-8 text-center text-xs"
-                style={{ color: "var(--text-muted)" }}
-              >
-                Carregando revisões...
-              </div>
-            ) : data.revisoesRecentes.length === 0 ? (
+            {data.revisoesRecentes.length === 0 ? (
               <div className="p-8 text-center space-y-3">
                 <div
                   className="mx-auto flex h-10 w-10 items-center justify-center rounded-full"
@@ -559,7 +482,6 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
         <ActionRadarCard
           radarVigencias={data.radarVigencias ?? null}
           radarRevisoes={data.radarRevisoes ?? null}
-          loading={loading}
           className="lg:col-span-6"
         />
       </div>
@@ -567,7 +489,6 @@ export function PainelInicialClient({ initialData }: PainelInicialClientProps) {
       {/* Monitoramento SEI / GTIC / GCG */}
       <RevisaoSlaMonitorCard
         data={data.monitoramentoSla ?? null}
-        loading={loading}
         compact
       />
     </div>

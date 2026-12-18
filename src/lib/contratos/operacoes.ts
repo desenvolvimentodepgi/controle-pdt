@@ -1609,12 +1609,6 @@ export async function executarAcao(
       await db.itemDisputa.update({ where: { id: item.id }, data: updateData });
       break;
     }
-    case "atualizarValorCobertura": {
-      throw new ErroContratacao(
-        "Valores de contrato assinado não podem ser alterados diretamente. Utilize a opção de Registrar aditivo.",
-        400,
-      );
-    }
     case "registrarResultado": {
       exigir(
         modalidadeComDisputa(processo.modalidade) && processo.dataAbertura,

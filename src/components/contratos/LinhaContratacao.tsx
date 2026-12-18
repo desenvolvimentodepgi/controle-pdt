@@ -1,44 +1,12 @@
 import Link from "next/link";
 import type { LinhaPdtRecord } from "@/components/unidade/types";
 import type { ReferenciaAtendimento } from "@/lib/contratos/consultas";
-import { labels } from "@/lib/contratos/constants";
 import { derivarCamposContratuais } from "@/lib/contratos/situacao";
+import { hrefAtendimento, labelAtendimento } from "./atendimento";
 import { Comparativo, dataLocal } from "./FormFields";
 
 export function camposContratuais(linha: LinhaPdtRecord) {
   return derivarCamposContratuais(linha, linha.contratacao);
-}
-
-function isContratoAtendimento(atendimento: ReferenciaAtendimento): boolean {
-  return Boolean(
-    atendimento.contratoNumero ||
-      atendimento.estagio === "ASSINADO" ||
-      atendimento.estagio === "EM_EXECUCAO" ||
-      atendimento.rota === "/contratos",
-  );
-}
-
-function hrefAtendimento(atendimento: ReferenciaAtendimento): string {
-  if (isContratoAtendimento(atendimento)) {
-    return (
-      "/contratos/" +
-      atendimento.processoId +
-      (atendimento.ancora ? "#" + atendimento.ancora : "")
-    );
-  }
-  return "/licitacoes/" + atendimento.processoId;
-}
-
-function labelAtendimento(atendimento: ReferenciaAtendimento): string {
-  if (isContratoAtendimento(atendimento)) {
-    const numero =
-      atendimento.contratoNumero?.trim() ||
-      atendimento.nome.replace(/^Contrato\s+/i, "").trim();
-    return `Contrato: ${numero}`;
-  }
-  const rotuloModalidade = labels[atendimento.tipo] ?? "Licitação";
-  const textoProcesso = atendimento.sei?.trim() || atendimento.nome;
-  return `${rotuloModalidade}: ${textoProcesso}`;
 }
 
 function Atendimento({

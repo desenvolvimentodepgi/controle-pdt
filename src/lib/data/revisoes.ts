@@ -1,6 +1,6 @@
 import { unstable_cache } from "next/cache";
 import { CACHE_TAGS, revisaoTag } from "@/lib/cache-tags";
-import { roundCurrency } from "@/lib/format";
+import { normalizeSearchText, roundCurrency } from "@/lib/format";
 import { isRevisaoSetor } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { computeRevisaoSla } from "@/lib/sla-revisao";
@@ -19,7 +19,6 @@ import {
   compareItensRevisao,
   computeRevisaoTotais,
   ITEM_REVISAO_INCLUDE,
-  normalizeSearchText,
   serializeItemWithSinalizacoes,
 } from "@/app/api/revisoes/_helpers";
 

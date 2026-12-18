@@ -4,34 +4,6 @@ import { prisma } from "@/lib/prisma";
 import { CreateFatoRelevanteSchema } from "@/types/domain";
 import { parseJsonBody, requireActiveUser } from "../../../auth/_session";
 
-export async function GET(
-  request: Request,
-  context: { params: Promise<{ id: string }> }
-) {
-  const auth = await requireActiveUser(request);
-  if (auth.errorResponse) return auth.errorResponse;
-
-  const { id } = await context.params;
-  const unidade = await prisma.unidade.findUnique({
-    where: { id },
-    select: { id: true },
-  });
-
-  if (!unidade) {
-    return NextResponse.json(
-      { error: "Unidade não encontrada." },
-      { status: 404 }
-    );
-  }
-
-  const fatosRelevantes = await prisma.fatoRelevanteUnidade.findMany({
-    where: { unidadeId: id },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-  });
-
-  return NextResponse.json({ fatosRelevantes });
-}
-
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }

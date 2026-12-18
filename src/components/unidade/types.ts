@@ -186,16 +186,6 @@ export interface UnidadeDetailResponse {
   auditLogs: AuditLogRecord[];
 }
 
-/** Accent- and case-insensitive search normalization for PT-BR strings. */
-export function normalizeSearchText(value: string | null | undefined): string {
-  if (!value) return "";
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
-
 const decimalBRFormatter = new Intl.NumberFormat("pt-BR", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,

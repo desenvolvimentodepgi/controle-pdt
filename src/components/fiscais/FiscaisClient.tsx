@@ -11,7 +11,7 @@ import {
   UserX,
   X,
 } from "lucide-react";
-import { normalizeSearchPT } from "@/components/cadastro-unidades/types";
+import { normalizeSearchText } from "@/lib/text-normalize";
 import type { UnidadeCatalogo } from "@/lib/contratos/consultas";
 import type { FiscalRecord } from "@/lib/contratos/fiscais";
 
@@ -52,28 +52,28 @@ export function FiscaisClient({ initialFiscais, unidades }: FiscaisClientProps) 
   const [feedback, setFeedback] = useState("");
 
   const filteredFiscais = useMemo(() => {
-    const q = normalizeSearchPT(search);
+    const q = normalizeSearchText(search);
     return fiscais
       .filter((f) => (incluirInativos ? true : f.ativo))
       .filter((f) => {
         if (!q) return true;
         return (
-          normalizeSearchPT(f.nomeCompleto).includes(q) ||
-          normalizeSearchPT(f.matricula).includes(q) ||
-          normalizeSearchPT(f.cargo).includes(q) ||
-          normalizeSearchPT(f.unidadeNome).includes(q)
+          normalizeSearchText(f.nomeCompleto).includes(q) ||
+          normalizeSearchText(f.matricula).includes(q) ||
+          normalizeSearchText(f.cargo).includes(q) ||
+          normalizeSearchText(f.unidadeNome).includes(q)
         );
       })
       .sort((a, b) => a.nomeCompleto.localeCompare(b.nomeCompleto, "pt-BR"));
   }, [fiscais, search, incluirInativos]);
 
   const unidadesFiltradas = useMemo(() => {
-    const q = normalizeSearchPT(unidadeSearch);
+    const q = normalizeSearchText(unidadeSearch);
     if (!q) return unidades;
     return unidades.filter(
       (u) =>
-        normalizeSearchPT(u.nome).includes(q) ||
-        normalizeSearchPT(u.categoria).includes(q)
+        normalizeSearchText(u.nome).includes(q) ||
+        normalizeSearchText(u.categoria).includes(q)
     );
   }, [unidades, unidadeSearch]);
 

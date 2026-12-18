@@ -13,11 +13,6 @@ import type {
 } from "@/types/constants";
 import { SINALIZACOES_ITEM } from "@/types/constants";
 
-export interface EnumStyleMeta {
-  label: string;
-  badgeClass: string;
-}
-
 /** Rounds a currency number to 2 decimal places safely across positive and negative values. */
 export function roundCurrency(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -375,3 +370,6 @@ export function getEnumColor(
   const alias = LEGACY_ENUM_ALIASES[value];
   return colors[value] ?? (alias ? colors[alias] : undefined) ?? fallback;
 }
+
+/** Normalizes text for accent- and case-insensitive search in Portuguese. */
+export { normalizeSearchText } from "@/lib/text-normalize";

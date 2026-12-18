@@ -4,10 +4,8 @@ export const modalidades = [
   "INDENIZATORIO",
   "ATA_REGISTRO_PRECO",
 ] as const;
-export type ModalidadeContratacao = (typeof modalidades)[number];
 
 export const agrupamentos = ["LOTE_UNICO", "POR_ITEM", "POR_LOTE"] as const;
-export type AgrupamentoContratacao = (typeof agrupamentos)[number];
 
 export const resultados = ["HOMOLOGADA", "FRACASSADA"] as const;
 export const bases = ["MENSAL", "PONTUAL"] as const;
@@ -16,8 +14,7 @@ export const custeiosItem = ["REGULAR", "INVESTIMENTO"] as const;
 export const modosAlocacao = ["POR_UNIDADE", "POR_LOTE"] as const;
 export type ModoAlocacao = (typeof modosAlocacao)[number];
 export const tiposFiscal = ["FISCAL_ADMINISTRATIVO", "FISCAL_TECNICO"] as const;
-export type TipoFiscalContrato = (typeof tiposFiscal)[number];
-export type TipoFiscal = TipoFiscalContrato;
+export type TipoFiscal = (typeof tiposFiscal)[number];
 
 export const TIPO_FISCAL_LABELS: Record<TipoFiscal, string> = {
   FISCAL_ADMINISTRATIVO: "Fiscal Administrativo",

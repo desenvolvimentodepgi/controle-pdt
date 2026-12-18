@@ -2,19 +2,12 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, ChevronDown, Layers, Search, X } from "lucide-react";
+import { normalizeSearchText } from "@/lib/format";
 
 interface ServiceFilterComboboxProps {
   services: string[];
   value: string;
   onChange: (value: string) => void;
-}
-
-function normalizeText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
 }
 
 export function ServiceFilterCombobox({
@@ -48,18 +41,18 @@ export function ServiceFilterCombobox({
   }, [value]);
 
   const trimmedQuery = query.trim();
-  const normalizedQuery = normalizeText(trimmedQuery);
+  const normalizedQuery = normalizeSearchText(trimmedQuery);
 
   const filteredServices = useMemo(() => {
     if (!normalizedQuery) return services;
     return services.filter((service) =>
-      normalizeText(service).includes(normalizedQuery)
+      normalizeSearchText(service).includes(normalizedQuery)
     );
   }, [services, normalizedQuery]);
 
   const hasExactOptionMatch = useMemo(() => {
     if (!normalizedQuery) return true;
-    return services.some((s) => normalizeText(s) === normalizedQuery);
+    return services.some((s) => normalizeSearchText(s) === normalizedQuery);
   }, [services, normalizedQuery]);
 
   const showCustomTermOption = Boolean(trimmedQuery) && !hasExactOptionMatch;
@@ -251,7 +244,7 @@ export function ServiceFilterCombobox({
                 const isActive = optionIndex === activeIndex;
                 const isCurrent =
                   Boolean(value) &&
-                  normalizeText(service) === normalizeText(value);
+                  normalizeSearchText(service) === normalizeSearchText(value);
 
                 return (
                   <button

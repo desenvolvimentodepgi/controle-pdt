@@ -5,11 +5,7 @@ import { parseDateBR } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { UpdateUnidadeSchema } from "@/types/domain";
-import {
-  parseJsonBody,
-  parseOptionalJsonBody,
-  requireActiveUser,
-} from "../../auth/_session";
+import { parseJsonBody, requireActiveUser } from "../../auth/_session";
 
 export async function GET(
   request: Request,
@@ -152,74 +148,6 @@ export async function PATCH(
         entityId: id,
         unidadeId: id,
         action: auditAction,
-        beforeJson: JSON.stringify(existing),
-        afterJson: JSON.stringify(unidade),
-        userId: auth.user.id,
-        userName: auth.user.name,
-        userRole: auth.user.role,
-      },
-    });
-
-    return unidade;
-  });
-
-  invalidateCacheTags(CACHE_TAGS.UNIDADES, unidadeTag(id));
-
-  return NextResponse.json({ unidade: updated }, { status: 200 });
-}
-
-export async function DELETE(
-  request: Request,
-  context: { params: Promise<{ id: string }> }
-) {
-  const auth = await requireActiveUser(request);
-  if (auth.errorResponse) return auth.errorResponse;
-
-  if (!canManageUnit(auth.user)) {
-    return NextResponse.json(
-      { error: "Você não tem permissão para arquivar unidades." },
-      { status: 403 }
-    );
-  }
-
-  const { id } = await context.params;
-  const existing = await prisma.unidade.findUnique({ where: { id } });
-  if (!existing) {
-    return NextResponse.json(
-      { error: "Unidade não encontrada." },
-      { status: 404 }
-    );
-  }
-
-  if (existing.archivedAt !== null && !existing.ativa) {
-    return NextResponse.json(
-      { error: "Esta unidade já está arquivada." },
-      { status: 400 }
-    );
-  }
-
-  const optionalBody = await parseOptionalJsonBody(request);
-  const motivo =
-    typeof optionalBody.motivo === "string" && optionalBody.motivo.trim()
-      ? optionalBody.motivo.trim()
-      : null;
-
-  const updated = await prisma.$transaction(async (tx) => {
-    const unidade = await tx.unidade.update({
-      where: { id },
-      data: {
-        ativa: false,
-        archivedAt: new Date(),
-      },
-    });
-
-    await tx.auditLog.create({
-      data: {
-        entityType: "UNIDADE",
-        entityId: id,
-        unidadeId: id,
-        action: "ARCHIVE",
-        motivo,
         beforeJson: JSON.stringify(existing),
         afterJson: JSON.stringify(unidade),
         userId: auth.user.id,

@@ -13,7 +13,7 @@ import {
   UserCheck,
   X,
 } from "lucide-react";
-import { normalizeSearchPT } from "@/components/cadastro-unidades/types";
+import { normalizeSearchText } from "@/lib/format";
 import {
   ordenarFiscaisContrato,
   TIPO_FISCAL_LABELS,
@@ -70,16 +70,16 @@ export function SeletorFiscaisContrato({
   const selecionadosIds = useMemo(() => new Set(value.map((v) => v.fiscalId)), [value]);
 
   const filtrados = useMemo(() => {
-    const q = normalizeSearchPT(busca);
+    const q = normalizeSearchText(busca);
     return disponiveis.filter((f) => {
       if (!f.ativo) return false;
       if (selecionadosIds.has(f.id)) return false;
       if (!q) return true;
       return (
-        normalizeSearchPT(f.nomeCompleto).includes(q) ||
-        normalizeSearchPT(f.matricula).includes(q) ||
-        normalizeSearchPT(f.cargo).includes(q) ||
-        normalizeSearchPT(f.unidadeNome).includes(q)
+        normalizeSearchText(f.nomeCompleto).includes(q) ||
+        normalizeSearchText(f.matricula).includes(q) ||
+        normalizeSearchText(f.cargo).includes(q) ||
+        normalizeSearchText(f.unidadeNome).includes(q)
       );
     });
   }, [disponiveis, busca, selecionadosIds]);

@@ -8,7 +8,7 @@ import {
   type SituacaoContratualLinha,
 } from "@/lib/contratos/consultas";
 import { derivarCamposContratuais } from "@/lib/contratos/situacao";
-import { parseSinalizacoes, roundCurrency } from "@/lib/format";
+import { normalizeSearchText, parseSinalizacoes, roundCurrency } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { computeRevisaoSla } from "@/lib/sla-revisao";
 import type { UnidadesApiResponse } from "@/components/plano-trabalho/types";
@@ -23,7 +23,6 @@ import {
   buildLatestRevisionByUnitMap,
   compareLinhas,
   computeLinhaTotals,
-  normalizeSearch,
   type LatestUnitRevisionInfo,
 } from "@/app/api/unidades/_helpers";
 
@@ -213,7 +212,7 @@ export async function getUnidadesPlanoData(
   const categoriasSet = new Set<string>();
   const contratosSet = new Set<string>();
   const servicosMap = new Map<string, string>();
-  const normalizedServico = normalizeSearch(servico);
+  const normalizedServico = normalizeSearchText(servico);
 
   const enriched = unidadesDb.map((u) => {
     categoriasSet.add(u.categoria);
@@ -226,7 +225,7 @@ export async function getUnidadesPlanoData(
       for (const linha of sortedLinhas) {
         const trimmedDesc = linha.descricao.trim();
         if (!trimmedDesc) continue;
-        const key = normalizeSearch(trimmedDesc);
+        const key = normalizeSearchText(trimmedDesc);
         if (key && !servicosMap.has(key)) {
           servicosMap.set(key, trimmedDesc);
         }
@@ -263,7 +262,7 @@ export async function getUnidadesPlanoData(
       const situacao = situacoes?.[l.id];
       const campos = derivarCamposContratuais(l, situacao);
       const matchServico = normalizedServico
-        ? normalizeSearch(l.descricao).includes(normalizedServico)
+        ? normalizeSearchText(l.descricao).includes(normalizedServico)
         : false;
 
       return {
@@ -316,7 +315,7 @@ export async function getUnidadesPlanoData(
     };
   });
 
-  const normalizedQuery = normalizeSearch(q);
+  const normalizedQuery = normalizeSearchText(q);
 
   const filtered = enriched
     .filter(({ unit, linhasParaBusca }) => {
@@ -345,28 +344,28 @@ export async function getUnidadesPlanoData(
       }
       if (normalizedQuery) {
         const matchesUnit =
-          normalizeSearch(unit.nome).includes(normalizedQuery) ||
-          normalizeSearch(unit.contratoGestao).includes(normalizedQuery);
+          normalizeSearchText(unit.nome).includes(normalizedQuery) ||
+          normalizeSearchText(unit.contratoGestao).includes(normalizedQuery);
         if (matchesUnit) return true;
 
         const matchesLine = linhasParaBusca.some(
           (l) =>
-            normalizeSearch(l.descricao).includes(normalizedQuery) ||
-            normalizeSearch(l.fornecedorNome ?? "").includes(normalizedQuery) ||
-            normalizeSearch(l.processoSeiContratacao ?? "").includes(
+            normalizeSearchText(l.descricao).includes(normalizedQuery) ||
+            normalizeSearchText(l.fornecedorNome ?? "").includes(normalizedQuery) ||
+            normalizeSearchText(l.processoSeiContratacao ?? "").includes(
               normalizedQuery
             ) ||
-            normalizeSearch(l.contratacao?.sucessor?.sei ?? "").includes(
+            normalizeSearchText(l.contratacao?.sucessor?.sei ?? "").includes(
               normalizedQuery
             ) ||
-            normalizeSearch(l.contratacao?.sucessor?.nome ?? "").includes(
+            normalizeSearchText(l.contratacao?.sucessor?.nome ?? "").includes(
               normalizedQuery
             ) ||
-            normalizeSearch(l.contratacao?.vigente?.nome ?? "").includes(
+            normalizeSearchText(l.contratacao?.vigente?.nome ?? "").includes(
               normalizedQuery
             ) ||
-            normalizeSearch(l.codigoLinha ?? "").includes(normalizedQuery) ||
-            normalizeSearch(l.area ?? "").includes(normalizedQuery)
+            normalizeSearchText(l.codigoLinha ?? "").includes(normalizedQuery) ||
+            normalizeSearchText(l.area ?? "").includes(normalizedQuery)
         );
         if (!matchesLine) return false;
       }

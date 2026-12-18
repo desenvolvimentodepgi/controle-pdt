@@ -665,5 +665,3 @@ export function AppShell({ user, children }: AppShellProps) {
     </SessionUserContext.Provider>
   );
 }
-
-export default AppShell;

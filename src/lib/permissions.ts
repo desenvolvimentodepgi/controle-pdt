@@ -25,7 +25,7 @@ export function canManageUsers(subject: RoleSubject): boolean {
   return role === "ANALISTA" || role === "DIRETOR";
 }
 
-/** Analista only: triggers and downloads manual SQLite backups. */
+/** Analista only: triggers and downloads manual PostgreSQL backups. */
 export function canManageBackups(subject: RoleSubject): boolean {
   return extractRole(subject) === "ANALISTA";
 }
@@ -154,9 +154,4 @@ export function canPostLockReturnToSector(
 /** Returns true when the subject has the executive Diretor role. */
 export function isDirector(subject: RoleSubject): boolean {
   return extractRole(subject) === "DIRETOR";
-}
-
-/** Returns true for any valid authenticated role (internal total read transparency). */
-export function canReadAll(subject: RoleSubject): boolean {
-  return extractRole(subject) !== null;
 }

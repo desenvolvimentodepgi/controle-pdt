@@ -694,5 +694,3 @@ export function RevisaoSlaMonitorCard({
     </section>
   );
 }
-
-export default RevisaoSlaMonitorCard;

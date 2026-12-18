@@ -20,7 +20,7 @@ import {
   ShieldAlert,
   X,
 } from "lucide-react";
-import { formatCurrencyBRL, formatDateBR } from "@/lib/format";
+import { formatCurrencyBRL, formatDateBR, normalizeSearchText } from "@/lib/format";
 import { canManageUnit } from "@/lib/permissions";
 import { UNIDADE_CATEGORIAS } from "@/types/constants";
 import { useSessionUser } from "@/components/AppShell";
@@ -36,7 +36,6 @@ const UnidadeFormModal = dynamic(
 );
 import {
   isUnidadeAtiva,
-  normalizeSearchPT,
   type CadastroUnidadeItem,
   type CadastroUnidadesResponse,
 } from "@/components/cadastro-unidades/types";
@@ -179,7 +178,7 @@ export function CadastroUnidadesClient({
   }, [unidades]);
 
   const filteredUnidades = useMemo(() => {
-    const q = normalizeSearchPT(debouncedSearchQuery);
+    const q = normalizeSearchText(debouncedSearchQuery);
 
     return unidades.filter((u) => {
       const ativa = isUnidadeAtiva(u);
@@ -197,10 +196,10 @@ export function CadastroUnidadesClient({
 
       if (q) {
         const matches =
-          normalizeSearchPT(u.nome).includes(q) ||
-          normalizeSearchPT(u.contratoGestao).includes(q) ||
-          normalizeSearchPT(u.aditivoAtual).includes(q) ||
-          normalizeSearchPT(u.categoria).includes(q);
+          normalizeSearchText(u.nome).includes(q) ||
+          normalizeSearchText(u.contratoGestao).includes(q) ||
+          normalizeSearchText(u.aditivoAtual).includes(q) ||
+          normalizeSearchText(u.categoria).includes(q);
         if (!matches) return false;
       }
 

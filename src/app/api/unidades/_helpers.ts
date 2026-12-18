@@ -16,15 +16,6 @@ export interface LatestUnitRevisionInfo {
   statusRevisao: StatusRevisao;
 }
 
-/** Normalizes text for accent-insensitive, case-insensitive Portuguese search. */
-export function normalizeSearch(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
-
 /** Computes active PDT line count and currency totals for a unit's lines. */
 export function computeLinhaTotals(
   linhas: ReadonlyArray<{

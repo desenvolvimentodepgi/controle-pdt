@@ -34,6 +34,7 @@ import {
   formatCurrencyBRL,
   formatDateBR,
   formatDateTimeBR,
+  normalizeSearchText,
 } from "@/lib/format";
 import {
   canConcludeRevision,
@@ -97,15 +98,6 @@ const DevolverSetorModal = dynamic(
   () => import("@/components/revisao/WorkflowModals").then((m) => m.DevolverSetorModal),
   { ssr: false }
 );
-
-function normalizeText(value: string | null | undefined): string {
-  if (!value) return "";
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
-}
 
 export function RevisaoDetalheClient({
   id,
@@ -277,7 +269,7 @@ export function RevisaoDetalheClient({
 
   // Itens exibidos na tabela (após unidade + busca + filtro resultado)
   const filteredItens = useMemo(() => {
-    const term = normalizeText(debouncedItemSearch);
+    const term = normalizeSearchText(debouncedItemSearch);
     return itensEscopoUnidade.filter((item) => {
       if (resultadoFilter && item.resultadoRetorno !== resultadoFilter) {
         return false;
@@ -293,7 +285,7 @@ export function RevisaoDetalheClient({
         item.memoriaCalculo,
         item.notaQuestionamento,
       ];
-      return fields.some((f) => normalizeText(f).includes(term));
+      return fields.some((f) => normalizeSearchText(f).includes(term));
     });
   }, [itensEscopoUnidade, debouncedItemSearch, resultadoFilter]);
 
